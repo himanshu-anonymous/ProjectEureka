@@ -337,22 +337,13 @@ GOVERNANCE_THEMES = [
 
 
 def resolve_engine():
-    """Resolves target database engine: live PostgreSQL if available, else SQLite."""
-    db_url = os.environ.get("DATABASE_URL")
-    if db_url and "postgres" in db_url:
-        try:
-            test_engine = create_engine(db_url, pool_pre_ping=True)
-            with test_engine.connect() as conn:
-                conn.execute(text("SELECT 1"))
-            logger.info("Connected to PostgreSQL cluster: %s", db_url.split("@")[-1])
-            return test_engine, "postgres"
-        except Exception as exc:
-            logger.warning("PostgreSQL reachable check failed (%s). Falling back to SQLite.", exc)
-
-    sqlite_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "eureka.db"))
-    logger.info("Using embedded SQLite datastore at: %s", sqlite_path)
-    engine = create_engine(f"sqlite:///{sqlite_path}")
-    return engine, "sqlite"
+    """Resolves target database engine adhering strictly to fail-closed configuration."""
+    from eureka.core.db_resolution import resolve_target_engine
+    try:
+        return resolve_target_engine()
+    except RuntimeError as err:
+        logger.error("Database resolution failed: %s", err)
+        sys.exit(1)
 
 
 def populate_reference_layers(session, dialect: str):
@@ -651,7 +642,14 @@ def populate_relational_pipeline_events(session, total_canonical_events: int = 1
     """Multiplies Core Relational Pipeline: IngestionRuns, RawEvents, NormalizedRecords, CanonicalEvents, Links, Decisions."""
     logger.info("--> [3/5] Multiplying Core Relational Pipeline Events (Target: %d Canonical Events)...", total_canonical_events)
 
-    # 1. Sources
+    # 1. Idempotency Check: Evaluate target BEFORE staging any IngestionRuns or Events
+    current_canonical_count = session.query(CanonicalEvent).count()
+    needed = total_canonical_events - current_canonical_count
+    if needed <= 0:
+        logger.info("  [INFO] Already have %d Canonical Events (target: %d). Skipping event multiplication.", current_canonical_count, total_canonical_events)
+        return
+
+    # 2. Sources
     sources = session.query(SourceRegistry).all()
     if not sources:
         sources = [
@@ -663,29 +661,23 @@ def populate_relational_pipeline_events(session, total_canonical_events: int = 1
         session.add_all(sources)
         session.flush()
 
-    # 2. Ingestion Runs
-    runs = []
-    now = datetime.now(timezone.utc)
-    for src in sources:
-        for r_idx in range(10):
-            run = IngestionRun(
-                source_id=src.id,
-                status=IngestionRunStatus.COMPLETED,
-                items_ingested=125,
-                errors_count=0,
-                started_at=now - timedelta(days=r_idx * 3, hours=4),
-                completed_at=now - timedelta(days=r_idx * 3, hours=3, minutes=45),
-            )
-            session.add(run)
-            runs.append(run)
-    session.flush()
-
-    # Check existing canonical count
-    current_canonical_count = session.query(CanonicalEvent).count()
-    needed = total_canonical_events - current_canonical_count
-    if needed <= 0:
-        logger.info("  [INFO] Already have %d Canonical Events. Skipping event multiplication.", current_canonical_count)
-        return
+    # 3. Ingestion Runs: Reuse existing runs if already present, preventing run multiplication
+    runs = session.query(IngestionRun).filter(IngestionRun.source_id.in_([s.id for s in sources])).all()
+    if not runs:
+        now = datetime.now(timezone.utc)
+        for src in sources:
+            for r_idx in range(10):
+                run = IngestionRun(
+                    source_id=src.id,
+                    status=IngestionRunStatus.COMPLETED,
+                    items_ingested=125,
+                    errors_count=0,
+                    started_at=now - timedelta(days=r_idx * 3, hours=4),
+                    completed_at=now - timedelta(days=r_idx * 3, hours=3, minutes=45),
+                )
+                session.add(run)
+                runs.append(run)
+        session.flush()
 
     logger.info("  Generating %d new Canonical Events with paired Raw/Normalized records...", needed)
 
@@ -1068,9 +1060,29 @@ def main():
 
     engine, dialect = resolve_engine()
 
-    # 1. Create all schemas (both relational core and media_events)
-    Base.metadata.create_all(bind=engine)
-    MediaEvent.metadata.create_all(bind=engine)
+    # 1. Create/upgrade schemas
+    if dialect == "postgres":
+        from pathlib import Path
+        from alembic.config import Config
+        from alembic import command
+
+        backend_dir = Path(__file__).resolve().parent.parent
+        alembic_ini_path = backend_dir / "alembic.ini"
+        alembic_dir_path = backend_dir / "alembic"
+
+        alembic_cfg = Config(str(alembic_ini_path))
+        alembic_cfg.set_main_option("script_location", str(alembic_dir_path))
+
+        logger.info("Applying authoritative Alembic schema up to head via active connection...")
+        with engine.connect() as conn:
+            alembic_cfg.attributes["connection"] = conn
+            command.upgrade(alembic_cfg, "head")
+            conn.commit()
+        logger.info("  [OK] Authoritative Alembic schema applied to head.")
+    else:
+        # SQLite local development fallback
+        Base.metadata.create_all(bind=engine)
+        MediaEvent.metadata.create_all(bind=engine)
 
     Session = sessionmaker(bind=engine)
     session = Session()

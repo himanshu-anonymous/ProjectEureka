@@ -173,9 +173,24 @@ def init_relational_database(engine):
     """Initializes tables and seeds deterministic Maharashtra governance data."""
     logger.info("Initializing relational schema on: %s", engine.url)
 
-    # 1. Create all 11 core EUREKA tables + media_events
-    Base.metadata.create_all(bind=engine)
-    MediaEvent.metadata.create_all(bind=engine)
+    # 1. Apply authoritative Alembic migrations up to head via active connection
+    from pathlib import Path
+    from alembic.config import Config
+    from alembic import command
+
+    backend_dir = Path(__file__).resolve().parent.parent
+    alembic_ini_path = backend_dir / "alembic.ini"
+    alembic_dir_path = backend_dir / "alembic"
+
+    alembic_cfg = Config(str(alembic_ini_path))
+    alembic_cfg.set_main_option("script_location", str(alembic_dir_path))
+
+    logger.info("Applying Alembic migrations up to head via active connection...")
+    with engine.connect() as conn:
+        alembic_cfg.attributes["connection"] = conn
+        command.upgrade(alembic_cfg, "head")
+        conn.commit()
+    logger.info("  [OK] Authoritative Alembic schema applied to head.")
 
     # 2. If PostgreSQL, also ensure SAVI intelligence_master exists
     if "postgres" in engine.dialect.name:
@@ -490,22 +505,15 @@ def main():
     logger.info("  PROJECT EUREKA: DATABASE STRUCTURING & INITIALIZATION HARNESS  ")
     logger.info("=" * 70)
 
-    # 1. Connect to PostgreSQL or fallback
-    db_url = os.environ.get("DATABASE_URL")
-    if not db_url or "postgres" in db_url:
-        # Check if local postgres is reachable
-        try:
-            test_engine = create_engine(db_url or "postgresql://postgres:postgres@127.0.0.1:5432/eureka_db", pool_pre_ping=True)
-            with test_engine.connect() as c:
-                c.execute(text("SELECT 1"))
-            target_engine = test_engine
-            logger.info("--> Successfully connected to live PostgreSQL 16 cluster.")
-        except Exception:
-            logger.warning("Live PostgreSQL not reachable on 127.0.0.1:5432. Initializing SQLite datastore at backend/eureka.db...")
-            sqlite_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "eureka.db"))
-            target_engine = create_engine(f"sqlite:///{sqlite_path}")
-    else:
-        target_engine = create_engine(db_url)
+    # 1. Connect to PostgreSQL or explicit SQLite via fail-closed resolver
+    from eureka.core.db_resolution import resolve_target_engine, get_sanitized_url
+    try:
+        target_engine, dialect = resolve_target_engine()
+    except RuntimeError as err:
+        logger.error("Initialization halted: %s", err)
+        sys.exit(1)
+
+    logger.info("--> Authoritative target database confirmed: dialect=%s, target=%s", dialect, get_sanitized_url(str(target_engine.url)))
 
     # 2. Initialize Relational Storage & Multiply Realistic Data
     init_relational_database(target_engine)
