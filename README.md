@@ -53,7 +53,10 @@ The Maharashtra Command Center provides real-time operational visibility and gov
 .
 ├── .github/
 │   └── workflows/
-│       └── frontend-test.yml          # CI: geo build, Node unit tests (84 tests), Next.js build
+│       ├── frontend-lint-typecheck.yml # CI: parallel ESLint + TypeScript typecheck
+│       ├── frontend-test.yml           # CI: geo build & Node unit/API test suite (88 tests)
+│       ├── frontend-build.yml          # CI: Next.js production webpack bundle build
+│       └── frontend-smoke.yml          # CI: live mock-backend proxy & standalone runtime smoke check
 ├── public/
 │   ├── hoardings/                     # Verified scheme hoarding SVGs & campaign assets
 │   ├── videos/                        # Local video media assets
@@ -62,7 +65,8 @@ The Maharashtra Command Center provides real-time operational visibility and gov
 │   └── MAHAGOV_ICON.svg
 ├── scripts/
 │   ├── build-maharashtra-geo.mjs      # Generates src/data/maharashtraGeo.generated.ts
-│   └── generate-hoardings.mjs         # Generates scheme hoarding billboard SVG assets
+│   ├── generate-hoardings.mjs         # Generates scheme hoarding billboard SVG assets
+│   └── verify-frontend-runtime.mjs    # Runtime smoke suite (pluggable backend proxy + UI routes)
 ├── src/
 │   ├── middleware.ts                  # Authenticated /login redirect guard
 │   ├── app/
@@ -108,7 +112,7 @@ The Maharashtra Command Center provides real-time operational visibility and gov
 │   │   └── dashboardStore.ts
 │   └── types/
 │       └── dashboard.ts
-├── tests/                             # Node test suite (9 files, 84 tests)
+├── tests/                             # Node test suite (10 files, 88 tests across 23 suites)
 ├── .env.example
 ├── .gitignore
 ├── .npmrc
@@ -183,11 +187,12 @@ npm run lint
 # TypeScript check
 npx tsc --noEmit
 
-# Unit tests (84 tests across 22 suites)
+# Unit & API contract tests (88 tests across 23 suites)
 NODE_OPTIONS="--experimental-strip-types" npm test
 
-# Production build & server
+# Production build & live pluggable-backend smoke check
 npm run build
+npm run verify:runtime
 npm run start
 ```
 
@@ -270,7 +275,11 @@ npx tsc --noEmit
 npm test
 npm run build
 ```
-Configured for Vercel via [`vercel.json`](vercel.json) (`framework: "nextjs"`, `buildCommand: "npm run build"`) and CI via [`.github/workflows/frontend-test.yml`](.github/workflows/frontend-test.yml).
+Configured for Vercel via [`vercel.json`](vercel.json) (`framework: "nextjs"`, `buildCommand: "npm run build"`) and automated GitHub Actions via:
+- [`.github/workflows/frontend-lint-typecheck.yml`](.github/workflows/frontend-lint-typecheck.yml)
+- [`.github/workflows/frontend-test.yml`](.github/workflows/frontend-test.yml)
+- [`.github/workflows/frontend-build.yml`](.github/workflows/frontend-build.yml)
+- [`.github/workflows/frontend-smoke.yml`](.github/workflows/frontend-smoke.yml)
 
 ---
 

@@ -1,4 +1,4 @@
-name: Frontend Test & Build
+name: Frontend Unit & API Tests
 
 on:
   push:
@@ -7,10 +7,15 @@ on:
   pull_request:
     branches:
       - '**'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  test-and-build:
-    name: Run Test Suite & Build
+  test-suite:
+    name: Node Test Runner (Unit & API Contracts)
     runs-on: ubuntu-latest
 
     steps:
@@ -29,10 +34,7 @@ jobs:
       - name: Generate GIS cartography dataset
         run: npm run build:geo
 
-      - name: Run Test Suite (70 Tests)
+      - name: Run Frontend Unit & API Contract Tests
         run: npm test
         env:
           NODE_OPTIONS: '--experimental-strip-types'
-
-      - name: Build Next.js Production Bundle
-        run: npm run build
