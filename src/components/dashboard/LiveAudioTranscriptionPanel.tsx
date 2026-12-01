@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { useDashboardStore } from '@/stores/dashboardStore';
+import { mediaService } from '@/services';
 
 export interface TranscriptLine {
   id?: string;
@@ -50,7 +51,7 @@ export const LiveAudioTranscriptionPanel: React.FC = () => {
     let isMounted = true;
 
     try {
-      eventSource = new EventSource('/api/v1/transcription/stream?channel=tv_marathi_live');
+      eventSource = new EventSource(mediaService.getTranscriptionStreamUrl('tv_marathi_live'));
 
       eventSource.onmessage = (event) => {
         if (!isMounted) return;

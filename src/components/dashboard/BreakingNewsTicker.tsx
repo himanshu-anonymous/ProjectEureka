@@ -4,6 +4,7 @@ import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { INITIAL_QUEUE_ITEMS } from '@/data/newsQueueData';
 import { getDistrictName } from '@/lib/dataLocalization';
+import { mediaService } from '@/services';
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -36,6 +37,52 @@ export const BreakingNewsTicker: React.FC<BreakingNewsTickerProps> = ({
   } = useDashboardStore();
   const [isPaused, setIsPaused] = useState(false);
   const [selectedArticle, setSelectedArticle] = useState<typeof INITIAL_QUEUE_ITEMS[0] | null>(null);
+  const [liveTickerItems, setLiveTickerItems] = useState<typeof INITIAL_QUEUE_ITEMS>([]);
+
+  // Poll `/api/v1/ticker` so live backend ticker feeds immediately update the top dashboard ticker
+  useEffect(() => {
+    let active = true;
+    const syncTicker = async () => {
+      try {
+        const res = await mediaService.getTicker(2500);
+        if (!active || !res?.items?.length) return;
+        const hasLiveItems = Boolean(res.is_live) || res.items.some((i) => i.provenance !== 'synthetic');
+        if (!hasLiveItems) return;
+
+        const mapped: typeof INITIAL_QUEUE_ITEMS = res.items.map((item) => ({
+          id: item.id,
+          source: 'DGIPR Live Wire',
+          sourceShort: item.kind || 'LIVE',
+          url: item.link_url || 'https://dgipr.maharashtra.gov.in',
+          channelType: 'Wire',
+          newsEn: item.text_en,
+          newsMr: item.text_mr || item.text_en,
+          district: 'Statewide',
+          scoring: item.kind === 'ALERT' ? 95 : 86,
+          scoreLevel: item.kind === 'ALERT' ? 'Critical' : 'High',
+          sentiment: item.kind === 'ALERT' ? 'Critical' : 'Positive',
+          verification: 'Verified',
+          credibilityScore: 98,
+          credibilityTier: 'Tier-1 Accredited',
+          volumes: 'Live Stream',
+          impressions: 'Broadcast Feed',
+          timestamp: item.created_at
+            ? new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            : 'LIVE',
+        }));
+        setLiveTickerItems(mapped);
+      } catch {
+        // Silent fallback to baseline INITIAL_QUEUE_ITEMS
+      }
+    };
+
+    syncTicker();
+    const interval = setInterval(syncTicker, 30000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, []);
 
   // Check user preference for reduced motion
   useEffect(() => {
@@ -55,11 +102,12 @@ export const BreakingNewsTicker: React.FC<BreakingNewsTickerProps> = ({
   // Keep constant full queue so scrolling velocity and speed are identical at all times
   // If a district is selected, prioritize its news at the front of the wire
   const rawItems = useMemo(() => {
+    const baseQueue = liveTickerItems.length > 0 ? liveTickerItems : INITIAL_QUEUE_ITEMS;
     if (!selectedDistrictId || selectedDistrictId === 'all') {
-      return [...INITIAL_QUEUE_ITEMS];
+      return [...baseQueue];
     }
     const q = selectedDistrictId.toLowerCase().trim().replace(/[\s_]+/g, '-');
-    const matches = INITIAL_QUEUE_ITEMS.filter((item) => {
+    const matches = baseQueue.filter((item) => {
       const itemDist = item.district.toLowerCase().trim().replace(/[\s_]+/g, '-');
       return (
         itemDist === q ||
@@ -70,9 +118,9 @@ export const BreakingNewsTicker: React.FC<BreakingNewsTickerProps> = ({
         (q === 'dharashiv' && itemDist === 'osmanabad')
       );
     });
-    const others = INITIAL_QUEUE_ITEMS.filter((item) => !matches.includes(item));
+    const others = baseQueue.filter((item) => !matches.includes(item));
     return [...matches, ...others];
-  }, [selectedDistrictId]);
+  }, [selectedDistrictId, liveTickerItems]);
 
   // Double items for continuous smooth loop without jitter
   const marqueeItems = useMemo(() => {

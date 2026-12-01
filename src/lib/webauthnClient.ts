@@ -8,6 +8,10 @@
  *   performs biometric match locally on device.
  */
 
+import { webauthnService } from '@/services';
+import type { AuthUser } from '@/types/dashboard';
+import type { WebAuthnCredentialRecord } from '@/services';
+
 export function bufferToBase64url(buffer: ArrayBuffer | Uint8Array): string {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   let binary = '';
@@ -56,18 +60,14 @@ export async function registerBiometricAuthenticator(
   }
 
   // 1. Fetch registration options from backend
-  const optRes = await fetch('/api/v1/auth/webauthn/register-options', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, display_name: displayName || username }),
+  const { options, challenge_token } = await webauthnService.getRegisterOptions({
+    username,
+    display_name: displayName || username,
   });
 
-  if (!optRes.ok) {
-    const err = await optRes.json().catch(() => ({}));
-    throw new Error(err.detail || 'Failed to initialize biometric registration options.');
+  if (!options?.challenge) {
+    throw new Error('Failed to initialize biometric registration options.');
   }
-
-  const { options, challenge_token } = await optRes.json();
 
   // 2. Format options for browser credentials.create
   const creationOptions: PublicKeyCredentialCreationOptions = {
@@ -82,7 +82,7 @@ export async function registerBiometricAuthenticator(
     timeout: options.timeout || 60000,
     attestation: options.attestation || 'none',
     authenticatorSelection: options.authenticatorSelection,
-    excludeCredentials: (options.excludeCredentials || []).map((cred: any) => ({
+    excludeCredentials: (options.excludeCredentials || []).map((cred) => ({
       id: base64urlToBuffer(cred.id) as unknown as BufferSource,
       type: cred.type,
       transports: cred.transports,
@@ -113,22 +113,12 @@ export async function registerBiometricAuthenticator(
   };
 
   // 5. Send to backend for verification and public key persistence
-  const verifyRes = await fetch('/api/v1/auth/webauthn/verify-registration', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      credential: credentialPayload,
-      challenge_token,
-      label,
-    }),
+  const verifyData = await webauthnService.verifyRegistration({
+    credential: credentialPayload,
+    challenge_token,
+    label,
   });
 
-  if (!verifyRes.ok) {
-    const err = await verifyRes.json().catch(() => ({}));
-    throw new Error(err.detail || 'Failed to verify biometric registration on server.');
-  }
-
-  const verifyData = await verifyRes.json();
   return {
     success: true,
     message: 'Face ID / Biometric authenticator successfully registered.',
@@ -141,24 +131,16 @@ export async function registerBiometricAuthenticator(
  */
 export async function authenticateBiometric(
   username: string = 'dg_admin'
-): Promise<{ success: boolean; token: string; user: any; message?: string }> {
+): Promise<{ success: boolean; token: string; user: AuthUser; message?: string }> {
   if (!isWebAuthnAvailable()) {
     throw new Error('WebAuthn biometrics is not supported in this browser.');
   }
 
   // 1. Fetch assertion options
-  const optRes = await fetch('/api/v1/auth/webauthn/login-options', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username }),
-  });
-
-  if (!optRes.ok) {
-    const err = await optRes.json().catch(() => ({}));
-    throw new Error(err.detail || 'Failed to get biometric login challenge.');
+  const { options, challenge_token } = await webauthnService.getLoginOptions({ username });
+  if (!options?.challenge) {
+    throw new Error('Failed to get biometric login challenge.');
   }
-
-  const { options, challenge_token, has_registered_credentials } = await optRes.json();
 
   // 2. Format options for browser credentials.get
   const requestOptions: PublicKeyCredentialRequestOptions = {
@@ -166,7 +148,7 @@ export async function authenticateBiometric(
     timeout: options.timeout || 60000,
     rpId: options.rpId,
     userVerification: options.userVerification || 'preferred',
-    allowCredentials: (options.allowCredentials || []).map((cred: any) => ({
+    allowCredentials: (options.allowCredentials || []).map((cred) => ({
       id: base64urlToBuffer(cred.id) as unknown as BufferSource,
       type: cred.type,
       transports: cred.transports,
@@ -198,40 +180,86 @@ export async function authenticateBiometric(
   };
 
   // 5. Verify assertion with backend
-  const verifyRes = await fetch('/api/v1/auth/webauthn/verify-login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      credential: assertionPayload,
-      challenge_token,
-      username,
-    }),
+  const result = await webauthnService.verifyLogin({
+    credential: assertionPayload,
+    challenge_token,
+    username,
   });
 
-  if (!verifyRes.ok) {
-    const err = await verifyRes.json().catch(() => ({}));
-    throw new Error(err.detail || 'Biometric authentication rejected.');
-  }
-
-  const result = await verifyRes.json();
   return {
     success: true,
     token: result.access_token,
-    user: result.user,
+    user: normalizeWebAuthnUser(result.user, username),
     message: result.message,
+  };
+}
+
+function normalizeWebAuthnUser(rawUser: unknown, fallbackUsername: string): AuthUser {
+  const u = (rawUser && typeof rawUser === 'object' ? rawUser : {}) as Record<string, unknown>;
+  const username = typeof u.username === 'string' && u.username ? u.username : fallbackUsername;
+  const rawRole = typeof u.role === 'string' ? u.role : '';
+  const role: AuthUser['role'] =
+    rawRole === 'District Collector' || rawRole === 'collector'
+      ? 'collector'
+      : rawRole === 'DIO Desk' || rawRole === 'dio_desk'
+      ? 'dio_desk'
+      : rawRole === 'director_konkan'
+      ? 'director_konkan'
+      : 'dg_admin';
+
+  const district =
+    typeof u.district === 'string' && u.district
+      ? u.district
+      : role === 'dg_admin'
+      ? 'All'
+      : 'Pune';
+  const division =
+    typeof u.division === 'string' && u.division
+      ? u.division
+      : role === 'dg_admin'
+      ? 'All Maharashtra'
+      : 'Pune';
+
+  const name =
+    typeof u.name === 'string' && u.name
+      ? u.name
+      : username === 'dg_admin' || username === 'admin'
+      ? 'Kishor Gangurde'
+      : username;
+
+  return {
+    id: typeof u.id === 'string' && u.id ? u.id : `webauthn-${username}`,
+    username,
+    name,
+    marathiName: typeof u.marathiName === 'string' && u.marathiName ? u.marathiName : name,
+    role,
+    designation: typeof u.designation === 'string' && u.designation ? u.designation : rawRole || 'State Officer',
+    division,
+    district,
+    avatarInitials:
+      typeof u.avatarInitials === 'string' && u.avatarInitials
+        ? u.avatarInitials
+        : name.slice(0, 2).toUpperCase(),
+    permittedDivisions: Array.isArray(u.permittedDivisions)
+      ? (u.permittedDivisions as string[])
+      : [division],
+    permittedDistricts: Array.isArray(u.permittedDistricts)
+      ? (u.permittedDistricts as string[])
+      : [district],
+    canAuthorizeRebuttals:
+      typeof u.canAuthorizeRebuttals === 'boolean'
+        ? u.canAuthorizeRebuttals
+        : role !== 'dio_desk',
   };
 }
 
 /**
  * List registered biometric credentials for an officer.
  */
-export async function listBiometricCredentials(username: string): Promise<any[]> {
+export async function listBiometricCredentials(username: string): Promise<WebAuthnCredentialRecord[]> {
   try {
-    const res = await fetch(`/api/v1/auth/webauthn/credentials?username=${encodeURIComponent(username)}`);
-    if (res.ok) {
-      const data = await res.json();
-      return data.credentials || [];
-    }
+    const data = await webauthnService.listCredentials(username);
+    return data.credentials || [];
   } catch {}
   return [];
 }
@@ -241,10 +269,8 @@ export async function listBiometricCredentials(username: string): Promise<any[]>
  */
 export async function deleteBiometricCredential(credentialId: string): Promise<boolean> {
   try {
-    const res = await fetch(`/api/v1/auth/webauthn/credentials/${encodeURIComponent(credentialId)}`, {
-      method: 'DELETE',
-    });
-    return res.ok;
+    await webauthnService.deleteCredential(credentialId);
+    return true;
   } catch {
     return false;
   }

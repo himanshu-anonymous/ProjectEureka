@@ -1,87 +1,42 @@
-# Byte-compiled / optimized / Python cache
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.pytest_cache/
-.coverage
-htmlcov/
-
-# Environments and dependencies
-.venv/
-venv/
-ENV/
-env/
+# Dependencies
 node_modules/
 /.pnp
-.pnp.js
-.yarn/install-state.gz
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
 
-# Next.js & Build
+# Next.js & TypeScript Build Output
 .next/
 /out/
 /build/
 *.tsbuildinfo
 next-env.d.ts
 
-# Environment variables and secrets
+# Environment Variables & Secrets
 .env
 .env.*
 .env*.local
 !.env.example
-!.env.vps.example
 
-# Logs and databases
+# Logs & Runtime Scratch
 *.log
-logs/
-*.db
-*.sqlite
-*.sqlite3
-celerybeat-schedule*
 npm-debug.log*
 yarn-debug.log*
-yarn-error.log*
-*.txt
-.genkit/
+pnpm-debug.log*
+logs/
+
+# Deployment & Tooling Caches
 .vercel/
+.vercel
 
-# Prevent large datasets from crashing GitHub 100MB limit
-*.csv
-seed_data/
-Maha_Command_Center_Student_Pack/
-fang-algo/
-project-eureka
-
-# Whitelist essential benchmark seed data (< 1.5MB total) needed by the 38-test suite
-!project-eureka/seed_data/
-!project-eureka/seed_data/*.csv
-!backend/seed_data/
-!backend/seed_data/*.csv
-backend/seed_data/*extreme_scale.csv
-project-eureka/seed_data/*extreme_scale.csv
-*extreme_scale.csv
-*synthetic*.csv
-
-# Scratch & temporary ONNX export artifacts
-*.onnx.data
-*.data
-batched_stgnn_*.onnx
-fang_test*.onnx
-fast_stgnn*.onnx
-stgnn_test*.onnx
-sym_shape_infer_temp.onnx
-
-# OS and IDE files
+# Local IDE & Agent Workspace Customizations
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
-
-# External cloned repositories
-mem0/
-openui/
-ProjectEureka-main/
-.agents/
 .agent/
+.agents/
 skills-lock.json
-

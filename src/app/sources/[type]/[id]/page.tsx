@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
-import { getSourceDetail } from '@/lib/backendClient';
+import { mediaService } from '@/services';
 import { isSafeUrl } from '@/lib/urlSecurity';
 import type { SourceDetailData } from '@/types/dashboard';
 
@@ -28,7 +28,7 @@ export default function SourceDetailPage() {
       setLoading(true);
       setError(null);
       try {
-        const data = await getSourceDetail(type, id);
+        const data = await mediaService.getSourceDetail(type, id);
         if (isMounted) {
           if (data && data.id) {
             setSourceData(data);
@@ -36,9 +36,9 @@ export default function SourceDetailPage() {
             setError(`Source record [${type}/${id}] not found in media database.`);
           }
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (isMounted) {
-          setError(err?.message || 'Failed to retrieve media record.');
+          setError(err instanceof Error ? err.message : 'Failed to retrieve media record.');
         }
       } finally {
         if (isMounted) setLoading(false);
@@ -53,6 +53,23 @@ export default function SourceDetailPage() {
 
   const targetUrl = sourceData?.source_url || sourceData?.post_url || sourceData?.clip_url || null;
   const canOpenOriginal = isSafeUrl(targetUrl);
+  const displayTitle =
+    sourceData?.headline ||
+    sourceData?.title ||
+    sourceData?.title_en ||
+    sourceData?.programme ||
+    (sourceData?.platform
+      ? `${sourceData.platform} Post by ${sourceData.handle || 'Official Desk'}`
+      : sourceData
+      ? `${sourceData.type} (${sourceData.id})`
+      : '');
+  const publishedTimestamp = sourceData?.published_at || sourceData?.timestamp;
+  const postedTimestamp = sourceData?.posted_at || sourceData?.timestamp;
+  const airedTimestamp = sourceData?.aired_at || sourceData?.timestamp;
+  const clippingSummary = sourceData?.summary || sourceData?.body || '';
+  const socialText = sourceData?.text || sourceData?.body || '';
+  const tvTranscript = sourceData?.transcript_text || sourceData?.body || '';
+  const hoardingImage = isSafeUrl(sourceData?.image_url) ? sourceData?.image_url : null;
 
   return (
     <DashboardLayout>
@@ -125,7 +142,7 @@ export default function SourceDetailPage() {
                     </span>
                   </div>
                   <h2 className="text-lg font-bold text-slate-900 dark:text-white mt-1">
-                    {sourceData.headline || sourceData.programme || `${sourceData.platform} Post by ${sourceData.handle}`}
+                    {displayTitle}
                   </h2>
                 </div>
               </div>
@@ -163,7 +180,7 @@ export default function SourceDetailPage() {
                       <div className="flex-1 flex flex-col items-center justify-center p-4 text-center">
                         <MaterialIcon name="newspaper" className="text-5xl text-slate-400 dark:text-slate-500 mb-2" />
                         <span className="text-xs font-bold text-slate-700 dark:text-slate-300 font-serif leading-tight">
-                          "{sourceData.headline}"
+                          &ldquo;{displayTitle}&rdquo;
                         </span>
                         <span className="text-[11px] text-slate-500 mt-2">
                           Scanned Archival Print Frame (OCR 300 DPI)
@@ -186,7 +203,7 @@ export default function SourceDetailPage() {
                       <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
                         <span className="text-[10px] uppercase font-bold text-slate-400 block">Published Date</span>
                         <span className="font-medium text-slate-700 dark:text-slate-300">
-                          {sourceData.published_at ? new Date(sourceData.published_at).toLocaleString('en-IN') : 'N/A'}
+                          {publishedTimestamp ? new Date(publishedTimestamp).toLocaleString('en-IN') : 'N/A'}
                         </span>
                       </div>
                       <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
@@ -214,7 +231,7 @@ export default function SourceDetailPage() {
                         </span>
                       </div>
                       <p className="text-slate-700 dark:text-slate-300 text-sm leading-relaxed whitespace-pre-wrap">
-                        {sourceData.summary}
+                        {clippingSummary || 'No summary text extracted.'}
                       </p>
                     </div>
                   </div>
@@ -240,7 +257,7 @@ export default function SourceDetailPage() {
                           </div>
                           <span className="text-xs text-slate-400">
                             {sourceData.platform} •{' '}
-                            {sourceData.posted_at ? new Date(sourceData.posted_at).toLocaleString('en-IN') : 'Recent'}
+                            {postedTimestamp ? new Date(postedTimestamp).toLocaleString('en-IN') : 'Recent'}
                           </span>
                         </div>
                       </div>
@@ -251,7 +268,7 @@ export default function SourceDetailPage() {
 
                     {/* Post Content */}
                     <p className="text-sm sm:text-base text-slate-800 dark:text-slate-100 leading-relaxed font-sans">
-                      {sourceData.text}
+                      {socialText}
                     </p>
 
                     {/* Engagement Counters */}
@@ -348,7 +365,7 @@ export default function SourceDetailPage() {
                       <div>
                         <span className="text-[10px] text-slate-400 uppercase font-bold block">Aired At</span>
                         <span className="font-medium text-slate-700 dark:text-slate-300">
-                          {sourceData.aired_at ? new Date(sourceData.aired_at).toLocaleString('en-IN') : 'N/A'}
+                          {airedTimestamp ? new Date(airedTimestamp).toLocaleString('en-IN') : 'N/A'}
                         </span>
                       </div>
                       <div>
@@ -368,11 +385,68 @@ export default function SourceDetailPage() {
                         </span>
                       </div>
                       <p className="text-slate-800 dark:text-slate-200 text-sm leading-relaxed italic bg-white dark:bg-slate-900 p-3 rounded-lg border border-slate-200 dark:border-slate-800">
-                        "{sourceData.transcript_text}"
+                        &ldquo;{tvTranscript || 'Transcript unavailable.'}&rdquo;
                       </p>
                       <span className="text-[10px] text-slate-400">
                         Machine transcript generated from Marathi audio broadcast stream.
                       </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 4. SCHEME HOARDING VIEW */}
+              {sourceData.type === 'hoarding' && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                  <div className="lg:col-span-5 flex flex-col gap-3">
+                    <div className="w-full aspect-[4/3] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/60 overflow-hidden flex items-center justify-center">
+                      {hoardingImage ? (
+                        <img
+                          src={hoardingImage}
+                          alt={displayTitle}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex flex-col items-center gap-2 text-slate-400 p-6 text-center">
+                          <MaterialIcon name="campaign" className="text-4xl" />
+                          <span className="text-xs font-medium">{displayTitle}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="lg:col-span-7 flex flex-col gap-4">
+                    <div className="grid grid-cols-2 gap-3 text-xs">
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
+                        <span className="text-[10px] uppercase font-bold text-slate-400 block">Department</span>
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          {sourceData.department || 'DGIPR'}
+                        </span>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
+                        <span className="text-[10px] uppercase font-bold text-slate-400 block">Hoarding Status</span>
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          {sourceData.status_badge || 'Active'} {sourceData.size ? `(${sourceData.size})` : ''}
+                        </span>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 col-span-2">
+                        <span className="text-[10px] uppercase font-bold text-slate-400 block">Installed Location</span>
+                        <span className="font-medium text-slate-700 dark:text-slate-300">
+                          {sourceData.address || sourceData.district_code}
+                          {sourceData.coordinates
+                            ? ` (${sourceData.coordinates.lat.toFixed(4)}, ${sourceData.coordinates.lon.toFixed(4)})`
+                            : ''}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs flex flex-col gap-2">
+                      <span className="font-bold text-slate-900 dark:text-white uppercase tracking-wider text-[11px]">
+                        Public Scheme Announcement
+                      </span>
+                      <p className="text-slate-700 dark:text-slate-300 text-sm leading-relaxed whitespace-pre-wrap">
+                        {sourceData.announcement_en || sourceData.body || sourceData.title_mr || 'Verified government display record.'}
+                      </p>
                     </div>
                   </div>
                 </div>

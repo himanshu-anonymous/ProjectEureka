@@ -121,13 +121,13 @@ export const MOCK_USERS: Record<string, UserCredential> = {
 };
 
 // Mutable in-memory server state
-let serverDistricts: DistrictData[] = [...INITIAL_DISTRICTS];
-let serverIncidents: IncidentData[] = [...INITIAL_INCIDENTS];
+const serverDistricts: DistrictData[] = [...INITIAL_DISTRICTS];
+const serverIncidents: IncidentData[] = [...INITIAL_INCIDENTS];
 let serverOcrFeed: OCRRecord[] = [...INITIAL_OCR_FEED];
 let serverNewsQueue: NewsQueueItem[] = [...INITIAL_QUEUE_ITEMS];
 
 export function getServerDistricts(role?: string, district?: string, division?: string): DistrictData[] {
-  let list = [...serverDistricts];
+  const list = [...serverDistricts];
 
   if (role === 'dio_desk' || role === 'collector') {
     const targetDistrict = district || 'Palghar';

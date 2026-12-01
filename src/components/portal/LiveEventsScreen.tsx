@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import { LiveAudioTranscriptionPanel } from '@/components/dashboard/LiveAudioTranscriptionPanel';
 import {
   CURRENT_LIVE_EVENT,
   UPCOMING_EVENTS_SCHEDULE,
@@ -197,6 +198,9 @@ export const LiveEventsScreen: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Live Audio-to-Text Broadcast Transcription (SSE Backend Stream with Graceful Fallback) */}
+      <LiveAudioTranscriptionPanel />
 
       {/* Upcoming Schedules & Past Archives Sub-Section */}
       <div className="space-y-4">

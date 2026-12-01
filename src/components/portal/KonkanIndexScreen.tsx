@@ -7,6 +7,7 @@ import { EmergencyAlert } from '@/components/zones/EmergencyAlert/EmergencyAlert
 import { OCRFeed } from '@/components/zones/OCRFeed/OCRFeed';
 import { EnhancedMaharashtraGISMap } from '@/components/dashboard/EnhancedMaharashtraGISMap';
 import { POINTS_LOST_DATA, DistrictPointsLost } from '@/data/pointsLostData';
+import { dashboardService } from '@/services';
 import {
   DocumentTextIcon,
   ClockIcon,
@@ -22,8 +23,8 @@ export const KonkanIndexScreen: React.FC = () => {
   const [pointsLost, setPointsLost] = useState<DistrictPointsLost[]>(POINTS_LOST_DATA);
 
   useEffect(() => {
-    fetch('/api/districts/points-lost')
-      .then((res) => res.json())
+    dashboardService
+      .getDistrictPointsLost()
       .then((data) => {
         if (data.success && data.data) {
           setPointsLost(data.data);

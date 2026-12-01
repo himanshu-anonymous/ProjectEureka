@@ -6,6 +6,8 @@ import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { GovEmblem } from '@/components/shared/GovEmblem';
 import { UserRole, Language } from '@/types/dashboard';
+import { ApiClientError, authService } from '@/services';
+import { authenticateBiometric, isPlatformBiometricsAvailable } from '@/lib/webauthnClient';
 
 // Legitimate internal testing personas for automated verification test suites
 export interface OfficerPersona {
@@ -264,9 +266,16 @@ export const LoginScreen: React.FC = () => {
   // Development Persona Drawer (Isolated: only visible with explicit dev shortcut or ?dev_auth=1)
   const [isDevDrawerOpen, setIsDevDrawerOpen] = useState(false);
   const [isDevModeAvailable, setIsDevModeAvailable] = useState(false);
+  const [passkeySupported, setPasskeySupported] = useState(false);
 
   // Timers ref for multi-step loader cleanup
   const timersRef = useRef<NodeJS.Timeout[]>([]);
+
+  useEffect(() => {
+    isPlatformBiometricsAvailable()
+      .then((ok) => setPasskeySupported(ok))
+      .catch(() => setPasskeySupported(false));
+  }, []);
 
   useEffect(() => {
     // Initialize CAPTCHA code
@@ -355,18 +364,12 @@ export const LoginScreen: React.FC = () => {
     timersRef.current.push(t1, t2);
 
     try {
-      const [res] = await Promise.all([
-        fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: cleanUsername, pin: cleanPin }),
-        }),
+      const [data] = await Promise.all([
+        authService.login({ username: cleanUsername, pin: cleanPin }),
         new Promise((r) => setTimeout(r, 1350)),
       ]);
 
-      const data = await res.json();
-
-      if (res.ok && data.success && data.user) {
+      if (data.success && data.user) {
         login(data.user, data.token);
         router.push('/');
       } else {
@@ -380,12 +383,25 @@ export const LoginScreen: React.FC = () => {
         setLoadingStage(0);
         refreshCaptcha();
       }
-    } catch {
-      setErrorMessage(
-        currentLang === 'mr'
-          ? 'प्रमाणीकरण सर्व्हरशी संपर्क होऊ शकला नाही. कृपया पुन्हा प्रयत्न करा.'
-          : 'Unable to connect to authentication server. Please try again.'
-      );
+    } catch (err) {
+      if (err instanceof ApiClientError && err.status > 0) {
+        const apiMessage =
+          err.data && typeof err.data === 'object' && 'message' in err.data
+            ? String((err.data as { message?: unknown }).message || '')
+            : err.message;
+        setErrorMessage(
+          apiMessage ||
+            (currentLang === 'mr'
+              ? 'प्रमाणीकरण अयशस्वी. कृपया ओळखपत्र तपासा.'
+              : 'Invalid credentials. Please verify your officer ID and PIN.')
+        );
+      } else {
+        setErrorMessage(
+          currentLang === 'mr'
+            ? 'प्रमाणीकरण सर्व्हरशी संपर्क होऊ शकला नाही. कृपया पुन्हा प्रयत्न करा.'
+            : 'Unable to connect to authentication server. Please try again.'
+        );
+      }
       setIsSubmitting(false);
       setLoadingStage(0);
       refreshCaptcha();
@@ -404,17 +420,12 @@ export const LoginScreen: React.FC = () => {
     timersRef.current.push(t1, t2);
 
     try {
-      const [res] = await Promise.all([
-        fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: ssoTargetUser, pin: '8842' }),
-        }),
+      const [data] = await Promise.all([
+        authService.login({ username: ssoTargetUser, pin: '8842' }),
         new Promise((r) => setTimeout(r, 1350)),
       ]);
 
-      const data = await res.json();
-      if (res.ok && data.success && data.user) {
+      if (data.success && data.user) {
         login(data.user, data.token);
         router.push('/');
       } else {
@@ -485,9 +496,33 @@ export const LoginScreen: React.FC = () => {
     );
   }
 
+  const handlePasskeyLogin = async () => {
+    setErrorMessage(null);
+    setIsSubmitting(true);
+    setLoadingStage(1);
+    try {
+      const targetUser = username.trim() || 'admin';
+      const result = await authenticateBiometric(targetUser);
+      if (result.success && result.user) {
+        login(result.user, result.token);
+        router.push('/');
+      }
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error && err.message
+          ? err.message
+          : currentLang === 'mr'
+          ? 'पासकी बायोमेट्रिक प्रमाणीकरण उपलब्ध नाही.'
+          : 'Biometric passkey authentication is unavailable right now.'
+      );
+      setIsSubmitting(false);
+      setLoadingStage(0);
+    }
+  };
+
   return (
     <div
-      className={`min-h-screen bg-[#F4F7FB] flex flex-col justify-between selection:bg-[#D97706]/15 font-sans ${fontScaleClass}`}
+      className={`h-[100dvh] overflow-y-auto bg-[#F4F7FB] flex flex-col justify-between selection:bg-[#D97706]/15 font-sans ${fontScaleClass}`}
     >
       {/* ========================================================= */}
       {/* 1. ENLARGED & STRENGTHENED TOP HEADER BAR (64-80px)        */}
@@ -877,7 +912,7 @@ export const LoginScreen: React.FC = () => {
                   </div>
 
                   {/* Fixed-Position Primary Submit Button */}
-                  <div className="pt-4 mt-auto">
+                  <div className="pt-4 mt-auto space-y-2.5">
                     <button
                       type="submit"
                       disabled={isSubmitting}
@@ -897,6 +932,22 @@ export const LoginScreen: React.FC = () => {
                         </>
                       )}
                     </button>
+
+                    {passkeySupported && (
+                      <button
+                        type="button"
+                        onClick={handlePasskeyLogin}
+                        disabled={isSubmitting}
+                        className="w-full h-10 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                      >
+                        <MaterialIcon name="verified_user" size="xs" className="text-emerald-700" />
+                        <span>
+                          {currentLang === 'mr'
+                            ? 'डिव्हाइस पासकी (Face ID / Windows Hello) ने प्रवेश करा'
+                            : 'Sign in with Device Passkey (WebAuthn)'}
+                        </span>
+                      </button>
+                    )}
                   </div>
                 </form>
               ) : (

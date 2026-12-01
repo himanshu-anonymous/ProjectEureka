@@ -170,4 +170,6 @@ export const CommandCenterNavHeader: React.FC = React.memo(() => {
   );
 });
 
+CommandCenterNavHeader.displayName = 'CommandCenterNavHeader';
+
 export default CommandCenterNavHeader;

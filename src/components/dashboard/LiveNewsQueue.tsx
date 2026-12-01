@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useMemo, useRef, useCallback, useEffect } from 'react';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { getDistrictName } from '@/lib/dataLocalization';
 import { LiveNewsQueueSkeleton } from '@/components/skeletons/LiveNewsQueueSkeleton';
+import { newsService } from '@/services';
 import {
   ArrowTopRightOnSquareIcon,
   CheckBadgeIcon,
@@ -540,14 +541,58 @@ export const LiveNewsQueue: React.FC<LiveNewsQueueProps> = () => {
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedItem, setSelectedItem] = useState<OmniChannelItem | null>(null);
+  const [backendNewsItems, setBackendNewsItems] = useState<OmniChannelItem[]>([]);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    newsService
+      .list({ limit: 25 })
+      .then((res) => {
+        if (!active || res.source !== 'live_backend' || !Array.isArray(res.data)) return;
+        const mapped: OmniChannelItem[] = res.data.map((item) => ({
+          id: item.id,
+          platform:
+            item.channelType === 'Print'
+              ? 'newspaper'
+              : item.channelType === 'Digital'
+              ? 'twitter'
+              : 'newspaper',
+          author: item.source,
+          handle: `${item.sourceShort || item.channelType} • ${item.district}`,
+          district: item.district,
+          timeEn: item.timestamp,
+          timeMr: item.timestamp,
+          textEn: item.newsEn,
+          textMr: item.newsMr || item.newsEn,
+          engagement: `${item.volumes} • ${item.impressions}`,
+          engagementMr: `${item.volumes} • ${item.impressions}`,
+          sentiment:
+            item.sentiment === 'Critical'
+              ? 'Alert'
+              : item.sentiment === 'Negative'
+              ? 'Critical'
+              : item.sentiment === 'Positive'
+              ? 'Positive'
+              : 'Neutral',
+          verified: item.verification === 'Verified' || item.verification === 'Fact-Check Passed',
+          factChecked: item.verification === 'Fact-Check Passed',
+          url: item.url || 'https://dgipr.maharashtra.gov.in',
+        }));
+        setBackendNewsItems(mapped);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const isDistrictFiltered = Boolean(selectedDistrictId && selectedDistrictId !== 'all');
   const districtLabel = isDistrictFiltered
     ? getDistrictName(selectedDistrictId, language)
     : '';
 
-  // Merge dynamic ingested OCR feed wires with static baseline
+  // Merge dynamic ingested OCR feed & live `/api/news` items with static baseline
   const mergedItems = useMemo(() => {
     const dynamicItems: OmniChannelItem[] = ocrFeed.map((wire) => ({
       id: wire.id,
@@ -567,8 +612,8 @@ export const LiveNewsQueue: React.FC<LiveNewsQueueProps> = () => {
       url: 'https://x.com/MahaDGIPR',
     }));
 
-    return [...dynamicItems, ...OMNI_CHANNEL_DATA];
-  }, [ocrFeed]);
+    return [...dynamicItems, ...backendNewsItems, ...OMNI_CHANNEL_DATA];
+  }, [ocrFeed, backendNewsItems]);
 
   // Filtered feeds by platform, district, and search query with automatic backfill to guarantee zero blank space
   const filteredFeed = useMemo(() => {

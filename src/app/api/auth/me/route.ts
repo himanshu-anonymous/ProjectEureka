@@ -1,8 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { MOCK_USERS } from '@/lib/serverData';
 import { verifyAuthToken, signAuthToken, JWT_TTL_SECONDS } from '@/lib/jwt';
+import { tryProxyToConfiguredBackend } from '@/lib/backendAuth';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
+  const proxiedMe = await tryProxyToConfiguredBackend<{
+    authenticated?: boolean;
+    user?: unknown;
+  }>(request, '/api/auth/me');
+  if (proxiedMe?.authenticated && proxiedMe.user) {
+    return NextResponse.json({
+      ...proxiedMe,
+      source: 'live_backend',
+    });
+  }
+
   // 1. Check for JWT token in cookie or Authorization header
   const tokenCookie = request.cookies.get('maha_auth_token');
   const authHeader = request.headers.get('Authorization');

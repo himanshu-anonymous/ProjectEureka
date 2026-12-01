@@ -36,9 +36,6 @@
     ".next/dev/types/**/*.ts"
   ],
   "exclude": [
-    "node_modules",
-    "frontend",
-    "ProjectEureka-main",
-    "backend"
+    "node_modules"
   ]
 }

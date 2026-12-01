@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { MOCK_USERS } from '@/lib/serverData';
 import { signAuthToken, JWT_TTL_SECONDS, JWT_TTL_HOURS } from '@/lib/jwt';
+import {
+  BACKEND_ROLE_MAP,
+  createDirectBackendToken,
+  resolveDistrictCode,
+  tryProxyToConfiguredBackend,
+} from '@/lib/backendAuth';
+import type { AuthUser } from '@/types/dashboard';
 
 const EMAIL_ALIAS_MAP: Record<string, string> = {
   'director.konkan@maharashtra.gov.in': 'director_konkan',
@@ -38,19 +45,40 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const normalized = String(username).toLowerCase().trim();
-    const resolvedUsername = EMAIL_ALIAS_MAP[normalized] || normalized;
+    // Optional upstream authentication hook when custom backend implements `/api/auth/login`
+    let authenticatedUser: AuthUser | null = null;
+    const proxiedAuth = await tryProxyToConfiguredBackend<{
+      success?: boolean;
+      user?: AuthUser;
+      token?: string;
+    }>(request, '/api/auth/login', { method: 'POST', body: { username, pin } });
+    if (proxiedAuth?.success && proxiedAuth.user) {
+      authenticatedUser = proxiedAuth.user;
+    }
 
-    const matched = MOCK_USERS[resolvedUsername] || MOCK_USERS[username];
-    if (!matched || matched.pin !== pin) {
-      return NextResponse.json(
-        { success: false, message: 'Invalid credentials. Please verify your officer ID and PIN.' },
-        { status: 401 }
-      );
+    if (!authenticatedUser) {
+      const normalized = String(username).toLowerCase().trim();
+      const resolvedUsername = EMAIL_ALIAS_MAP[normalized] || normalized;
+      const matched = MOCK_USERS[resolvedUsername] || MOCK_USERS[username];
+      if (!matched || matched.pin !== pin) {
+        return NextResponse.json(
+          { success: false, message: 'Invalid credentials. Please verify your officer ID and PIN.' },
+          { status: 401 }
+        );
+      }
+      authenticatedUser = matched.user;
     }
 
     // Sign cryptographic HMAC-SHA256 JWT token with 12 hours TTL (43,200s)
-    const token = await signAuthToken(matched.user, '12h');
+    const token = await signAuthToken(authenticatedUser, '12h');
+    let backendToken: string | null = null;
+    try {
+      backendToken = await createDirectBackendToken({
+        username: authenticatedUser.username,
+        role: BACKEND_ROLE_MAP[authenticatedUser.role] || 'DG State Admin',
+        district_code: resolveDistrictCode(authenticatedUser.district),
+      });
+    } catch {}
 
     const response = NextResponse.json({
       success: true,
@@ -58,26 +86,34 @@ export async function POST(request: NextRequest) {
       token,
       ttlHours: JWT_TTL_HOURS,
       expiresIn: JWT_TTL_SECONDS,
-      user: matched.user,
+      user: authenticatedUser,
     });
 
-    // Set HTTP-Only JWT Cookie with 12 hours TTL
     response.cookies.set('maha_auth_token', token, {
       httpOnly: true,
       path: '/',
-      maxAge: JWT_TTL_SECONDS, // 12 hours (43,200 seconds)
+      maxAge: JWT_TTL_SECONDS,
       sameSite: 'lax',
       secure: process.env.NODE_ENV === 'production',
     });
 
-    // Client-accessible user metadata cookie synchronized with 12 hours TTL
-    response.cookies.set('maha_auth_user', JSON.stringify(matched.user), {
+    response.cookies.set('maha_auth_user', JSON.stringify(authenticatedUser), {
       httpOnly: false,
       path: '/',
-      maxAge: JWT_TTL_SECONDS, // 12 hours (43,200 seconds)
+      maxAge: JWT_TTL_SECONDS,
       sameSite: 'lax',
       secure: process.env.NODE_ENV === 'production',
     });
+
+    if (backendToken) {
+      response.cookies.set('maha_backend_token', backendToken, {
+        httpOnly: true,
+        path: '/',
+        maxAge: 28800,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+      });
+    }
 
     return response;
   } catch (error) {
@@ -87,4 +123,3 @@ export async function POST(request: NextRequest) {
     );
   }
 }
-

@@ -1,19 +1,53 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerOcrFeed, addServerOcrRecord } from '@/lib/serverData';
+import { extractProxiedList, extractProxiedPayload, tryProxyToConfiguredBackend } from '@/lib/backendAuth';
 import { OCRRecord } from '@/types/dashboard';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(request: NextRequest) {
+  const search = request.nextUrl?.search || '';
+  const proxied = await tryProxyToConfiguredBackend<{ count?: number }>(
+    request,
+    `/api/ocr/stream${search}`
+  );
+  const proxiedList = extractProxiedList(proxied, 'records', 'clippings');
+  if (proxiedList) {
+    return NextResponse.json({
+      success: true,
+      source: 'live_backend',
+      count: proxied?.count ?? proxiedList.length,
+      data: proxiedList,
+    });
+  }
+
   const searchParams = request.nextUrl.searchParams;
   const sentiment = searchParams.get('sentiment') || 'All';
   const district = searchParams.get('district') || 'All';
 
   const feed = getServerOcrFeed(sentiment, district);
-  return NextResponse.json({ success: true, count: feed.length, data: feed });
+  return NextResponse.json({ success: true, source: 'demo_fallback', count: feed.length, data: feed });
 }
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
+
+    const proxied = await tryProxyToConfiguredBackend<{ message?: string; data?: unknown }>(
+      request,
+      '/api/ocr/stream',
+      { method: 'POST', body }
+    );
+    const proxiedRecord = extractProxiedPayload(proxied);
+    if (proxiedRecord) {
+      return NextResponse.json({
+        success: true,
+        source: 'live_backend',
+        message: proxied?.message || 'New OCR record ingested.',
+        data: proxiedRecord,
+      });
+    }
+
     const newRecord: OCRRecord = {
       id: body.id || `ocr-${Date.now()}`,
       source: body.source || 'Saamana',
@@ -32,6 +66,7 @@ export async function POST(request: NextRequest) {
     const updated = addServerOcrRecord(newRecord);
     return NextResponse.json({
       success: true,
+      source: 'demo_fallback',
       message: 'New OCR record ingested.',
       data: updated[0],
     });

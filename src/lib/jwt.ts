@@ -62,8 +62,8 @@ export async function verifyAuthToken(
       valid: true,
       payload: payload as AuthJwtPayload,
     };
-  } catch (error: any) {
-    const message = error?.message || 'Token verification failed';
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Token verification failed';
     return {
       valid: false,
       error: message,

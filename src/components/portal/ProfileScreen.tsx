@@ -5,6 +5,7 @@ import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { UserRole } from '@/types/dashboard';
 import { MOCK_USERS } from '@/lib/serverData';
+import { authService } from '@/services';
 
 export const ProfileScreen: React.FC = () => {
   const { userRole, setUserRole, currentUser, login, language, setLanguage } = useDashboardStore();
@@ -25,12 +26,8 @@ export const ProfileScreen: React.FC = () => {
       login(selectedUser);
 
       // Re-issue JWT session for the selected persona
-      fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: selectedUser.username, pin: '8842' }),
-      })
-        .then((res) => res.json())
+      authService
+        .login({ username: selectedUser.username, pin: '8842' })
         .then((data) => {
           if (data?.token) {
             login(selectedUser, data.token);

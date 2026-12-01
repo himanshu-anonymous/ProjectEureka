@@ -1,352 +1,288 @@
-# Project EUREKA: Autonomous Narrative Governance & Predictive Media Intelligence Platform
-### Directorate General of Information and Public Relations (DGIPR), Government of Maharashtra
+# Maharashtra Command Center (DGIPR) — Frontend Repository
 
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688?style=flat&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
-[![Next.js 16](https://img.shields.io/badge/Next.js-16.4.1-black?style=flat&logo=next.js&logoColor=white)](https://nextjs.org)
-[![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16--alpine-336791?style=flat&logo=postgresql&logoColor=white)](https://www.postgresql.org)
-[![Neo4j 5.x](https://img.shields.io/badge/Neo4j-5.18-008CC1?style=flat&logo=neo4j&logoColor=white)](https://neo4j.com)
-[![Nirdeshak Copilot](https://img.shields.io/badge/Nirdeshak_Copilot-Thesys_C1_%7C_Gemma-FF6F00?style=flat)](context.md)
-[![Mem0 Memory](https://img.shields.io/badge/Mem0-Qdrant_Vector_Store-red?style=flat)](context.md)
-[![Hermes Agent](https://img.shields.io/badge/Hermes-Nous_Research-8A2BE2?style=flat)](https://hermes-agent.nousresearch.com)
-[![Tests Passing](https://img.shields.io/badge/Tests-102_Backend_%7C_22_Frontend_Passed-brightgreen?style=flat)](tests/)
+**Autonomous Narrative Governance, Public Communication & Media Intelligence Dashboard** for the **Directorate General of Information and Public Relations (DGIPR), Government of Maharashtra**.
+
+> **Repository Scope:** This repository contains the **standalone, frontend-only Next.js application** (App Router UI + pluggable Next.js Route Handler BFF layer). All Python backend files, Docker configurations, database scripts, and duplicate mirrors have been removed, while every frontend screen and API handler is wired so connecting a new backend via `BACKEND_URL` or `NEXT_PUBLIC_API_BASE_URL` updates the live UI immediately.
 
 ---
 
-## 1. Executive Concept & System Overview
+## A. Project Overview
 
-**Project EUREKA** is an autonomous, real-time media intelligence and narrative governance engine engineered for the **Directorate General of Information and Public Relations (DGIPR)**. 
+The Maharashtra Command Center provides real-time operational visibility and governance workflows across all **36 administrative districts** and **6 revenue divisions** of Maharashtra, supporting bilingual **English / Marathi (`en` / `mr`)** rendering across executive, district, and media views.
 
-Across Maharashtra's 112+ million citizens and 36 administrative districts, EUREKA functions as an automated "air traffic control system" for public information. It ingests thousands of multi-channel communication events, normalizes regional Indic dialects (Marathi, colloquial Hindi, mixed scripts), correlates them on an interconnected knowledge graph, forecasts where rumors will spread 6 hours in advance, and computes a **rigorous 100-Point District Governance Index**.
+### Key Capabilities
+- **Executive Three-Column Command Dashboard (`/`, `/dashboard`)**: Composite KPI ribbon (`avgTAT`, `totalReleases`, `sentimentIndex`, `misinformationTickets`), 4-pillar index (`Volume`, `TAT Speed`, `Sentiment`, `Crisis SLA`), Sentiment Assessment donut chart, interactive Maharashtra GIS district choropleth, live `/api/v1/ticker` breaking wire, `/api/news` Omni-Channel Live News Queue, and live alerts.
+- **District & Division Operations (`/districts`, `/konkan-index`)**: Top/lower district benchmarking matrix, score decomposition charts, division filtering, and Konkan rapid-response index tracking.
+- **Crisis War Room & Fact-Check (`/crisis`, `/fact-check`)**: 90-minute SLA rumor triage, rebuttal authorization workflow (`authorize`, `issue_advisory`, `request_edits`), and role-based clearance enforcement (`dg_admin`, `director_konkan`, `collector`, `dio_desk`).
+- **Media, Print & Live Broadcasts (`/newspaper`, `/live-news`, `/live-events`, `/media`, `/media-intelligence`)**: Downloadable print clippings archive, TV broadcast relays, SSE Marathi/English audio-to-text stream (`LiveAudioTranscriptionPanel` on `/live-events`), and OCR ingestion.
+- **Publications, Press Releases & Outdoor Hoardings (`/press-releases`, `/publications`, `/advertisements`, `/activities`)**: 5-language Lokrajya archive modal viewer, campaign creatives, and GIS hoardings synced with `/api/v1/hoardings`.
+- **Biometric Roster & WebAuthn Passkeys (`/attendance`, `/profile`, `/settings`, `/login`)**: Position-segregated DIO/KRA biometric attendance ledger and hardware WebAuthn passkey registration/sign-in wired to `/api/v1/auth/webauthn/*`.
+- **System Telemetry & Pipeline Flows (`/command-center`, `/system-monitoring`)**: Operational pipeline topology and raw ingestion inspection views.
+- **Nirdeshak AI Copilot (`CopilotDrawer`)**: Streaming Server-Sent Events (SSE) assistant rendering KPI cards, tables, and ECharts visualizations via `OpenUILibrary`.
 
-```
-+---------------------------------------------------------------------------------------------------------------------+
-|                                            PROJECT EUREKA HIGH-LEVEL FLOW                                           |
-+---------------------------------------------------------------------------------------------------------------------+
-|  [Raw Data Inputs]            [Autonomous NLP & Scraper Layer]       [Dual-Engine Brain & Tasks]     [4 Core Pillars]
-|  • NewsAPI & Web Crawl4AI --> • Language Detection (MR/HI/EN)    --> • Celery + Redis Task Queue  -> • Volume (25%)
-|  • Press Releases & Clippings • Devanagari Normalization (IRF)       • PostgreSQL 16 ACID Store      • TAT Speed (30%)
-|  • Fact-Check Tickets         • Google AI Studio Gemini Flash        • Neo4j 5.x Cypher Graph Net    • Sentiment (25%)
-|  • Social & Public Discourse  • Hermes Autonomous Agent (RBAC)       • StGNN (6-Hour AI Radar)       • Crisis SLA (20%)
-|                               • Triton / INT8 PTQ Inference          • Transactional Outbox Worker   (100-Pt Index)
-+---------------------------------------------------------------------------------------------------------------------+
-```
-
-### The 4 Core Governance Pillars (100 Points Total)
-1. **Information Volume & Saturation (25 Points):** S-curve logistic modeling evaluating proactive government announcements and communications without rewarding spam.
-2. **Turnaround Time / Speed of Response (30 Points):** Logarithmic decay penalty grading how quickly administrative rebuttals address emerging issues (Gold standard: $\le$ 45 minutes).
-3. **Multilingual Sentiment / Net Sentiment Index (25 Points):** MuRIL neural embeddings and Devanagari NLP evaluating genuine public tone and perception across regional dialects.
-4. **Crisis SLA & Rumor Mitigation (20 Points):** Strict binary threshold enforcing zero unrefuted rumors. Lingering rumors beyond 90 minutes immediately drop the score to 0 and trigger state escalation.
+### Main Frontend Technologies
+- **Framework**: Next.js `16.4.1` (App Router, Webpack dev/build)
+- **UI Library**: React `19.3.1`, TypeScript `5`
+- **Styling**: Tailwind CSS `3.4.1`, custom CSS keyframes & GIGW tokens (`src/app/globals.css`)
+- **State Management**: Zustand `5.0.15` (`src/stores/dashboardStore.ts`)
+- **Charts & Maps**: Apache ECharts `6.1.0` (`echarts-for-react` `3.0.6`), generated SVG GIS cartography (`src/data/maharashtraGeo.generated.ts`)
+- **Icons**: `lucide-react` `1.60.0`, `@heroicons/react` `2.2.0`
+- **Auth & Security**: `jose` `6.2.12` (12h HS256 JWT session cookies + upstream HS256 token minting), W3C WebAuthn browser helper (`src/lib/webauthnClient.ts`), URL scheme sanitizer (`src/lib/urlSecurity.ts`)
+- **Tooling & Testing**: ESLint `9` (`eslint-config-next` `16.4.1`), Node.js test runner (`node --test`)
 
 ---
 
-## 2. Repository Structure
+## B. Frontend Architecture
+
+- **`src/app/`**: Next.js App Router pages, route `loading.tsx` skeleton boundaries, global CSS tokens, source detail inspector (`sources/[type]/[id]/page.tsx`), and pluggable BFF API Route Handlers (`api/*` & `api/v1/*`).
+- **`src/middleware.ts`**: Redirects active authenticated sessions away from `/login` cleanly.
+- **`src/services/`**: Single centralized API layer:
+  - [`src/services/endpoints.ts`](src/services/endpoints.ts): Canonical `API_ENDPOINTS`, `BACKEND_ENDPOINTS`, `getPublicApiBaseUrl()`, `buildPublicApiUrl()`, `getBackendBaseUrl()`, `hasConfiguredBackendUrl()`, and `getBackendEndpoint()`.
+  - [`src/services/apiClient.ts`](src/services/apiClient.ts): Shared `apiRequest<T>()`, `apiFetchRaw()`, `getJson()`, `postJson()`, `deleteJson()`, timeouts, Bearer auth header injection, and `ApiClientError`.
+  - [`src/services/index.ts`](src/services/index.ts): Domain clients (`authService`, `dashboardService`, `crisisService`, `copilotService`, `mediaService`, `webauthnService`, `newsService`, `reportsService`).
+- **`src/lib/backendAuth.ts` & `src/lib/backendClient.ts`**: Server-side upstream token minting/forwarding (`resolveBackendToken`), self-loop & serverless guards (`shouldAttemptBackendRequest`), transparent custom-backend proxy (`tryProxyToConfiguredBackend`), and schema adapters translating upstream `/api/v1/*` telemetry into strict frontend types with zero-crash fallback fixtures (`src/lib/serverData.ts`).
+- **`src/stores/dashboardStore.ts`**: Global Zustand state store managing officer auth rehydration, EN/MR localization, division/district scoping, live API hydration, and crisis actions.
+- **`src/components/`**: Modular feature components (`commandCenter/`, `copilot/`, `dashboard/`, `layout/`, `leadership/`, `notFound/`, `portal/`, `shared/`, `skeletons/`, `zones/`).
+- **`src/data/` & `public/`**: Generated GIS paths (`maharashtraGeo.generated.ts`), district rosters, print clippings, hoarding imagery, videos, and icons.
+
+---
+
+## C. Final Directory Structure
 
 ```text
 .
-├── backend/                             # Project EUREKA FastAPI & AI Engine
-│   ├── src/eureka/
-│   │   ├── api/                         # FastAPI application & REST routers
-│   │   ├── copilot/                     # Governed Nirdeshak Copilot, Thesys C1, Fast-Path Router & Mem0
-│   │   │   ├── tools.py                 # 10 governed read-only domain tools
-│   │   │   ├── memory.py                # Mem0 + Qdrant with HMAC user pseudonymization
-│   │   │   ├── viewspec.py              # Canonical Pydantic ViewSpec builder
-│   │   │   ├── openui_generator.py      # Language detection & number grounder
-│   │   │   └── router.py                # SSE streaming /api/v1/copilot/query endpoint
-│   │   ├── conclusion/                  # 100-point scoring engine & outbox worker
-│   │   ├── core/                        # Database engines, Celery app, security config
-│   │   ├── hermes/                      # Nous Research Hermes Agent client & tools
-│   │   ├── llm/                         # Cloud evaluators & Google AI Studio translator
-│   │   ├── models/                      # SQLAlchemy relational models & schemas
-│   │   └── stgnn/                       # Spatio-Temporal Graph Neural Network (A3TGCN)
-│   ├── tests/                           # Pytest suite (102 passed, 0 failed)
-│   └── docker-compose.yml               # Backend multi-profile compose (includes Qdrant)
-├── frontend/
-│   └── MCC/                             # Maha-Command Center (Next.js 16 App Router)
-│       ├── src/
-│       │   ├── app/                     # Next.js routes, layouts, and API proxy handlers
-│       │   ├── components/copilot/      # CopilotDrawer & OpenUILibrary components
-│       │   ├── components/shared/       # GIGW 3.0 & UX4G government HUD components
-│       │   └── lib/backendClient.ts     # Resilient bridge between Next.js & FastAPI
-│       └── tests/                       # Node test suite (22 passed, 0 failed)
-├── docs/                                # Technical decision logs & feature guides
-│   ├── COPILOT.md                       # Open UI Copilot technical guide
-│   └── DECISIONS.md                     # Pinned dependencies, licenses & probe results
-├── docker/                              # Primary infrastructure definitions (Postgres, Neo4j, Qdrant)
-├── REPORT.md                            # End-to-end verification and execution evidence
-├── context.md                           # Exhaustive technical and architectural manifesto
-└── README.md                            # Primary documentation entrypoint
+├── .github/
+│   └── workflows/
+│       └── frontend-test.yml          # CI: geo build, Node unit tests (84 tests), Next.js build
+├── public/
+│   ├── hoardings/                     # Verified scheme hoarding SVGs & campaign assets
+│   ├── videos/                        # Local video media assets
+│   ├── favicon.svg
+│   ├── icon.svg
+│   └── MAHAGOV_ICON.svg
+├── scripts/
+│   ├── build-maharashtra-geo.mjs      # Generates src/data/maharashtraGeo.generated.ts
+│   └── generate-hoardings.mjs         # Generates scheme hoarding billboard SVG assets
+├── src/
+│   ├── middleware.ts                  # Authenticated /login redirect guard
+│   ├── app/
+│   │   ├── globals.css
+│   │   ├── layout.tsx
+│   │   ├── loading.tsx
+│   │   ├── not-found.tsx
+│   │   ├── page.tsx
+│   │   ├── login/, dashboard/, districts/, crisis/, newspaper/
+│   │   ├── live-news/, live-events/, media/, media-intelligence/
+│   │   ├── press-releases/, publications/, advertisements/, activities/
+│   │   ├── attendance/, fact-check/, konkan-index/, reports/
+│   │   ├── notifications/, profile/, settings/
+│   │   ├── command-center/{,pipeline-flow,raw-ingestion}/
+│   │   ├── system-monitoring/{,pipeline-flow,raw-ingestion}/
+│   │   ├── sources/[type]/[id]/
+│   │   └── api/
+│   │       ├── auth/{login,logout,me}/
+│   │       ├── crisis/incidents/{, [id]/action}/
+│   │       ├── dashboard/overview/
+│   │       ├── departments/daily-report/
+│   │       ├── districts/{, points-lost}/
+│   │       ├── news/
+│   │       ├── ocr/stream/
+│   │       └── v1/{auth/webauthn/[...action],copilot/[...path],districts/[code]/[section],hoardings,sources/[type]/[id],ticker,transcription/stream}/
+│   ├── components/
+│   ├── data/
+│   ├── lib/
+│   │   ├── backendAuth.ts             # Shared upstream JWT minting & passthrough guard
+│   │   ├── backendClient.ts           # Resilient FastAPI/custom-backend adapters & fallback
+│   │   ├── dataLocalization.ts
+│   │   ├── jwt.ts / jwt.js
+│   │   ├── sentimentEngine.ts
+│   │   ├── serverData.ts
+│   │   ├── translations.ts
+│   │   ├── urlSecurity.ts
+│   │   └── webauthnClient.ts
+│   ├── services/
+│   │   ├── apiClient.ts
+│   │   ├── endpoints.ts
+│   │   └── index.ts
+│   ├── stores/
+│   │   └── dashboardStore.ts
+│   └── types/
+│       └── dashboard.ts
+├── tests/                             # Node test suite (9 files, 84 tests)
+├── .env.example
+├── .gitignore
+├── .npmrc
+├── .vercelignore
+├── AGENTS.md
+├── eslint.config.mjs
+├── next.config.mjs
+├── package.json
+├── package-lock.json
+├── postcss.config.mjs
+├── tailwind.config.ts
+├── tsconfig.json
+└── vercel.json
 ```
 
 ---
 
-## 3. Quickstart: Running End-to-End
+## D. Prerequisites
 
-### Prerequisites
-- **Python**: 3.11+ with [`uv`](https://github.com/astral-sh/uv) installed
-- **Node.js**: 18+ (Node 20/22 LTS recommended) and `npm`
-- **Docker**: Docker Desktop (or Linux Docker engine with Compose v2)
-
----
-
-### Step 1: Start Database Infrastructure (PostgreSQL 16 & Neo4j 5.x)
-
-Boot the production-configured database containers:
-
-```bash
-docker compose -f docker/docker-compose.yml up -d
-```
-
-Verify container status:
-```bash
-docker compose -f docker/docker-compose.yml ps
-```
-- **PostgreSQL 16**: Port `5433` (DB: `savi_master`, User: `savi_admin`)
-- **Neo4j 5.18**: Port `7474` (HTTP Browser) and `7687` (Bolt)
+- **Node.js**: `20.x` or `22.x+` LTS (`22.x` / `24.x` supported cleanly)
+- **npm**: `10.x` or newer
+- **Optional External Backend**: Any FastAPI / Express / custom HTTP backend reachable at `BACKEND_URL` (server BFF mode) or `NEXT_PUBLIC_API_BASE_URL` (direct client gateway mode). When no backend is running, fallback fixtures ensure UI routes and forms keep functioning smoothly.
 
 ---
 
-### Step 2: Configure Environment Variables
-
-Copy the example configuration files and add your API keys:
+## E. Installation Steps
 
 ```bash
-# Root / Backend configuration
-cp .env.example backend/.env
-
-# Frontend configuration
-cp frontend/MCC/.env.example frontend/MCC/.env.local
-```
-
-Required keys in `backend/.env`:
-- `GOOGLE_STUDIO_API_KEY`: Google AI Studio API key for Gemini Flash Indic translation.
-- `POSTGRES_PORT`: `5433`
-- `NEO4J_URI`: `bolt://127.0.0.1:7687`
-
----
-
-### Step 3: Start the FastAPI Backend Engine
-
-From the `backend` directory:
-
-```powershell
-# Windows PowerShell
-cd backend
-$env:PYTHONPATH="src"
-uv run uvicorn eureka.api.main:app --host 127.0.0.1 --port 8000 --reload
-```
-
-```bash
-# Linux / macOS
-cd backend
-PYTHONPATH=src uv run uvicorn eureka.api.main:app --host 127.0.0.1 --port 8000 --reload
-```
-
-Interactive Documentation:
-- **Swagger UI:** [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
-- **Health Check:** [http://127.0.0.1:8000/api/v1/health](http://127.0.0.1:8000/api/v1/health)
-
----
-
-### Step 4: Start the Next.js Maha-Command Center (MCC)
-
-From the `frontend/MCC` directory:
-
-```bash
-cd frontend/MCC
 npm install
+```
+*(Optional — regenerates `src/data/maharashtraGeo.generated.ts`:)*
+```bash
+npm run build:geo
+```
+
+---
+
+## F. Environment Setup
+
+Copy `.env.example` to `.env.local` (never commit `.env.local`):
+
+```bash
+cp .env.example .env.local
+```
+PowerShell:
+```powershell
+Copy-Item .env.example .env.local
+```
+
+### Environment Variables
+
+| Variable | Scope | Required | Default / Example | Description |
+|---|---|---|---|---|
+| `NEXT_PUBLIC_API_BASE_URL` | Browser + Server | Optional | `""` | Set to your backend origin (e.g., `https://api.example.com`) to route browser `src/services/` calls directly to that API host instead of Next.js `/api/*`. Leave blank to use the Next.js server proxy (recommended for CORS-free cookie/JWT integration). |
+| `NEXT_PUBLIC_COPILOT_ENABLED` | Browser + Server | Optional | `true` | Set to `"false"` to hide the Nirdeshak AI Copilot drawer. |
+| `BACKEND_URL` | Server only | Optional* | `http://127.0.0.1:8000` | Primary upstream backend URL read by Next.js `/api/*` and `/api/v1/*` route handlers. Set this to integrate your new backend immediately without changing frontend code. |
+| `FASTAPI_BACKEND_URL` | Server only | Optional | `""` | Fallback upstream alias when `BACKEND_URL` is unset. |
+| `JWT_SECRET` | Server only | Recommended | Dev fallback in `src/lib/jwt.ts` | HS256 secret signing local 12h Next.js session JWTs. Set a strong secret in production. |
+| `FASTAPI_JWT_SECRET` | Server only | Recommended* | Dev fallback in `src/lib/backendAuth.ts` | Shared HS256 secret used by Next.js BFF handlers to mint/forward Bearer tokens (`sub`, `role`, `district_code`) to your upstream backend. |
+
+---
+
+## G. Running the Frontend
+
+```bash
+# Development server (http://localhost:3000)
+npm run dev
+
+# ESLint check
+npm run lint
+
+# TypeScript check
+npx tsc --noEmit
+
+# Unit tests (84 tests across 22 suites)
+NODE_OPTIONS="--experimental-strip-types" npm test
+
+# Production build & server
 npm run build
-npm start
-```
-
-Access the command center portal:
-- **MCC Command Center HUD:** [http://localhost:3000](http://localhost:3000)
-- **District Performance League Table:** [http://localhost:3000/districts](http://localhost:3000/districts)
-- **Crisis 90-Minute SLA War Room:** [http://localhost:3000/crisis](http://localhost:3000/crisis)
-- **Executive Operations HUD:** [http://localhost:3000/dashboard](http://localhost:3000/dashboard)
-
----
-
-## 4. Neo4j Spatio-Temporal Knowledge Graph & Web Explorer
-
-Project EUREKA maintains a rich spatio-temporal knowledge graph with **17,020+ active nodes** and **1,500+ relationships** linking canonical events, misinformation claims, government departments, and Maharashtra's 36 districts.
-
-### Accessing the Neo4j Browser
-1. Open your browser and navigate to: **[http://localhost:7474](http://localhost:7474)**
-2. Connection URL: `bolt://localhost:7687`
-3. Username: `neo4j`
-4. Password: `savi_graph_secret` *(configured in `docker/docker-compose.yml`)*
-
-### Authoritative Cypher Exploration Queries
-
-#### A. Spatio-Temporal Events & Claims affecting Districts
-Visualizes canonical incidents and misinformation claims mapped across Maharashtra:
-```cypher
-MATCH (d:District)<-[a:AFFECTS]-(e:CanonicalEvent)
-OPTIONAL MATCH (e)-[c:CONTAINS_CLAIM]->(claim:Claim)
-RETURN d, a, e, c, claim
-LIMIT 120;
-```
-
-#### B. Inter-District Geographic Border Adjacencies (152 Edges)
-Displays the spatial physical border contagion mesh:
-```cypher
-MATCH (d1:District)-[r:BORDERS]->(d2:District)
-RETURN d1, r, d2;
-```
-
-#### C. Social Media Provenance & Content Distribution
-Displays authors, publications, and social media platforms:
-```cypher
-MATCH (a:Author)-[r1:AUTHORED]->(c:Content)-[r2:PUBLISHED_ON]->(p:Platform)
-RETURN a, r1, c, r2, p
-LIMIT 150;
-```
-
-#### D. Metamodel Graph Schema
-Displays the complete node labels and relationship hierarchy:
-```cypher
-CALL db.schema.visualization();
+npm run start
 ```
 
 ---
 
-## 5. Hermes Agent & Indic Translation Engine
+## H. API Endpoint Documentation
 
-Project EUREKA integrates the **Hermes Agent** (Nous Research) via its official **API Server protocol** (`/v1/chat/completions`) paired with Google AI Studio's **Gemini Flash** for native Indic dialect processing.
+All client HTTP/SSE communication goes through [`src/services/`](src/services/index.ts), and all Next.js Route Handlers support upstream backend integration via `BACKEND_URL` (server BFF) or `NEXT_PUBLIC_API_BASE_URL` (direct client host).
 
-### Sandboxed Deterministic Tools (`agent_tools.py`)
-1. `tool_query_all_36_districts(division, include_metrics, sort_by)`: Queries PostgreSQL for all 36 Maharashtra districts (`MH-01` to `MH-36`) with bilingual English/Marathi metadata and computes live 100-Point Composite Governance Scores.
-2. `tool_translate_and_normalize(raw_text)`: Calls Gemini Flash to detect regional Indic dialects (Ahirani, Varhadi, Malvani, Dangi, Deshi) and returns deterministic JSON schemas (`marathi_text`, `english_text`, `detected_dialect`, `extracted_district_code`).
-3. `tool_stage_dm_rebuttal(ticket_id, district_code, draft_text)`: Stages draft rebuttals in PostgreSQL under `pending_review` status.
-4. `tool_execute_dm_signoff(ticket_id, reviewer_id, role, district_code, action)`: Validates that only authenticated District Collectors (`ROLE_DISTRICT_COLLECTOR`) matching the ticket's district can execute sign-offs within the 90-minute SLA window.
-5. `tool_sync_neo4j_nodes(district_code, event_id, claim_text)`: Merges District, CanonicalEvent, and Claim nodes into Neo4j via idempotent Cypher transactions.
+### 1. Authentication & WebAuthn Passkeys
 
-### System Prompts, RAG & Embeddings Status
-- **System Prompts:** Standardized across Hermes Orchestrator (DGIPR executive mandate across 36 districts and 4 pillars), Gemini Flash (Indic dialect taxonomy and GIGW 3.0 formatting), and Groq (sentiment and crisis refutation verification).
-- **Graph-RAG:** Implemented via Neo4j 5.18 (17,020+ nodes, 1,500+ edges) traversing spatial district boundaries, events, and claims. Dense vector RAG (e.g., pgvector) is currently inactive.
-- **Embeddings:** Multi-representation pipeline comprising MuRIL 768-dim INT8 Indic embeddings, FANG 816-dim multimodal context embeddings, STGNN graph node Laplacian embeddings, and continuous sentiment $[-1.0, 1.0]$ mappings.
+| Endpoint | Method | Purpose | Request | Response | Auth | Used In | Status |
+|---|---|---|---|---|---|---|---|
+| `/api/auth/login` | `POST` | Authenticate officer; optionally delegates to `BACKEND_URL/api/auth/login` when configured, else validates local personas & mints 12h JWT + `maha_backend_token` | `{ username, pin }` | `{ success, message, token, ttlHours, expiresIn, user }` + HttpOnly cookies | None | `LoginScreen.tsx`, `ProfileScreen.tsx` (`authService.login`) | **Verified** (local flow + mock upstream call) |
+| `/api/auth/logout` | `POST` | Notify configured backend `/api/auth/logout` (optional) and clear auth cookies | Empty | `{ success: true, message }` | None | `dashboardStore.ts` (`authService.logout`) | **Verified** |
+| `/api/auth/me` | `GET` | Validate active session against configured backend `/api/auth/me` or local 12h JWT | Cookie / Bearer JWT | `{ authenticated: true, user, exp, iat }` or `401` | Cookie / Bearer JWT | `dashboardStore.ts` (`authService.me`) | **Verified** |
+| `/api/v1/auth/webauthn/[...action]` | `GET`, `POST`, `DELETE` | Proxy FIDO2/WebAuthn passkey registration, login, credential listing & deletion to `BACKEND_URL/api/v1/auth/webauthn/*` | Path action + JSON (`{ username, display_name }` / `{ credential, challenge_token, label }`) or `?username=` | Upstream WebAuthn JSON; returns `503` `{ detail, registered: false, credentials: [] }` if unconfigured or offline | Forwarded or auto-minted HS256 Bearer | `webauthnClient.ts` (`webauthnService`), `LoginScreen.tsx`, `SettingsScreen.tsx` | **Mock-upstream verified / Offline 503 verified** |
 
-### Non-Bypassable Human-in-the-Loop Governance
-The autonomous agent is **architecturally prohibited** from autonomously approving or signing off on rebuttals. Autonomous sign-off attempts are intercepted and rejected with HTTP 403 Forbidden.
+### 2. Dashboard, Districts & Operations Reports
+
+| Endpoint | Method | Purpose | Request | Response | Auth | Used In | Status |
+|---|---|---|---|---|---|---|---|
+| `/api/dashboard/overview` | `GET` | Fetch KPI overview (`totalReleases`, `avgTAT`, `sentimentIndex`, `misinformationTickets`). Proxies custom `BACKEND_URL/api/dashboard/overview` (enveloped or flat JSON) or adapts `BACKEND_URL/api/v1/reports/district-performance` (`source: 'live_backend'`), falling back to `serverData.ts`. | Query: `role`, `district`, `division` | `{ success: true, source, data: OverviewMetricsData }` | Scoped Bearer auto-minted via `resolveBackendToken` | `dashboardStore.ts` (`dashboardService.getOverview`) | **Mock-upstream + fallback verified** |
+| `/api/districts` | `GET` | Fetch 36-district leaderboard. Proxies custom `BACKEND_URL/api/districts` (enveloped, `districts[]`, or raw array) or adapts `BACKEND_URL/api/v1/reports/district-performance` with static KRA metadata merged cleanly. | Query: `role`, `district`, `division` | `{ success: true, count, source, data: DistrictData[] }` | Scoped Bearer auto-minted via `resolveBackendToken` | `dashboardStore.ts` (`dashboardService.getDistricts`) | **Mock-upstream + fallback verified** |
+| `/api/districts/points-lost` | `GET` | Return Konkan points-lost breakdown (`BACKEND_URL/api/districts/points-lost` passthrough with static fallback) | None | `{ success: true, source, data: DistrictPointsLost[] }` | Scoped Bearer auto-minted via `resolveBackendToken` | `KonkanIndexScreen.tsx` (`dashboardService.getDistrictPointsLost`) | **Mock-upstream + fallback verified** |
+| `/api/departments/daily-report` | `GET` | Fetch Konkan line-department operations report (`BACKEND_URL/api/departments/daily-report` passthrough with fallback) | None | `{ success: true, source, data }` | Scoped Bearer auto-minted via `resolveBackendToken` | `ReportsScreen.tsx` (`reportsService.getDailyReport`) | **Mock-upstream + fallback verified** |
+| `/api/v1/districts/[code]/[section]` | `GET` | Proxy `BACKEND_URL/api/v1/districts/{code}/{positions\|hoardings\|clippings\|social\|tv}` with scoped Bearer auth | Path `code`, `section` | `{ status, district_code, total_*, <items>[], provenance }` (`400` invalid section) | Auto-minted HS256 Bearer | `mediaService.getDistrict*` | **Mock-upstream verified** |
+
+### 3. Crisis Management, OCR & News Feeds
+
+| Endpoint | Method | Purpose | Request | Response | Auth | Used In | Status |
+|---|---|---|---|---|---|---|---|
+| `/api/crisis/incidents` | `GET` | Fetch crisis incidents (`BACKEND_URL/api/crisis/incidents` or `/api/v1/hermes/dm-pipelines` with fallback) | Query: `role`, `district` | `{ success: true, count, source, data: IncidentData[] }` | Scoped Bearer auto-minted | `dashboardStore.ts`, `CrisisScreen.tsx` (`crisisService.getIncidents`) | **Mock-upstream + fallback verified** |
+| `/api/crisis/incidents/[id]/action` | `POST` | Dispatch rebuttal/advisory/edit action (`authorize`, `issue_advisory`, `request_edits`) to custom backend or `/api/v1/hermes/dm-pipelines/{id}/action` | `{ action, username, role }` | `{ success: true, source, message, data, backendConfirmation }` (`403` for `dio_desk`) | Role check + Scoped Bearer auto-minted | `dashboardStore.ts`, `CrisisScreen.tsx` (`crisisService.executeAction`) | **Mock-upstream + role validation verified** |
+| `/api/ocr/stream` | `GET`, `POST` | Stream or ingest OCR wire dispatches (`BACKEND_URL/api/ocr/stream` passthrough with local store fallback) | `GET` query `sentiment`, `district`; `POST` `{ source, headline, headlineEn, headlineMr, district, sentiment }` | `{ success: true, source, count?, data }` | Scoped Bearer auto-minted | `dashboardStore.ts` (`dashboardService.getOcrStream`, `ingestOcrAlert`) | **Mock-upstream + fallback verified** |
+| `/api/news` | `GET`, `POST` | Paginated news queue (`BACKEND_URL/api/news` passthrough with fallback) | `GET` query `district`, `sentiment`, `channel`, `verification`, `search`, `limit`, `page`; `POST` item JSON | `{ success, source, total, page, limit, totalPages, data }` | Scoped Bearer auto-minted | `LiveNewsQueue.tsx` (`newsService.list`) | **Mock-upstream + fallback verified** |
+
+### 4. Media Ticker, Hoardings, Sources & Transcription
+
+| Endpoint | Method | Purpose | Request | Response | Auth | Used In | Status |
+|---|---|---|---|---|---|---|---|
+| `/api/v1/ticker` | `GET` | Proxy live breaking ticker dispatches from `BACKEND_URL/api/v1/ticker` with synthetic fallback | None | `{ status, total_items, is_live, provenance, items }` | Auto-minted HS256 Bearer | `BreakingNewsTicker.tsx` (`mediaService.getTicker`) | **Mock-upstream + fallback verified** |
+| `/api/v1/hoardings` | `GET` | Proxy statewide outdoor scheme hoardings from `BACKEND_URL/api/v1/hoardings` with Bearer JWT auto-resolution | Query: `district_code`, `department_code`, `scheme` | `{ status, total_hoardings, hoardings, provenance }` | Scoped Bearer auto-minted | `AdvertisementsScreen.tsx` (`mediaService.getHoardings`) | **Mock-upstream + fallback verified** |
+| `/api/v1/sources/[type]/[id]` | `GET` | Fetch source proof detail (`clipping`, `social`, `tv`, `hoarding`) from `BACKEND_URL/api/v1/sources/{type}/{id}` | Path `type`, `id` | Normalized `SourceDetailData` JSON or `404` | Auto-minted HS256 Bearer | `src/app/sources/[type]/[id]/page.tsx` (`mediaService.getSourceDetail`) | **Mock-upstream + offline 404 verified** |
+| `/api/v1/transcription/stream` | `GET` | Proxy SSE live audio-to-text stream from `BACKEND_URL/api/v1/transcription/stream` (`503`/`502` when backend offline; UI runs fallback) | Query `channel` (default `tv_marathi_live`) | `text/event-stream` (`data: { segment }`) | Auto-minted HS256 Bearer | `LiveAudioTranscriptionPanel.tsx` on `/live-events` | **Mock-upstream SSE verified** |
+
+### 5. Nirdeshak AI Copilot
+
+| Endpoint | Method | Purpose | Request | Response | Auth | Used In | Status |
+|---|---|---|---|---|---|---|---|
+| `/api/v1/copilot/query` | `POST` | Proxy SSE AI Copilot query to `BACKEND_URL/api/v1/copilot/query`; falls back to built-in OpenUI SSE synthesizer when offline | `{ query: string }` | `text/event-stream` (`status`, `chunk`, `done` + `view_spec`) | Minted HS256 Bearer (`FASTAPI_JWT_SECRET`) or `/api/v1/auth/token` | `CopilotDrawer.tsx` (`copilotService.queryStream`) | **Proxy passthrough (`POST /api/v1/copilot/chat` mock verified) + local synthesizer** |
+| `/api/v1/copilot/memory` | `GET`, `DELETE` | Fetch or purge officer Copilot memory (`BACKEND_URL/api/v1/copilot/memory`) | Officer session | `{ preferences: Array<{ id, memory }> }` / `{ status }` | Minted HS256 Bearer | `CopilotDrawer.tsx` (`copilotService.getMemory`, `clearMemory`) | **Fail-open verified** |
+| `/api/v1/copilot/feedback` | `POST` | Submit Copilot rating (`thumbs_up` / `thumbs_down`) | `{ run_id, rating }` | `{ status }` | Minted HS256 Bearer | `CopilotDrawer.tsx` (`copilotService.submitFeedback`) | **Fail-open verified** |
 
 ---
 
-## 6. Automated Testing Suite
+## I. Integrating Your New Backend
 
-The system is validated through automated test suites spanning backend neural pipelines, database outbox workers, RBAC authorization, and frontend security.
+You can connect any new backend (FastAPI, Express, Go, etc.) using **either** pattern without rewriting UI components:
 
-### Run Backend Test Suite (Pytest)
+### Option 1: Server-Side BFF Proxy (Recommended)
+Set `BACKEND_URL` (and `FASTAPI_JWT_SECRET` if using JWT auth) in `.env.local` or your deployment host:
+```env
+BACKEND_URL=https://api.your-new-backend.com
+FASTAPI_JWT_SECRET=your-shared-hs256-secret
+```
+- **If your backend exposes Next.js-compatible paths** (`/api/dashboard/overview`, `/api/districts`, `/api/crisis/incidents`, `/api/crisis/incidents/{id}/action`, `/api/ocr/stream`, `/api/news`, `/api/departments/daily-report`, `/api/districts/points-lost`, `/api/auth/login`, `/api/auth/me`): `tryProxyToConfiguredBackend()` transparently forwards requests with `Authorization: Bearer <token>` and serves your backend's live responses across the entire UI.
+- **If your backend exposes EUREKA `/api/v1/*` paths** (`/api/v1/reports/district-performance`, `/api/v1/hermes/dm-pipelines*`, `/api/v1/hoardings`, `/api/v1/ticker`, `/api/v1/sources/*`, `/api/v1/transcription/stream`, `/api/v1/auth/webauthn/*`, `/api/v1/copilot/*`): `backendClient.ts` adapts those payloads automatically into frontend types (`DistrictData`, `IncidentData`, `OverviewMetricsData`) while keeping BFF fallback behavior if any endpoint returns non-2xx.
+
+### Option 2: Direct Browser API Gateway
+Set `NEXT_PUBLIC_API_BASE_URL=https://api.your-new-backend.com` in `.env.local`. Browser calls in `src/services/apiClient.ts` will target `${NEXT_PUBLIC_API_BASE_URL}/api/*` directly. Your backend must return CORS headers allowing your frontend origin (`Access-Control-Allow-Origin`, `Access-Control-Allow-Headers: Content-Type, Authorization, Accept`, and `Access-Control-Allow-Credentials: true` if cookies are used).
+
+---
+
+## J. Build & Deployment
+
 ```bash
-cd backend
-uv run pytest tests/ -v
-```
-**Results:** **86 passed, 1 skipped** across 14 test modules (100% passing):
-- `test_hermes_integration.py`: API Server contracts, 409 conflict handling, timeouts, RBAC blocks autonomous signoff.
-- `test_hermes_pipeline.py`: 36 districts database querying, Gemini Flash Indic translation, 90m SLA window, Neo4j idempotency, DM queue & router.
-- `test_multilingual_translator.py`: Google AI Studio mocked and fallback Indic extraction.
-- `test_outbox_worker.py`: PostgreSQL `FOR UPDATE SKIP LOCKED` transactional projection to Neo4j.
-- `test_scoring_engine.py`: 100-point composite scoring across Volume, TAT, Sentiment, and Crisis SLA.
-- `test_stgnn_pipeline.py`: 36-district graph topology and A3TGCN neural diffusion forecasting.
-- `test_triton_inference.py`: INT8 PTQ dynamic batching and zero-PyTorch client.
-
-### Run Frontend Test Suite (Node.js Test Runner)
-```bash
-cd frontend/MCC
+npm run lint
+npx tsc --noEmit
 npm test
-```
-**Results:** **18 passed, 0 failed** across 6 test suites:
-- JWT Authentication & 12-Hour TTL Security Suite (Tamper rejection, expiration checks, claim extraction).
-- Maha Government Command Center Suite (Fictional officer personas, GIGW 3.0 styling, Konkan data, modular navigation).
-
-### Run Frontend Production Build
-```bash
-cd frontend/MCC
 npm run build
 ```
-**Results:** **29 routes compiled cleanly** in 18.7s with zero TypeScript or webpack errors.
+Configured for Vercel via [`vercel.json`](vercel.json) (`framework: "nextjs"`, `buildCommand: "npm run build"`) and CI via [`.github/workflows/frontend-test.yml`](.github/workflows/frontend-test.yml).
 
 ---
 
-## 7. Security & Governance Compliance
+## K. Troubleshooting
 
-- **GIGW 3.0 & UX4G**: Complete compliance with Government of India website design standards and light-theme administrative ergonomics.
-- **Role-Based Access Control (RBAC)**: Partitioned across 4 official personas (`ROLE_STATE_ADMIN`, `ROLE_DISTRICT_COLLECTOR`, `ROLE_DIO_DESK`, `ROLE_CABINET_OBSERVER`) with 12-hour cryptographically signed JWTs.
-- **Audit Logging**: All human and agent actions write immutable records to `human_review_actions` and `outbox_events`.
-- **Zero Real Secret Storage in Code**: All API keys, database credentials, and session secrets are managed strictly through environment variables.
-
----
-
-## 8. Complete Frontend Endpoints & Route Reference
-
-The Maha-Connect Centre frontend is built with **Next.js 16 (App Router)** and serves **41 compiled routes** with precision component-level skeletons, zero cumulative layout shifts (CLS), and reverse-proxy bridges to the Project EUREKA FastAPI backend (`http://127.0.0.1:8000`).
-
-### 8.1 App Router Pages & Navigation Directory
-
-| Route Path | Page Title / Purpose | Core Components & Responsibilities |
-| :--- | :--- | :--- |
-| **`/dashboard`** | **State Operations Command Cockpit** | Full 3-Column executive dashboard: Maharashtra GIS Map, District KRA Leaderboard, Omni-Channel News Wire, and 4 KPI telemetry cards. |
-| **`/`** | **Root Redirection** | Redirects authenticated sessions directly to `/dashboard`. |
-| **`/command-center`** | **Command Center Console** | Executive intelligence command center with multi-stream split monitoring. |
-| **`/command-center/pipeline-flow`** | **Real-Time Pipeline Flow** | Live 4-stage pipeline telemetry diagram, throughput velocity, and latency tracking. |
-| **`/command-center/raw-ingestion`** | **Raw Media Ingestion** | Live unfiltered ingestion wire across print, social listening, and TV broadcasts. |
-| **`/crisis`** | **Crisis Operations & SLA Desk** | 90-Minute statutory Crisis SLA countdown, incident triage, and Collector rebuttal authorization. |
-| **`/districts`** | **36 Districts Performance Matrix** | Comprehensive district directory with CPI scores, grievance resolution, and DIO contact details. |
-| **`/konkan-index`** | **Konkan Division Specialized Desk** | High-density regional monitoring for Thane, Palghar, Raigad, Ratnagiri, and Sindhudurg. |
-| **`/media`** | **Live Broadcast Media Desk** | Live TV news broadcasts, multi-channel media player, and press relays. |
-| **`/media-intelligence`** | **Media Intelligence & Sentiment** | AI-driven sentiment trend analysis, topic word clouds, and sentiment channel mix. |
-| **`/live-events`** | **Live Event Streaming Desk** | Live streaming relays for CMO briefings, cabinet announcements, and district press meets. |
-| **`/live-news`** | **Omni-Channel News Queue** | Searchable real-time wirefeed with platform filters (Twitter/X, Newspaper, WhatsApp, FB, Reddit). |
-| **`/press-releases`** | **Press Releases & Lokrajya Vault** | Official press release archive and 5-language Lokrajya digital magazine repository (1-year archive). |
-| **`/newspaper`** | **Regional Newspaper Clipping Desk** | Daily regional press clippings across 18 publications with digitized OCR summaries. |
-| **`/advertisements`** | **Outdoor Hoardings & Geo-Tag Map** | Statewide outdoor hoardings GIS map, campaign compliance audit, and geotagged impressions. |
-| **`/publications`** | **Government Publications Vault** | Gazette notifications, official policy booklets, and government periodicals. |
-| **`/reports`** | **Executive Intelligence Reports** | Daily executive performance dossiers, division benchmarks, and exportable PDF reports. |
-| **`/fact-check`** | **Fact-Check & Misinformation Desk** | Viral claim verification unit, debunking repository, and official rebuttal bulletins. |
-| **`/attendance`** | **DIO Staff Attendance & Presence** | Daily attendance tracking and field readiness for all 36 District Information Offices. |
-| **`/activities`** | **District Outreach Activities** | Grassroots outreach campaigns, voter awareness drives, and public field activities. |
-| **`/notifications`** | **Alerts & Advisories Hub** | Institutional notification tray, priority advisories, and system broadcast alerts. |
-| **`/profile`** | **Officer Profile & Credentials** | Officer administrative credentials, clearance tier, designation, and security tokens. |
-| **`/settings`** | **System Configuration & Simulator** | Platform settings, bilingual English-Marathi localization toggle, and RBAC persona switcher. |
-| **`/system-monitoring`** | **System Health & Infrastructure** | Uptime monitoring, API latency benchmarks, and background daemon status. |
-| **`/system-monitoring/pipeline-flow`** | **Pipeline Architecture Monitor** | Deep pipeline execution metrics, stage latency, and broker queue status. |
-| **`/system-monitoring/raw-ingestion`** | **Raw Ingestion Health Desk** | Source health, crawler success rates, and scrapers telemetry. |
-| **`/login`** | **Institutional Authentication Gateway** | Dual-mode PIN / Password login, anti-automation security challenge, and 12-hour signed JWT cookies. |
+- **`BACKEND_URL` pointing to `localhost:3000` (same port as Next.js)**: `shouldAttemptBackendRequest()` automatically skips self-referential loops and falls back safely. Always run your backend on a separate port (e.g., `:8000`) or domain.
+- **Tests importing `.ts` files (`tests/url_security.test.mjs`) on older Node 20.x**: Run with `NODE_OPTIONS="--experimental-strip-types" npm test` (Node `22.18+` / `24.x` supports this natively).
+- **Peer dependency warnings during `npm install`**: `.npmrc` configures `legacy-peer-deps=true` for React 19 library compatibility.
 
 ---
 
-### 8.2 Frontend Internal API Endpoints (BFF Layer)
+## L. Project Status
 
-All internal API routes are implemented as Next.js Route Handlers (`src/app/api/`) providing server-side filtering, role validation, and sanitized data delivery:
-
-| Method | Endpoint Path | Functionality & Output |
-| :---: | :--- | :--- |
-| `GET` | **`/api/dashboard/overview`** | Returns Core KPI Ribbon data: Total Releases, Average Response TAT, Sentiment Index, and Misinformation Tickets. Supports `?role=`, `?district=`, and `?division=` query filters. |
-| `GET` | **`/api/districts`** | Returns all 36 Maharashtra districts with CPI rankings, volume scores, crisis SLA scores, and KRA In-Charge officer designations. |
-| `GET` | **`/api/districts/points-lost`** | Returns penalty deduction telemetry and SLA points lost per district with root cause audit logs. |
-| `GET` | **`/api/crisis/incidents`** | Returns active emergency incidents and misinformation alerts with district-level scoping. |
-| `POST` | **`/api/crisis/incidents/[id]/action`** | Executes operational incident action (`authorize`, `issue_advisory`, `request_edits`) with audit logging. |
-| `GET` | **`/api/news`** | Returns paginated omni-channel media queue items with filters for `?district=`, `?sentiment=`, `?channel=`, and `?search=`. |
-| `POST` | **`/api/news`** | Ingests a new verified news wire item into the live operations stream. |
-| `GET` | **`/api/ocr/stream`** | Returns real-time newspaper clipping OCR records with sentiment classifications. |
-| `GET` | **`/api/departments/daily-report`** | Returns departmental SLA compliance metrics and response turnaround times. |
-| `POST` | **`/api/auth/login`** | Validates officer credentials or security PIN (`8842`) and issues a cryptographically signed 12-hour JWT cookie (`maha_auth_token`). |
-| `POST` | **`/api/auth/logout`** | Clears session cookies and invalidates the officer authentication session. |
-| `GET` | **`/api/auth/me`** | Validates active JWT cookie/header and returns the authenticated officer's profile, role, and clearance scope. |
-
----
-
-### 8.3 Backend Reverse Proxy Endpoints (`next.config.mjs` Rewrites)
-
-The Next.js frontend transparently proxies all `/api/v1/*` and `/eureka/*` requests directly to the Project EUREKA FastAPI backend on `http://127.0.0.1:8000`:
-
-| Method | Proxied Path | Target Backend URL | Functionality |
-| :---: | :--- | :--- | :--- |
-| `GET` | **`/eureka/health`** | `http://127.0.0.1:8000/health` | Project EUREKA subsystem health check (PostgreSQL 16, Neo4j 5.x, Copilot status). |
-| `GET` | **`/api/v1/health`** | `http://127.0.0.1:8000/api/v1/health` | Detailed telemetry & microservice health status. |
-| `GET` | **`/api/v1/scoring/leaderboard`** | `http://127.0.0.1:8000/api/v1/scoring/leaderboard` | Live 100-Point Composite Governance Index across all 36 Maharashtra districts. |
-| `GET` | **`/api/v1/scoring/district/{id}`** | `http://127.0.0.1:8000/api/v1/scoring/district/{id}` | Full 4-pillar score breakdown for a specific district. |
-| `GET` | **`/api/v1/scoring/latest`** | `http://127.0.0.1:8000/api/v1/scoring/latest` | Most recent composite index snapshot with pillar decomposition. |
-| `POST` | **`/api/v1/auth/token`** | `http://127.0.0.1:8000/api/v1/auth/token` | Generates signed backend JWT token with RBAC role claims. |
-| `GET` | **`/api/v1/graph/narrative-clusters`** | `http://127.0.0.1:8000/api/v1/graph/narrative-clusters` | Queries Neo4j narrative knowledge graph clusters and entity triplets. |
-| `POST` | **`/api/v1/conclusions/resolve`** | `http://127.0.0.1:8000/api/v1/conclusions/resolve` | Records cross-desk consensus and concludes verified event investigations. |
-| `GET` | **`/eureka/docs`** | `http://127.0.0.1:8000/docs` | Interactive Swagger UI API documentation for Project EUREKA. |
+- Frontend-only architecture with all backend/container/duplicate files removed and zero unreachable source files in `src/`.
+- Centralized API layer (`src/services/`) and bidirectional upstream backend passthrough (`src/lib/backendAuth.ts` + `src/lib/backendClient.ts`) ready for immediate backend integration.

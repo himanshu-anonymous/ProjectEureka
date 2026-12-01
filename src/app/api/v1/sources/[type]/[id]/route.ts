@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSourceDetail } from '@/lib/backendClient';
+import { resolveBackendToken } from '@/lib/backendAuth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -10,7 +11,8 @@ export async function GET(
 ) {
   try {
     const { type, id } = await context.params;
-    const data = await getSourceDetail(type, id);
+    const token = await resolveBackendToken(request);
+    const data = await getSourceDetail(type, id, token || undefined);
 
     if (!data) {
       return NextResponse.json(
@@ -20,9 +22,10 @@ export async function GET(
     }
 
     return NextResponse.json(data);
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to fetch source details';
     return NextResponse.json(
-      { status: 'error', message: error?.message || 'Failed to fetch source details' },
+      { status: 'error', message },
       { status: 500 }
     );
   }

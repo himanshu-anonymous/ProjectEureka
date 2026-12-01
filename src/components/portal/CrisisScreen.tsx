@@ -7,6 +7,7 @@ import { EnhancedMaharashtraGISMap } from '@/components/dashboard/EnhancedMahara
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { getDistrictName } from '@/lib/dataLocalization';
+import { ApiClientError, crisisService } from '@/services';
 import {
   ShieldExclamationIcon,
   CheckCircleIcon,
@@ -96,6 +97,51 @@ export const CrisisScreen: React.FC = () => {
 
   const localizedDistrict = getDistrictName(currentUser?.district || 'Palghar', language);
 
+  // Sync live backend incidents when store receives new non-default crisis items
+  useEffect(() => {
+    if (!incidents || incidents.length === 0) return;
+    setRumorSteppers((prev) => {
+      const existingIds = new Set(prev.map((p) => p.id));
+      const newOnes = incidents.filter((inc) => inc.id && !existingIds.has(inc.id));
+      if (newOnes.length === 0) return prev;
+      const mapped: RumorStepper[] = newOnes.map((inc) => ({
+        id: inc.id,
+        district: inc.district || 'Maharashtra',
+        districtMr: getDistrictName(inc.district || 'Maharashtra', 'mr'),
+        claim: inc.summaryEn || inc.summary || 'Live monitored narrative alert',
+        claimMr: inc.summaryMr || inc.summary || 'थेट नोंदवलेली अफवा पडताळणी',
+        timeRemainingSec: Math.max(0, (inc.slaMinutes || 45) * 60),
+        urgency:
+          inc.severity === 'High'
+            ? 'AT RISK'
+            : inc.severity === 'Medium'
+            ? 'WATCH'
+            : 'ON TRACK',
+        steps: [
+          { num: 1, title: 'Rumor detected', titleMr: 'अफवा ओळखली', status: 'DONE' },
+          { num: 2, title: 'Collectorate verification', titleMr: 'जिल्हाधिकारी पडताळणी', status: 'DONE' },
+          {
+            num: 3,
+            title: 'Collector approval',
+            titleMr: 'जिल्हाधिकारी मंजुरी',
+            status: inc.authorized ? 'DONE' : 'IN PROGRESS',
+          },
+          {
+            num: 4,
+            title: 'Rebuttal published',
+            titleMr: 'खंडन प्रसिद्ध',
+            status: inc.authorized ? 'DONE' : 'PENDING',
+          },
+        ],
+      }));
+      return [...mapped, ...prev];
+    });
+  }, [incidents]);
+
+  const openTicketCount = rumorSteppers.filter((r) =>
+    r.steps.some((s) => s.status !== 'DONE')
+  ).length;
+
   // Live countdown timer ticking every second
   useEffect(() => {
     const timer = setInterval(() => {
@@ -130,15 +176,10 @@ export const CrisisScreen: React.FC = () => {
 
     setIsSubmittingAction(true);
     try {
-      const res = await fetch(`/api/crisis/incidents/${activeIncidentId}/action`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action,
-          username: currentUser?.username || 'collector_palghar',
-        }),
+      const data = await crisisService.executeAction(activeIncidentId, {
+        action,
+        username: currentUser?.username || 'collector_palghar',
       });
-      const data = await res.json();
 
       if (data.success) {
         setToast({
@@ -165,10 +206,18 @@ export const CrisisScreen: React.FC = () => {
           message: data.message || 'Action failed.',
         });
       }
-    } catch {
+    } catch (err) {
+      const apiMsg =
+        err instanceof ApiClientError &&
+        err.data &&
+        typeof err.data === 'object' &&
+        'message' in err.data &&
+        typeof (err.data as { message?: unknown }).message === 'string'
+          ? (err.data as { message: string }).message
+          : null;
       setToast({
         type: 'error',
-        message: 'Network error communicating with crisis API.',
+        message: apiMsg || 'Network error communicating with crisis API.',
       });
     } finally {
       setIsSubmittingAction(false);
@@ -234,7 +283,7 @@ export const CrisisScreen: React.FC = () => {
               </h3>
             </div>
             <span className="text-xs font-mono px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-semibold">
-              3 Open Tickets
+              {openTicketCount} Open {openTicketCount === 1 ? 'Ticket' : 'Tickets'}
             </span>
           </div>
 
@@ -286,7 +335,7 @@ export const CrisisScreen: React.FC = () => {
                   </p>
 
                   {/* 4-Stage Visual Stepper */}
-                  <div className="grid grid-cols-4 gap-1.5 pt-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
                     {rumor.steps.map((st) => (
                       <div
                         key={st.num}
@@ -590,7 +639,7 @@ export const CrisisScreen: React.FC = () => {
             <div className="p-2 rounded bg-slate-50 border border-slate-200 space-y-1">
               <div className="flex items-center justify-between">
                 <span className="text-slate-600">Pending Resolution</span>
-                <span className="font-mono font-bold text-rose-700">3 Open</span>
+                <span className="font-mono font-bold text-rose-700">{openTicketCount} Open</span>
               </div>
               <div className="w-full h-1 bg-slate-200 rounded-full overflow-hidden">
                 <div className="h-full bg-rose-500 rounded-full w-[35%]" />

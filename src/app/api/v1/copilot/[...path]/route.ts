@@ -1,120 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getBackendEndpoint } from '@/lib/backendClient';
-import { verifyAuthToken } from '@/lib/jwt';
-import { MOCK_USERS } from '@/lib/serverData';
+import { BACKEND_ENDPOINTS, getBackendEndpoint } from '@/services/endpoints';
+import {
+  createDirectBackendToken,
+  resolveBackendToken,
+  shouldAttemptBackendRequest,
+} from '@/lib/backendAuth';
 import { INITIAL_DISTRICTS, INITIAL_INCIDENTS } from '@/data/dashboardData';
-import { SignJWT, jwtVerify } from 'jose';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
-
-const FASTAPI_JWT_SECRET = process.env.FASTAPI_JWT_SECRET || 'dgipr_maha_command_center_secret_2026_key';
-const encodedFastApiSecret = new TextEncoder().encode(FASTAPI_JWT_SECRET);
-
-const BACKEND_ROLE_MAP: Record<string, string> = {
-  dg_admin: 'DG State Admin',
-  director_konkan: 'DG State Admin',
-  collector: 'District Collector',
-  dio_desk: 'DIO Desk',
-};
-
-async function createDirectBackendToken(officer: { username: string; role: string; district_code?: string }): Promise<string> {
-  return await new SignJWT({
-    sub: officer.username,
-    role: officer.role,
-    district_code: officer.district_code || null,
-  })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setIssuedAt()
-    .setExpirationTime('8h')
-    .sign(encodedFastApiSecret);
-}
-
-/**
- * Resolves a valid FastAPI backend JWT token from the incoming request.
- */
-async function resolveBackendToken(request: NextRequest): Promise<string | null> {
-  const cookieBackendToken = request.cookies.get('maha_backend_token')?.value;
-  if (cookieBackendToken) {
-    try {
-      const { payload } = await jwtVerify(cookieBackendToken, encodedFastApiSecret);
-      if (payload && payload.sub && payload.role) {
-        return cookieBackendToken;
-      }
-    } catch {}
-  }
-
-  const authHeader = request.headers.get('authorization') || request.headers.get('Authorization');
-  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
-
-  let officer = {
-    username: 'admin',
-    role: 'DG State Admin',
-    district_code: 'MH-01',
-  };
-
-  const tokenToVerify = bearerToken || request.cookies.get('maha_auth_token')?.value;
-  if (tokenToVerify) {
-    const verified = await verifyAuthToken(tokenToVerify);
-    if (verified.valid && verified.payload?.user) {
-      const u = verified.payload.user;
-      const role = BACKEND_ROLE_MAP[u.role] || 'DG State Admin';
-      const districtCode =
-        u.district === 'Thane'
-          ? 'MH-04'
-          : u.district === 'Palghar'
-          ? 'MH-03'
-          : 'MH-01';
-
-      officer = {
-        username: u.username || 'admin',
-        role,
-        district_code: districtCode,
-      };
-    }
-  } else {
-    const userCookie = request.cookies.get('maha_auth_user')?.value;
-    if (userCookie) {
-      try {
-        const u = JSON.parse(userCookie);
-        const role = BACKEND_ROLE_MAP[u.role] || 'DG State Admin';
-        const districtCode =
-          u.district === 'Palghar'
-            ? 'MH-03'
-            : u.district === 'Thane'
-            ? 'MH-03'
-            : 'MH-01';
-
-        officer = {
-          username: u.username || 'admin',
-          role,
-          district_code: districtCode,
-        };
-      } catch {}
-    }
-  }
-
-  try {
-    return await createDirectBackendToken(officer);
-  } catch (err) {
-    console.error('Failed to generate direct backend token:', err);
-    try {
-      const tokenRes = await fetch(getBackendEndpoint('api/v1/auth/token'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(officer),
-        signal: AbortSignal.timeout(3000),
-      });
-
-      if (tokenRes.ok) {
-        const data = await tokenRes.json();
-        return data.access_token || null;
-      }
-    } catch {}
-    return null;
-  }
-}
 
 /**
  * Intelligent Dynamic Copilot Query Synthesizer
@@ -492,7 +387,7 @@ function synthesizeCopilotQuery(userQuery: string) {
     const sevCategories = Object.keys(sevCount);
     const sevValues = Object.values(sevCount);
 
-    const components: any[] = [
+    const components: Array<Record<string, unknown>> = [
       {
         component: 'Heading',
         level: 2,
@@ -750,21 +645,22 @@ function synthesizeCopilotQuery(userQuery: string) {
 
 async function proxyToFastApi(
   request: NextRequest,
-  context: any
+  context: { params?: Promise<{ path?: string[] }> | { path?: string[] } }
 ) {
   let subpath = 'query';
   let userQuery = '';
 
   try {
     const rawParams = context?.params;
-    const resolvedParams = rawParams && typeof rawParams === 'object' && 'then' in rawParams
-      ? await rawParams
-      : (rawParams || {});
+    const resolvedParams =
+      rawParams && typeof rawParams === 'object' && 'then' in rawParams
+        ? await rawParams
+        : rawParams || {};
     const pathArray = Array.isArray(resolvedParams.path) ? resolvedParams.path : [];
     subpath = pathArray.join('/') || 'query';
 
     const method = request.method;
-    let body: any = undefined;
+    let body: string | undefined;
 
     if (method === 'POST') {
       try {
@@ -776,7 +672,7 @@ async function proxyToFastApi(
       }
     }
 
-    const targetUrl = getBackendEndpoint(`api/v1/copilot/${subpath}`).toString();
+    const targetUrl = getBackendEndpoint(BACKEND_ENDPOINTS.copilot(subpath)).toString();
     const backendToken = await resolveBackendToken(request);
 
     const headers: Record<string, string> = {
@@ -792,8 +688,8 @@ async function proxyToFastApi(
       headers['Content-Type'] = contentType;
     }
 
-    if (process.env.VERCEL === '1' && !process.env.BACKEND_URL && !process.env.FASTAPI_BACKEND_URL) {
-      throw new Error('Running on Vercel serverless without backend URL; serving dynamic OpenUI telemetry engine.');
+    if (!shouldAttemptBackendRequest(request.nextUrl?.origin)) {
+      throw new Error('Running without configured backend URL; serving dynamic OpenUI telemetry engine.');
     }
 
     let finalBackendRes = await fetch(targetUrl, {
@@ -855,7 +751,7 @@ async function proxyToFastApi(
       statusText: finalBackendRes.statusText,
       headers: responseHeaders,
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (subpath === 'memory') {
       return NextResponse.json({ preferences: [], status: 'live' }, { status: 200 });
     }
@@ -902,10 +798,11 @@ async function proxyToFastApi(
       });
     }
 
+    const message = err instanceof Error ? err.message : 'Could not connect to FastAPI backend server.';
     return NextResponse.json(
       {
         error: 'Backend communication error',
-        message: err?.message || 'Could not connect to FastAPI backend server.',
+        message,
       },
       { status: 502 }
     );
@@ -914,21 +811,21 @@ async function proxyToFastApi(
 
 export async function GET(
   request: NextRequest,
-  context: any
+  context: { params: Promise<{ path: string[] }> }
 ) {
   return proxyToFastApi(request, context);
 }
 
 export async function POST(
   request: NextRequest,
-  context: any
+  context: { params: Promise<{ path: string[] }> }
 ) {
   return proxyToFastApi(request, context);
 }
 
 export async function DELETE(
   request: NextRequest,
-  context: any
+  context: { params: Promise<{ path: string[] }> }
 ) {
   return proxyToFastApi(request, context);
 }

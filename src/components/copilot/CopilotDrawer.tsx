@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { useDashboardStore } from '@/stores/dashboardStore';
+import { copilotService } from '@/services';
 import {
   Stack,
   KpiCard,
@@ -128,13 +129,8 @@ export const CopilotDrawer: React.FC = () => {
 
   const fetchMemories = async () => {
     try {
-      const res = await fetch('/api/v1/copilot/memory', {
-        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setPreferences(data.preferences || []);
-      }
+      const data = await copilotService.getMemory(authToken);
+      setPreferences(data.preferences || []);
     } catch {
       // Memory failure is fail-open
     }
@@ -142,13 +138,8 @@ export const CopilotDrawer: React.FC = () => {
 
   const handleForgetMe = async () => {
     try {
-      const res = await fetch('/api/v1/copilot/memory', {
-        method: 'DELETE',
-        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
-      });
-      if (res.ok) {
-        setPreferences([]);
-      }
+      await copilotService.clearMemory(authToken);
+      setPreferences([]);
     } catch {
       // Fail-open
     }
@@ -172,14 +163,7 @@ export const CopilotDrawer: React.FC = () => {
     setStatusMessage('Consulting DGIPR analytical data services...');
 
     try {
-      const response = await fetch('/api/v1/copilot/query', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-        },
-        body: JSON.stringify({ query: q }),
-      });
+      const response = await copilotService.queryStream({ query: q }, authToken);
 
       if (!response.ok) {
         throw new Error(`Copilot query failed (HTTP ${response.status})`);
@@ -307,17 +291,13 @@ export const CopilotDrawer: React.FC = () => {
     if (!runId) return;
     setFeedbackGiven((prev) => ({ ...prev, [runId]: rating }));
     try {
-      await fetch('/api/v1/copilot/feedback', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-        },
-        body: JSON.stringify({
+      await copilotService.submitFeedback(
+        {
           run_id: runId,
           rating: rating === 'up' ? 'thumbs_up' : 'thumbs_down',
-        }),
-      });
+        },
+        authToken
+      );
     } catch {
       // Fail-open
     }

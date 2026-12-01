@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { KONKAN_DAILY_OPERATIONS_REPORT } from '@/lib/serverData';
+import { reportsService } from '@/services';
 
 interface ReportItem {
   id: string;
@@ -72,9 +73,25 @@ export const ReportsScreen: React.FC = () => {
   const [activeReportTab, setActiveReportTab] = useState<'lineDepts' | 'vip' | 'social'>('lineDepts');
   const [deptSearch, setDeptSearch] = useState('');
   const [deptPage, setDeptPage] = useState(1);
+  const [dailyReport, setDailyReport] = useState(KONKAN_DAILY_OPERATIONS_REPORT);
   const DEPT_PAGE_SIZE = 7;
 
-  const filteredDepts = KONKAN_DAILY_OPERATIONS_REPORT.lineDepartmentsCoverage.filter((dept) => {
+  useEffect(() => {
+    let active = true;
+    reportsService
+      .getDailyReport()
+      .then((res) => {
+        if (active && res?.success && res.data && Array.isArray(res.data.lineDepartmentsCoverage)) {
+          setDailyReport(res.data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const filteredDepts = dailyReport.lineDepartmentsCoverage.filter((dept) => {
     if (!deptSearch.trim()) return true;
     const q = deptSearch.toLowerCase();
     return (
@@ -194,17 +211,17 @@ export const ReportsScreen: React.FC = () => {
                 <span>{language === 'mr' ? 'अधिकृत अहवाल संकलन' : 'Official Operations Report'}</span>
               </span>
               <h3 className="font-bold text-sm text-gov-primary">
-                {language === 'mr' ? KONKAN_DAILY_OPERATIONS_REPORT.officeMr : KONKAN_DAILY_OPERATIONS_REPORT.office}
+                {language === 'mr' ? dailyReport.officeMr : dailyReport.office}
               </h3>
             </div>
             <p className="text-xs text-slate-600 mt-0.5 font-medium">
               {language === 'mr' ? (
                 <>
-                  अहवाल दिनांक: <strong className="text-slate-800">{KONKAN_DAILY_OPERATIONS_REPORT.reportDateMr}</strong> • जिल्हे: पालघर, ठाणे, रायगड, रत्नागिरी, सिंधुदुर्ग
+                  अहवाल दिनांक: <strong className="text-slate-800">{dailyReport.reportDateMr}</strong> • जिल्हे: पालघर, ठाणे, रायगड, रत्नागिरी, सिंधुदुर्ग
                 </>
               ) : (
                 <>
-                  Report Date: <strong className="text-slate-800">{KONKAN_DAILY_OPERATIONS_REPORT.reportDate}</strong> • Districts: Palghar, Thane, Raigad, Ratnagiri, Sindhudurg
+                  Report Date: <strong className="text-slate-800">{dailyReport.reportDate}</strong> • Districts: Palghar, Thane, Raigad, Ratnagiri, Sindhudurg
                 </>
               )}
             </p>
@@ -360,7 +377,7 @@ export const ReportsScreen: React.FC = () => {
         {/* Tab 2: VIP Program Coverage */}
         {activeReportTab === 'vip' && (
           <div className="p-4 grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
-            {KONKAN_DAILY_OPERATIONS_REPORT.vipProgramCoverage.map((vipItem, idx) => (
+            {dailyReport.vipProgramCoverage.map((vipItem, idx) => (
               <div key={idx} className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 flex flex-col justify-between space-y-3 h-full shadow-2xs">
                 <div className="space-y-2">
                   <div className="flex items-center gap-1.5 text-gov-primary font-bold text-xs border-b border-slate-200 pb-2">
@@ -389,7 +406,7 @@ export const ReportsScreen: React.FC = () => {
         {/* Tab 3: Social Media Reach */}
         {activeReportTab === 'social' && (
           <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            {KONKAN_DAILY_OPERATIONS_REPORT.socialMediaMetrics.map((sm, idx) => (
+            {dailyReport.socialMediaMetrics.map((sm, idx) => (
               <div key={idx} className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-xs text-gov-primary">

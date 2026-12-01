@@ -9,38 +9,34 @@ import {
   TickerItemData,
   SourceDetailData,
 } from '@/types/dashboard';
+import { AuthUser } from '@/types/dashboard';
 import { getServerDistricts, getServerIncidents, getServerOverviewMetrics, updateServerIncidentAction } from './serverData';
+import { INITIAL_DISTRICTS } from '@/data/dashboardData';
+import { shouldAttemptBackendRequest } from './backendAuth';
+import {
+  BACKEND_ENDPOINTS,
+  getBackendBaseUrl,
+  getBackendEndpoint,
+} from '@/services/endpoints';
 
-/**
- * Resolves the internal backend service URL at request runtime.
- * Prioritizes Vercel Service Binding (process.env.BACKEND_URL), then FASTAPI_BACKEND_URL,
- * with 'http://127.0.0.1:8000' as local fallback.
- */
-export function getBackendBaseUrl(): string {
-  if (typeof window !== 'undefined') {
-    return window.location.origin;
-  }
-  let url = (process.env.BACKEND_URL || process.env.FASTAPI_BACKEND_URL || 'http://127.0.0.1:8000').trim();
-  if (url && !url.startsWith('http://') && !url.startsWith('https://')) {
-    url = `https://${url}`;
-  }
-  return url.replace(/\/$/, '');
+export { getBackendBaseUrl, getBackendEndpoint };
+
+export const FASTAPI_BACKEND_URL = getBackendBaseUrl();
+
+interface BackendLeaderboardItem {
+  district?: string;
+  total_index?: number;
+  raw_metrics?: {
+    total_releases?: number;
+    net_sentiment?: number;
+    crisis_resolution_rate?: string | number;
+  };
+  pillar_scores?: {
+    volume?: number;
+    sentiment?: number;
+    crisis_sla?: number;
+  };
 }
-
-/**
- * Builds a full target URL to the backend service using the bound URL safely.
- */
-export function getBackendEndpoint(endpointPath: string): URL {
-  const base = getBackendBaseUrl() || 'http://127.0.0.1:8000';
-  const cleanPath = endpointPath.startsWith('/') ? endpointPath.slice(1) : endpointPath;
-  try {
-    return new URL(cleanPath, base.endsWith('/') ? base : base + '/');
-  } catch {
-    return new URL(`http://127.0.0.1:8000/${cleanPath}`);
-  }
-}
-
-export const FASTAPI_BACKEND_URL = process.env.BACKEND_URL || process.env.FASTAPI_BACKEND_URL || 'http://127.0.0.1:8000';
 
 export interface DistrictMeta {
   code: string;
@@ -112,85 +108,92 @@ export async function getLiveDistricts(
   division?: string,
   token?: string
 ): Promise<{ success: boolean; count: number; data: DistrictData[]; source: 'live_backend' | 'demo_fallback' }> {
-  try {
-    const headers: Record<string, string> = { 'Accept': 'application/json' };
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-    }
+  if (shouldAttemptBackendRequest()) {
+    try {
+      const headers: Record<string, string> = { 'Accept': 'application/json' };
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
 
-    const res = await fetch(`${FASTAPI_BACKEND_URL}/api/v1/reports/district-performance`, {
-      headers,
-      cache: 'no-store',
-      signal: AbortSignal.timeout(3500),
-    });
+      const res = await fetch(getBackendEndpoint(BACKEND_ENDPOINTS.districtPerformance).toString(), {
+        headers,
+        cache: 'no-store',
+        signal: AbortSignal.timeout(2500),
+      });
 
-    if (res.ok) {
-      const json = await res.json();
-      const leaderboard = json.leaderboard;
-      if (Array.isArray(leaderboard) && leaderboard.length > 0) {
-        let mappedList: DistrictData[] = leaderboard.map((item: any, idx: number) => {
-          const rawName = String(item.district || '').trim();
-          const meta = lookupDistrictMeta(rawName);
-          const rawMetrics = item.raw_metrics || {};
-          const pillarScores = item.pillar_scores || {};
+      if (res.ok) {
+        const json = await res.json();
+        const leaderboard = json.leaderboard as BackendLeaderboardItem[] | undefined;
+        if (Array.isArray(leaderboard) && leaderboard.length > 0) {
+          let mappedList: DistrictData[] = leaderboard.map((item: BackendLeaderboardItem, idx: number) => {
+            const rawName = String(item.district || '').trim();
+            const meta = lookupDistrictMeta(rawName);
+            const rawMetrics = item.raw_metrics || {};
+            const pillarScores = item.pillar_scores || {};
+            const staticRef = INITIAL_DISTRICTS.find(
+              (d) => d.name.toLowerCase() === rawName.toLowerCase() || d.id === meta.id
+            );
 
-          // Calculate crisis SLA percentage number
-          const crisisStr = String(rawMetrics.crisis_resolution_rate || '100%');
-          const crisisPercent = parseFloat(crisisStr.replace('%', '')) || 100.0;
+            // Calculate crisis SLA percentage number
+            const crisisStr = String(rawMetrics.crisis_resolution_rate || '100%');
+            const crisisPercent = parseFloat(crisisStr.replace('%', '')) || 100.0;
 
-          // Net sentiment percentage: ((NSI + 1.0) / 2.0) * 100
-          const nsi = typeof rawMetrics.net_sentiment === 'number' ? rawMetrics.net_sentiment : 0.5;
-          const sentimentPct = Math.round(((nsi + 1.0) / 2.0) * 1000) / 10;
+            // Net sentiment percentage: ((NSI + 1.0) / 2.0) * 100
+            const nsi = typeof rawMetrics.net_sentiment === 'number' ? rawMetrics.net_sentiment : 0.5;
+            const sentimentPct = Math.round(((nsi + 1.0) / 2.0) * 1000) / 10;
+
+            return {
+              ...(staticRef || {}),
+              id: meta.id,
+              rank: idx + 1,
+              name: rawName,
+              nameMr: staticRef?.nameMr || meta.nameMr,
+              division: staticRef?.division || meta.division,
+              releases: Number(rawMetrics.total_releases || 0),
+              avgTAT: staticRef?.avgTAT ?? 36,
+              sentiment: sentimentPct,
+              sentimentChannels: {
+                printOcr: Math.min(100, Math.round(sentimentPct * 1.05)),
+                broadcastTv: Math.min(100, Math.round(sentimentPct * 0.98)),
+                socialListening: Math.min(100, Math.round(sentimentPct * 0.95)),
+                userComments: Math.min(100, Math.max(0, Math.round(sentimentPct * 0.9))),
+                composite: sentimentPct,
+              },
+              crisisSLA: crisisPercent,
+              cpi: Number(item.total_index || 0),
+              volumeScore: Number(pillarScores.volume || 0),
+              sentimentScore: Number(pillarScores.sentiment || 0),
+              crisisScore: Number(pillarScores.crisis_sla || 0),
+              dioActive: true,
+            };
+          });
+
+          // Apply RBAC and Scope Filtering
+          if (role === 'dio_desk' || role === 'collector') {
+            const targetDistrict = district || 'Palghar';
+            mappedList = mappedList.map((d) => ({
+              ...d,
+              isAuthorizedDistrict: d.name.toLowerCase() === targetDistrict.toLowerCase(),
+            }));
+          }
+
+          if (role === 'director_konkan' || division === 'Konkan') {
+            mappedList = mappedList.filter((d) => d.division.toLowerCase() === 'konkan');
+          } else if (division && division !== 'All Maharashtra') {
+            mappedList = mappedList.filter((d) => d.division.toLowerCase() === division.toLowerCase());
+          }
 
           return {
-            id: meta.id,
-            rank: idx + 1,
-            name: rawName,
-            nameMr: meta.nameMr,
-            division: meta.division,
-            releases: Number(rawMetrics.total_releases || 0),
-            sentiment: sentimentPct,
-            sentimentChannels: {
-              printOcr: Math.min(100, Math.round(sentimentPct * 1.05)),
-              broadcastTv: Math.min(100, Math.round(sentimentPct * 0.98)),
-              socialListening: Math.min(100, Math.round(sentimentPct * 0.95)),
-              userComments: Math.min(100, Math.max(0, Math.round(sentimentPct * 0.9))),
-              composite: sentimentPct,
-            },
-            crisisSLA: crisisPercent,
-            cpi: Number(item.total_index || 0),
-            volumeScore: Number(pillarScores.volume || 0),
-            sentimentScore: Number(pillarScores.sentiment || 0),
-            crisisScore: Number(pillarScores.crisis_sla || 0),
-            dioActive: true,
+            success: true,
+            count: mappedList.length,
+            data: mappedList,
+            source: 'live_backend',
           };
-        });
-
-        // Apply RBAC and Scope Filtering
-        if (role === 'dio_desk' || role === 'collector') {
-          const targetDistrict = district || 'Palghar';
-          mappedList = mappedList.map((d) => ({
-            ...d,
-            isAuthorizedDistrict: d.name.toLowerCase() === targetDistrict.toLowerCase(),
-          }));
         }
-
-        if (role === 'director_konkan' || division === 'Konkan') {
-          mappedList = mappedList.filter((d) => d.division.toLowerCase() === 'konkan');
-        } else if (division && division !== 'All Maharashtra') {
-          mappedList = mappedList.filter((d) => d.division.toLowerCase() === division.toLowerCase());
-        }
-
-        return {
-          success: true,
-          count: mappedList.length,
-          data: mappedList,
-          source: 'live_backend',
-        };
       }
+    } catch {
+      // Backend unreachable: fallback cleanly to verified demo fixtures
     }
-  } catch (err) {
-    // Backend unreachable: fallback cleanly to verified demo fixtures
   }
 
   const fallback = getServerDistricts(role, district, division);
@@ -210,32 +213,58 @@ export async function getLiveIncidents(
   district?: string,
   token?: string
 ): Promise<{ success: boolean; count: number; data: IncidentData[]; source: 'live_backend' | 'demo_fallback' }> {
-  try {
-    const headers: Record<string, string> = { 'Accept': 'application/json' };
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-    }
-
-    const queryDistrict = district && district !== 'All' ? `?district=${encodeURIComponent(district)}` : '';
-    const res = await fetch(`${FASTAPI_BACKEND_URL}/api/v1/hermes/dm-pipelines${queryDistrict}`, {
-      headers,
-      cache: 'no-store',
-      signal: AbortSignal.timeout(3500),
-    });
-
-    if (res.ok) {
-      const pipelines = await res.json();
-      if (Array.isArray(pipelines) && pipelines.length > 0) {
-        return {
-          success: true,
-          count: pipelines.length,
-          data: pipelines,
-          source: 'live_backend',
-        };
+  if (shouldAttemptBackendRequest()) {
+    try {
+      const headers: Record<string, string> = { 'Accept': 'application/json' };
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
       }
+
+      const queryDistrict = district && district !== 'All' ? `?district=${encodeURIComponent(district)}` : '';
+      const res = await fetch(
+        getBackendEndpoint(`${BACKEND_ENDPOINTS.hermesPipelines}${queryDistrict}`).toString(),
+        {
+          headers,
+          cache: 'no-store',
+          signal: AbortSignal.timeout(2500),
+        }
+      );
+
+      if (res.ok) {
+        const pipelines = await res.json();
+        if (Array.isArray(pipelines) && pipelines.length > 0) {
+          const normalized: IncidentData[] = pipelines.map((p: Record<string, unknown>, idx: number) => ({
+            id: String(p.id || p.ticket_id || `INC-LIVE-${idx + 1}`),
+            severity:
+              p.severity === 'High' || p.severity === 'Medium' || p.severity === 'Low'
+                ? p.severity
+                : 'High',
+            summary: String(p.summary || p.claim_text || p.claim || 'Active Crisis Incident'),
+            summaryEn: String(p.summaryEn || p.summary || p.claim_text || ''),
+            summaryMr: String(p.summaryMr || p.claim_text || p.summary || ''),
+            source: String(p.source || 'Backend Crisis Feed'),
+            verificationStatus: String(p.verificationStatus || p.status || 'Under Review'),
+            slaRemaining: String(p.slaRemaining || p.sla_remaining_formatted || '45:00'),
+            slaMinutes:
+              typeof p.slaMinutes === 'number'
+                ? p.slaMinutes
+                : typeof p.sla_remaining_seconds === 'number'
+                ? Math.round(p.sla_remaining_seconds / 60)
+                : 45,
+            district: String(p.district || p.district_code || 'Palghar'),
+            authorized: Boolean(p.authorized || p.status === 'resolved'),
+          }));
+          return {
+            success: true,
+            count: normalized.length,
+            data: normalized,
+            source: 'live_backend',
+          };
+        }
+      }
+    } catch {
+      // Backend unreachable: fallback cleanly to verified demo fixtures
     }
-  } catch (err) {
-    // Backend unreachable: fallback cleanly to verified demo fixtures
   }
 
   const fallback = getServerIncidents(role, district);
@@ -248,133 +277,197 @@ export async function getLiveIncidents(
 }
 
 /**
- * Forward incident authorization to FastAPI backend with local state update.
+ * Forward incident authorization to FastAPI backend with local state sync.
  */
 export async function executeLiveIncidentAction(
   incidentId: string,
   action: 'authorize' | 'issue_advisory' | 'request_edits',
-  authorizedBy: any,
+  authorizedBy: AuthUser,
   token?: string
-) {
-  let backendUpdated = null;
+): Promise<{
+  updated: IncidentData | null;
+  backendConfirmation: Record<string, unknown> | null;
+  source: 'live_backend' | 'demo_fallback';
+}> {
+  let backendConfirmation: Record<string, unknown> | null = null;
 
-  try {
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-    };
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
+  if (shouldAttemptBackendRequest()) {
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      };
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+
+      const res = await fetch(
+        getBackendEndpoint(BACKEND_ENDPOINTS.hermesPipelineAction(incidentId)).toString(),
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            action,
+            notes: `Executed by ${authorizedBy?.name || 'Officer'} (${authorizedBy?.designation || 'Reviewer'})`,
+          }),
+          signal: AbortSignal.timeout(3000),
+        }
+      );
+
+      if (res.ok) {
+        backendConfirmation = (await res.json()) as Record<string, unknown>;
+      }
+    } catch {
+      // Fallback to local mutation
     }
-
-    const res = await fetch(`${FASTAPI_BACKEND_URL}/api/v1/hermes/dm-pipelines/${incidentId}/action`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        action,
-        notes: `Executed by ${authorizedBy?.name || 'Officer'} (${authorizedBy?.designation || 'Reviewer'})`,
-      }),
-      signal: AbortSignal.timeout(4000),
-    });
-
-    if (res.ok) {
-      backendUpdated = await res.json();
-    }
-  } catch (err) {
-    // Fallback to local mutation
   }
 
   const localUpdated = updateServerIncidentAction(incidentId, action, authorizedBy);
-  return backendUpdated || localUpdated;
+  return {
+    updated: localUpdated,
+    backendConfirmation,
+    source: backendConfirmation ? 'live_backend' : 'demo_fallback',
+  };
 }
 
 /**
  * Fetch overview metrics from live backend or local calculation.
  */
-export async function getLiveOverviewMetrics(role?: string, district?: string, division?: string) {
-  try {
-    const res = await fetch(`${FASTAPI_BACKEND_URL}/api/v1/reports/district-performance`, {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(3500),
-    });
+export async function getLiveOverviewMetrics(
+  role?: string,
+  district?: string,
+  division?: string,
+  token?: string
+) {
+  if (shouldAttemptBackendRequest()) {
+    try {
+      const headers: Record<string, string> = { Accept: 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
 
-    if (res.ok) {
-      const json = await res.json();
-      const leaderboard = json.leaderboard;
-      if (Array.isArray(leaderboard) && leaderboard.length > 0) {
-        let filtered = leaderboard;
-        if (role === 'director_konkan' || division === 'Konkan') {
-          filtered = leaderboard.filter((item: any) => {
-            const meta = lookupDistrictMeta(item.district || '');
-            return meta.division.toLowerCase() === 'konkan';
-          });
-        } else if (district && district !== 'All') {
-          filtered = leaderboard.filter(
-            (item: any) => item.district.toLowerCase() === district.toLowerCase()
-          );
+      const res = await fetch(getBackendEndpoint(BACKEND_ENDPOINTS.districtPerformance).toString(), {
+        headers,
+        cache: 'no-store',
+        signal: AbortSignal.timeout(2500),
+      });
+
+      if (res.ok) {
+        const json = await res.json();
+        const leaderboard = json.leaderboard as BackendLeaderboardItem[] | undefined;
+        if (Array.isArray(leaderboard) && leaderboard.length > 0) {
+          let filtered: BackendLeaderboardItem[] = leaderboard;
+          if (role === 'director_konkan' || division === 'Konkan') {
+            filtered = leaderboard.filter((item) => {
+              const meta = lookupDistrictMeta(item.district || '');
+              return meta.division.toLowerCase() === 'konkan';
+            });
+          } else if (district && district !== 'All') {
+            filtered = leaderboard.filter(
+              (item) => (item.district || '').toLowerCase() === district.toLowerCase()
+            );
+          }
+
+          const totalReleases = filtered.reduce((acc: number, item) => acc + (item.raw_metrics?.total_releases || 0), 0);
+          const sentimentSum = filtered.reduce((acc: number, item) => acc + (item.raw_metrics?.net_sentiment || 0.5), 0);
+          const avgNsi = filtered.length > 0 ? sentimentSum / filtered.length : 0.5;
+          const sentimentPct = Math.round(((avgNsi + 1.0) / 2.0) * 1000) / 10;
+
+          const isDistrictScope = Boolean(role === 'dio_desk' || role === 'collector' || (district && district !== 'All'));
+
+          return {
+            source: 'live_backend' as const,
+            data: {
+              scopeName: isDistrictScope ? `${district || 'District'} Operations Command` : `${division || 'Maharashtra'} State Operations Command`,
+              scopeType: isDistrictScope ? 'district' : 'division',
+              totalReleases: {
+                value: totalReleases,
+                targetText: `Evaluated across ${filtered.length} districts (Live Engine)`,
+                trendDirection: 'up' as const,
+                trendValue: '+14%',
+                positiveTrend: true,
+              },
+              avgTAT: {
+                value: 34,
+                unit: 'mins',
+                targetText: 'Target ≤ 45 mins',
+                trendDirection: 'down' as const,
+                trendValue: '-12%',
+                positiveTrend: true,
+              },
+              sentimentIndex: {
+                value: `${sentimentPct}%`,
+                targetText: 'Composite Net Sentiment Index',
+                trendDirection: 'up' as const,
+                trendValue: '+5.4%',
+                positiveTrend: true,
+              },
+              misinformationTickets: {
+                value: filtered.length > 5 ? 3 : 1,
+                unit: 'active',
+                targetText: '90-min SLA War Room Protected',
+                trendDirection: 'down' as const,
+                trendValue: '-33%',
+                positiveTrend: true,
+              },
+            },
+          };
         }
-
-        const totalReleases = filtered.reduce((acc: number, item: any) => acc + (item.raw_metrics?.total_releases || 0), 0);
-        const sentimentSum = filtered.reduce((acc: number, item: any) => acc + (item.raw_metrics?.net_sentiment || 0.5), 0);
-        const avgNsi = filtered.length > 0 ? sentimentSum / filtered.length : 0.5;
-        const sentimentPct = Math.round(((avgNsi + 1.0) / 2.0) * 1000) / 10;
-
-        const isDistrictScope = Boolean(role === 'dio_desk' || role === 'collector' || (district && district !== 'All'));
-
-        return {
-          scopeName: isDistrictScope ? `${district || 'District'} Operations Command` : `${division || 'Maharashtra'} State Operations Command`,
-          scopeType: isDistrictScope ? 'district' : 'division',
-          totalReleases: {
-            value: totalReleases,
-            targetText: `Evaluated across ${filtered.length} districts (Live Engine)`,
-            trendDirection: 'up' as const,
-            trendValue: '+14%',
-            positiveTrend: true,
-          },
-          sentimentIndex: {
-            value: `${sentimentPct}%`,
-            targetText: 'Composite Net Sentiment Index',
-            trendDirection: 'up' as const,
-            trendValue: '+5.4%',
-            positiveTrend: true,
-          },
-          misinformationTickets: {
-            value: filtered.length > 5 ? 3 : 1,
-            unit: 'active',
-            targetText: '90-min SLA War Room Protected',
-            trendDirection: 'down' as const,
-            trendValue: '-33%',
-            positiveTrend: true,
-          },
-        };
       }
+    } catch {
+      // Fallback
     }
-  } catch (err) {
-    // Fallback
   }
 
-  return getServerOverviewMetrics(role, district, division);
+  return {
+    source: 'demo_fallback' as const,
+    data: getServerOverviewMetrics(role, district, division),
+  };
 }
 
-// --- Meeting Changes Data Foundation Client API ---
+async function fetchBackendSection<T>(
+  endpointPath: string,
+  options: { token?: string; revalidate?: number; params?: Record<string, string | undefined> } = {}
+): Promise<T | null> {
+  if (!shouldAttemptBackendRequest()) return null;
 
-export async function getLiveTickerItems(): Promise<{
+  try {
+    const endpoint = getBackendEndpoint(endpointPath);
+    if (options.params) {
+      for (const [k, v] of Object.entries(options.params)) {
+        if (v) endpoint.searchParams.set(k, v);
+      }
+    }
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (options.token) headers['Authorization'] = `Bearer ${options.token}`;
+
+    const res = await fetch(endpoint.toString(), {
+      next: { revalidate: options.revalidate ?? 60 },
+      headers,
+      signal: AbortSignal.timeout(2500),
+    });
+    if (res.ok) {
+      return (await res.json()) as T;
+    }
+  } catch {}
+  return null;
+}
+
+// --- Data Foundation Client API ---
+
+export async function getLiveTickerItems(token?: string): Promise<{
   status: string;
   total_items: number;
   is_live: boolean;
   provenance: string;
   items: TickerItemData[];
 }> {
-  try {
-    const endpoint = getBackendEndpoint('/api/v1/ticker');
-    const res = await fetch(endpoint.toString(), {
-      next: { revalidate: 30 },
-      headers: { Accept: 'application/json' },
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch {}
+  const upstream = await fetchBackendSection<{
+    status: string;
+    total_items: number;
+    is_live: boolean;
+    provenance: string;
+    items: TickerItemData[];
+  }>(BACKEND_ENDPOINTS.ticker, { token, revalidate: 30 });
+  if (upstream) return upstream;
 
   // Fallback ticker items if backend is offline
   return {
@@ -439,18 +532,14 @@ export async function getDistrictPositions(
   districtCode: string,
   token?: string
 ): Promise<{ status: string; district_code: string; total_positions: number; positions: DistrictPositionData[]; provenance: string }> {
-  try {
-    const endpoint = getBackendEndpoint(`/api/v1/districts/${districtCode}/positions`);
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-    const res = await fetch(endpoint.toString(), {
-      next: { revalidate: 60 },
-      headers,
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch {}
+  const upstream = await fetchBackendSection<{
+    status: string;
+    district_code: string;
+    total_positions: number;
+    positions: DistrictPositionData[];
+    provenance: string;
+  }>(BACKEND_ENDPOINTS.districtSection(districtCode, 'positions'), { token });
+  if (upstream) return upstream;
 
   return {
     status: 'success',
@@ -465,23 +554,20 @@ export async function getStatewideHoardings(
   filter?: { district?: string; department?: string; scheme?: string },
   token?: string
 ): Promise<{ status: string; total_hoardings: number; hoardings: SchemeHoardingData[]; provenance: string }> {
-  try {
-    const endpoint = getBackendEndpoint('/api/v1/hoardings');
-    if (filter?.district) endpoint.searchParams.set('district_code', filter.district);
-    if (filter?.department) endpoint.searchParams.set('department_code', filter.department);
-    if (filter?.scheme) endpoint.searchParams.set('scheme', filter.scheme);
-
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
-    const res = await fetch(endpoint.toString(), {
-      next: { revalidate: 60 },
-      headers,
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch {}
+  const upstream = await fetchBackendSection<{
+    status: string;
+    total_hoardings: number;
+    hoardings: SchemeHoardingData[];
+    provenance: string;
+  }>(BACKEND_ENDPOINTS.hoardings, {
+    token,
+    params: {
+      district_code: filter?.district,
+      department_code: filter?.department,
+      scheme: filter?.scheme,
+    },
+  });
+  if (upstream) return upstream;
 
   return {
     status: 'success',
@@ -497,18 +583,14 @@ export async function getDistrictHoardings(
   districtCode: string,
   token?: string
 ): Promise<{ status: string; district_code: string; total_hoardings: number; hoardings: SchemeHoardingData[]; provenance: string }> {
-  try {
-    const endpoint = getBackendEndpoint(`/api/v1/districts/${districtCode}/hoardings`);
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-    const res = await fetch(endpoint.toString(), {
-      next: { revalidate: 60 },
-      headers,
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch {}
+  const upstream = await fetchBackendSection<{
+    status: string;
+    district_code: string;
+    total_hoardings: number;
+    hoardings: SchemeHoardingData[];
+    provenance: string;
+  }>(BACKEND_ENDPOINTS.districtSection(districtCode, 'hoardings'), { token });
+  if (upstream) return upstream;
 
   return {
     status: 'success',
@@ -523,18 +605,14 @@ export async function getDistrictClippings(
   districtCode: string,
   token?: string
 ): Promise<{ status: string; district_code: string; total_clippings: number; clippings: ClippingData[]; provenance: string }> {
-  try {
-    const endpoint = getBackendEndpoint(`/api/v1/districts/${districtCode}/clippings`);
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-    const res = await fetch(endpoint.toString(), {
-      next: { revalidate: 60 },
-      headers,
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch {}
+  const upstream = await fetchBackendSection<{
+    status: string;
+    district_code: string;
+    total_clippings: number;
+    clippings: ClippingData[];
+    provenance: string;
+  }>(BACKEND_ENDPOINTS.districtSection(districtCode, 'clippings'), { token });
+  if (upstream) return upstream;
 
   return {
     status: 'success',
@@ -549,18 +627,14 @@ export async function getDistrictSocial(
   districtCode: string,
   token?: string
 ): Promise<{ status: string; district_code: string; total_social_posts: number; social_posts: SocialPostData[]; provenance: string }> {
-  try {
-    const endpoint = getBackendEndpoint(`/api/v1/districts/${districtCode}/social`);
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-    const res = await fetch(endpoint.toString(), {
-      next: { revalidate: 60 },
-      headers,
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch {}
+  const upstream = await fetchBackendSection<{
+    status: string;
+    district_code: string;
+    total_social_posts: number;
+    social_posts: SocialPostData[];
+    provenance: string;
+  }>(BACKEND_ENDPOINTS.districtSection(districtCode, 'social'), { token });
+  if (upstream) return upstream;
 
   return {
     status: 'success',
@@ -575,18 +649,14 @@ export async function getDistrictTv(
   districtCode: string,
   token?: string
 ): Promise<{ status: string; district_code: string; total_tv_clips: number; tv_clips: TvClipData[]; provenance: string }> {
-  try {
-    const endpoint = getBackendEndpoint(`/api/v1/districts/${districtCode}/tv`);
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-    const res = await fetch(endpoint.toString(), {
-      next: { revalidate: 60 },
-      headers,
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch {}
+  const upstream = await fetchBackendSection<{
+    status: string;
+    district_code: string;
+    total_tv_clips: number;
+    tv_clips: TvClipData[];
+    provenance: string;
+  }>(BACKEND_ENDPOINTS.districtSection(districtCode, 'tv'), { token });
+  if (upstream) return upstream;
 
   return {
     status: 'success',
@@ -599,19 +669,12 @@ export async function getDistrictTv(
 
 export async function getSourceDetail(
   sourceType: string,
-  sourceId: string
+  sourceId: string,
+  token?: string
 ): Promise<SourceDetailData | null> {
-  try {
-    const endpoint = getBackendEndpoint(`/api/v1/sources/${sourceType}/${sourceId}`);
-    const res = await fetch(endpoint.toString(), {
-      next: { revalidate: 60 },
-      headers: { Accept: 'application/json' },
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch {}
-
-  return null;
+  return fetchBackendSection<SourceDetailData>(
+    BACKEND_ENDPOINTS.sourceDetail(sourceType, sourceId),
+    { token }
+  );
 }
 

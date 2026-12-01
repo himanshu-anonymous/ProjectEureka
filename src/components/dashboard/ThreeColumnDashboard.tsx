@@ -28,7 +28,7 @@ export const ThreeColumnDashboard: React.FC = () => {
   const [centerTab, setCenterTab] = useState<CenterDeckTab>('map');
 
   return (
-    <div className="w-full h-full max-w-[1860px] mx-auto flex flex-col gap-0.5 p-0.5 bg-[#f4f6fa] select-none overflow-hidden">
+    <div className="w-full xl:h-full max-w-[1860px] mx-auto flex flex-col gap-0.5 p-0.5 bg-[#f4f6fa] select-none overflow-y-auto overflow-x-hidden xl:overflow-hidden">
       {/* 0. PROMINENT TOP-OF-DASHBOARD REAL-TIME HEADLINE SCROLL TICKER (Broadcast Red, Zero-Jitter) */}
       <div className="w-full shrink-0">
         <BreakingNewsTicker speedSeconds={85} />
@@ -132,9 +132,9 @@ export const ThreeColumnDashboard: React.FC = () => {
 
       {/* VIEW A & E: THREE-COLUMN ENTERPRISE COMMAND COCKPIT */}
       {(activeView === 'overview' || activeView === 'all') && (
-        <div className="w-full flex-1 min-h-0 flex flex-col gap-0.5 overflow-hidden">
+        <div className="w-full flex-1 min-h-0 flex flex-col gap-0.5 xl:overflow-hidden">
           {/* THE 3 CORE COLUMNS — Balanced heights with flush bottom alignment */}
-          <div className="grid grid-cols-1 md:grid-cols-12 lg:grid-cols-12 [grid-template-rows:minmax(0,1fr)] gap-0.5 items-stretch w-full flex-1 min-h-0 overflow-hidden">
+          <div className="grid grid-cols-1 md:grid-cols-12 lg:grid-cols-12 [grid-template-rows:minmax(0,1fr)] gap-0.5 items-stretch w-full flex-1 min-h-0 xl:overflow-hidden">
             {/* Column 1 — Comparative Analytics & Rankings (3/12 on XL) */}
             <div className="md:col-span-12 lg:col-span-7 xl:col-span-3 flex flex-col gap-0.5 min-w-0 h-full [&>*]:flex-1 [&>*]:h-full">
               <div className="flex flex-col min-h-0 overflow-hidden bg-white rounded-lg border border-slate-200/90 border-t-2 border-t-indigo-600 shadow-2xs hover:shadow-md transition-shadow">

@@ -1,8 +1,15 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import {
+  isPlatformBiometricsAvailable,
+  listBiometricCredentials,
+  registerBiometricAuthenticator,
+  deleteBiometricCredential,
+} from '@/lib/webauthnClient';
+import type { WebAuthnCredentialRecord } from '@/services';
 
 export const SettingsScreen: React.FC = () => {
   const { language, setLanguage, setToast, currentUser, userRole } = useDashboardStore();
@@ -18,6 +25,73 @@ export const SettingsScreen: React.FC = () => {
   const [defaultDivision, setDefaultDivision] = useState<string>('all');
   const [showNumbersOnLoad, setShowNumbersOnLoad] = useState<boolean>(true);
   const [showHighwaysOnLoad, setShowHighwaysOnLoad] = useState<boolean>(true);
+  const [passkeysSupported, setPasskeysSupported] = useState<boolean>(false);
+  const [passkeys, setPasskeys] = useState<WebAuthnCredentialRecord[]>([]);
+  const [isLoadingPasskeys, setIsLoadingPasskeys] = useState<boolean>(false);
+  const [passkeyError, setPasskeyError] = useState<string | null>(null);
+
+  const activeUsername = currentUser?.username || 'dg_admin';
+
+  useEffect(() => {
+    isPlatformBiometricsAvailable()
+      .then((ok) => setPasskeysSupported(ok))
+      .catch(() => setPasskeysSupported(false));
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'security') return;
+    let active = true;
+    setIsLoadingPasskeys(true);
+    setPasskeyError(null);
+    listBiometricCredentials(activeUsername)
+      .then((list) => {
+        if (active) setPasskeys(list);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setIsLoadingPasskeys(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeTab, activeUsername]);
+
+  const handleRegisterPasskey = async () => {
+    setPasskeyError(null);
+    setIsLoadingPasskeys(true);
+    try {
+      const res = await registerBiometricAuthenticator(
+        activeUsername,
+        currentUser?.name || activeUsername,
+        'Device Passkey'
+      );
+      setToast({ message: res.message, type: 'success' });
+      const updated = await listBiometricCredentials(activeUsername);
+      setPasskeys(updated);
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Biometric passkey service unavailable.';
+      setPasskeyError(msg);
+      setToast({ message: msg, type: 'error' });
+    } finally {
+      setIsLoadingPasskeys(false);
+    }
+  };
+
+  const handleDeletePasskey = async (credentialId: string) => {
+    setPasskeyError(null);
+    setIsLoadingPasskeys(true);
+    const ok = await deleteBiometricCredential(credentialId);
+    if (ok) {
+      setPasskeys((prev) => prev.filter((p) => p.id !== credentialId));
+      setToast({ message: 'Device passkey removed.', type: 'info' });
+    } else {
+      setPasskeyError('Unable to remove passkey — backend authentication service required.');
+    }
+    setIsLoadingPasskeys(false);
+  };
 
   const handleSaveSettings = () => {
     setToast({
@@ -83,7 +157,7 @@ export const SettingsScreen: React.FC = () => {
       </div>
 
       {/* 2. Horizontal Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
         <button
           onClick={() => setActiveTab('general')}
           className={`px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
@@ -437,10 +511,10 @@ export const SettingsScreen: React.FC = () => {
                   {language === 'mr' ? 'प्रमाणित अधिकारी:' : 'Certified Officer:'}
                 </span>
                 <strong className="text-slate-900 text-sm font-bold block mt-0.5">
-                  Kishor Gangurde
+                  {currentUser?.name || 'Kishor Gangurde'}
                 </strong>
                 <span className="text-slate-600 block text-[11px]">
-                  Director General (DG), Information & Public Relations
+                  {currentUser?.designation || 'Director General (DG), Information & Public Relations'}
                 </span>
               </div>
 
@@ -474,6 +548,73 @@ export const SettingsScreen: React.FC = () => {
                   90-Day Telemetry Logs Archive with NIC Cloud Backup
                 </span>
               </div>
+            </div>
+
+            {/* Hardware Biometric Passkey (WebAuthn) Controls */}
+            <div className="p-4 bg-white rounded-xl border border-slate-200 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wide flex items-center gap-1.5">
+                    <MaterialIcon name="verified_user" size="xs" className="text-emerald-700" />
+                    <span>
+                      {language === 'mr'
+                        ? 'हार्डवेअर बायोमेट्रिक पासकी (WebAuthn)'
+                        : 'Hardware Biometric Passkeys (WebAuthn)'}
+                    </span>
+                  </h4>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {passkeysSupported
+                      ? 'Register Windows Hello / Face ID / Touch ID passkeys backed by /api/v1/auth/webauthn/*.'
+                      : 'WebAuthn platform authenticator not detected on this device/browser.'}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleRegisterPasskey}
+                  disabled={!passkeysSupported || isLoadingPasskeys}
+                  className="px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0"
+                >
+                  {isLoadingPasskeys
+                    ? 'Syncing...'
+                    : language === 'mr'
+                    ? 'नवीन डिव्हाइस पासकी जोडा'
+                    : 'Register Device Passkey'}
+                </button>
+              </div>
+
+              {passkeyError && (
+                <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px]">
+                  {passkeyError}
+                </div>
+              )}
+
+              {passkeys.length > 0 ? (
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
+                  {passkeys.map((cred) => (
+                    <div key={cred.id} className="p-2.5 flex items-center justify-between gap-2 text-xs">
+                      <div>
+                        <span className="font-semibold text-slate-800 block">
+                          {cred.label || cred.device_name || 'Registered Authenticator'}
+                        </span>
+                        <span className="text-[10px] font-mono text-slate-400">{cred.id}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeletePasskey(cred.id)}
+                        disabled={isLoadingPasskeys}
+                        className="px-2.5 py-1 rounded border border-rose-200 text-rose-700 hover:bg-rose-50 text-[11px] font-semibold cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-500 italic">
+                  No registered passkeys returned by backend for <span className="font-mono">{activeUsername}</span>.
+                </p>
+              )}
             </div>
           </div>
         )}

@@ -6,6 +6,7 @@ import {
   getDistrictSocial,
   getDistrictTv,
 } from '@/lib/backendClient';
+import { resolveBackendToken } from '@/lib/backendAuth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,22 +17,21 @@ export async function GET(
 ) {
   try {
     const { code, section } = await context.params;
-    const authHeader = request.headers.get('authorization') || undefined;
-    const token = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : undefined;
+    const token = await resolveBackendToken(request);
 
     const s = section.toLowerCase();
     let data;
 
     if (s === 'positions') {
-      data = await getDistrictPositions(code, token);
+      data = await getDistrictPositions(code, token || undefined);
     } else if (s === 'hoardings') {
-      data = await getDistrictHoardings(code, token);
+      data = await getDistrictHoardings(code, token || undefined);
     } else if (s === 'clippings') {
-      data = await getDistrictClippings(code, token);
+      data = await getDistrictClippings(code, token || undefined);
     } else if (s === 'social') {
-      data = await getDistrictSocial(code, token);
+      data = await getDistrictSocial(code, token || undefined);
     } else if (s === 'tv') {
-      data = await getDistrictTv(code, token);
+      data = await getDistrictTv(code, token || undefined);
     } else {
       return NextResponse.json(
         { status: 'error', message: `Unknown district section '${section}'` },
@@ -40,9 +40,10 @@ export async function GET(
     }
 
     return NextResponse.json(data);
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to fetch district section data';
     return NextResponse.json(
-      { status: 'error', message: error?.message || 'Failed to fetch district section data' },
+      { status: 'error', message },
       { status: 500 }
     );
   }
