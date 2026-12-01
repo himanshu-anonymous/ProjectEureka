@@ -198,11 +198,47 @@ npm run start
 
 ---
 
-## H. API Endpoint Documentation
+## H. Complete Frontend Route & Endpoint Inventory
 
-All client HTTP/SSE communication goes through [`src/services/`](src/services/index.ts), and all Next.js Route Handlers support upstream backend integration via `BACKEND_URL` (server BFF) or `NEXT_PUBLIC_API_BASE_URL` (direct client host).
+Every UI page route, internal Next.js API route (`/api/*`, `/api/v1/*`), upstream backend integration path (`BACKEND_URL`), and public asset route is documented below. All client HTTP/SSE communication goes through [`src/services/`](src/services/index.ts), and Next.js Route Handlers support pluggable backend integration via `BACKEND_URL` (server BFF) or `NEXT_PUBLIC_API_BASE_URL` (direct client host).
 
-### 1. Authentication & WebAuthn Passkeys
+### 1. Frontend Page Routes (`28` App Router Pages + Metadata Icon)
+
+*Note: All pages except `/login` render inside `DashboardLayout` (with auth rehydration via `/api/auth/me` and optional Nirdeshak Copilot via `/api/v1/copilot/*`). `src/middleware.ts` redirects authenticated sessions away from `/login` (`307`).*
+
+| Route | Next.js Page / File | Render Mode | Screen Component | Primary APIs & Data Sources |
+|---|---|---|---|---|
+| `/` | `src/app/page.tsx` | Static (`○`) | `ThreeColumnDashboard` | `/api/dashboard/overview`, `/api/districts`, `/api/crisis/incidents`, `/api/ocr/stream`, `/api/news`, `/api/v1/ticker`, `/api/v1/copilot/*` |
+| `/login` | `src/app/login/page.tsx` | Dynamic (`ƒ`) | `LoginScreen` | `/api/auth/login`, `/api/v1/auth/webauthn/login-options`, `/api/v1/auth/webauthn/verify-login` |
+| `/dashboard` | `src/app/dashboard/page.tsx` | Static (`○`) | `ThreeColumnDashboard` | `/api/dashboard/overview`, `/api/districts`, `/api/crisis/incidents`, `/api/ocr/stream`, `/api/news`, `/api/v1/ticker` |
+| `/districts` | `src/app/districts/page.tsx` | Static (`○`) | `DistrictsScreen` | `dashboardStore` (`/api/districts`, `/api/dashboard/overview`) + `maharashtraDistrictsData` |
+| `/konkan-index` | `src/app/konkan-index/page.tsx` | Static (`○`) | `KonkanIndexScreen` | `/api/districts/points-lost` (`dashboardService.getDistrictPointsLost`) + `pointsLostData` |
+| `/crisis` | `src/app/crisis/page.tsx` | Static (`○`) | `CrisisScreen` | `/api/crisis/incidents`, `/api/crisis/incidents/[id]/action` (`crisisService`) |
+| `/fact-check` | `src/app/fact-check/page.tsx` | Static (`○`) | `FactCheckScreen` | `dashboardStore` (`/api/crisis/incidents`, `/api/crisis/incidents/[id]/action`) |
+| `/live-events` | `src/app/live-events/page.tsx` | Static (`○`) | `LiveEventsScreen` | `/api/v1/transcription/stream` (SSE via `LiveAudioTranscriptionPanel`) + `liveEventsData` |
+| `/live-news` | `src/app/live-news/page.tsx` | Static (`○`) | `LiveNewsScreen` | `dashboardStore` (`/api/ocr/stream`, `/api/news`) |
+| `/newspaper` | `src/app/newspaper/page.tsx` | Static (`○`) | `NewspaperScreen` | `dashboardStore` + downloadable newspaper broadsheet & clippings store |
+| `/media` | `src/app/media/page.tsx` | Static (`○`) | `MediaScreen` | `dashboardStore` + `newspaperClippingsData` |
+| `/media-intelligence` | `src/app/media-intelligence/page.tsx` | Static (`○`) | `MediaIntelligenceScreen` | `dashboardStore` (`/api/ocr/stream`, `/api/districts`) |
+| `/press-releases` | `src/app/press-releases/page.tsx` | Static (`○`) | `PressReleasesScreen` | `dashboardStore` + `dashboardData` + `lokrajyaArchiveData` |
+| `/publications` | `src/app/publications/page.tsx` | Static (`○`) | `PublicationsScreen` | `dashboardStore` + `publicationsData` (5-language Lokrajya viewer) |
+| `/advertisements` | `src/app/advertisements/page.tsx` | Static (`○`) | `AdvertisementsScreen` | `/api/v1/hoardings` (`mediaService.getHoardings`), `advertisementsData`, `maharashtraGeo.generated` |
+| `/activities` | `src/app/activities/page.tsx` | Static (`○`) | `ActivitiesScreen` | `dashboardStore` |
+| `/attendance` | `src/app/attendance/page.tsx` | Static (`○`) | `AttendanceScreen` | `dashboardStore` + `attendanceData` (position-segregated biometric roster) |
+| `/reports` | `src/app/reports/page.tsx` | Static (`○`) | `ReportsScreen` | `/api/departments/daily-report` (`reportsService.getDailyReport`) |
+| `/notifications` | `src/app/notifications/page.tsx` | Static (`○`) | `NotificationsScreen` | `dashboardStore` (`/api/crisis/incidents`, `/api/ocr/stream`) |
+| `/profile` | `src/app/profile/page.tsx` | Static (`○`) | `ProfileScreen` | `/api/auth/login`, `/api/auth/logout`, `/api/auth/me` (`authService`) |
+| `/settings` | `src/app/settings/page.tsx` | Static (`○`) | `SettingsScreen` | `/api/v1/auth/webauthn/{register-options,verify-registration,credentials,credentials/[id]}` |
+| `/command-center` | `src/app/command-center/page.tsx` | Static (`○`) | `CommandCenterView` | `CoreOperationalSwitchDeck` + `dashboardStore` |
+| `/command-center/pipeline-flow` | `src/app/command-center/pipeline-flow/page.tsx` | Static (`○`) | `PipelineFlowView` | `dashboardStore` + `telemetryLogsAndAuditData` |
+| `/command-center/raw-ingestion` | `src/app/command-center/raw-ingestion/page.tsx` | Static (`○`) | `RawIngestionView` | `dashboardStore` + `RawEventStreamInspector` |
+| `/system-monitoring` | `src/app/system-monitoring/page.tsx` | Static (`○`) | `TelemetryOperationsView` | `dashboardStore` + `telemetryLogsAndAuditData` |
+| `/system-monitoring/pipeline-flow` | `src/app/system-monitoring/pipeline-flow/page.tsx` | Static (`○`) | `PipelineFlowView` | `dashboardStore` |
+| `/system-monitoring/raw-ingestion` | `src/app/system-monitoring/raw-ingestion/page.tsx` | Static (`○`) | `RawIngestionView` | `dashboardStore` |
+| `/sources/[type]/[id]` | `src/app/sources/[type]/[id]/page.tsx` | Dynamic (`ƒ`) | Source Proof Inspector | `/api/v1/sources/[type]/[id]` (`mediaService.getSourceDetail`) |
+| `/icon.svg` | `src/app/icon.svg` | Static (`○`) | App Router Metadata Icon | Static SVG icon served directly |
+
+### 2. Authentication & WebAuthn Passkeys APIs
 
 | Endpoint | Method | Purpose | Request | Response | Auth | Used In | Status |
 |---|---|---|---|---|---|---|---|
@@ -211,7 +247,7 @@ All client HTTP/SSE communication goes through [`src/services/`](src/services/in
 | `/api/auth/me` | `GET` | Validate active session against configured backend `/api/auth/me` or local 12h JWT | Cookie / Bearer JWT | `{ authenticated: true, user, exp, iat }` or `401` | Cookie / Bearer JWT | `dashboardStore.ts` (`authService.me`) | **Verified** |
 | `/api/v1/auth/webauthn/[...action]` | `GET`, `POST`, `DELETE` | Proxy FIDO2/WebAuthn passkey registration, login, credential listing & deletion to `BACKEND_URL/api/v1/auth/webauthn/*` | Path action + JSON (`{ username, display_name }` / `{ credential, challenge_token, label }`) or `?username=` | Upstream WebAuthn JSON; returns `503` `{ detail, registered: false, credentials: [] }` if unconfigured or offline | Forwarded or auto-minted HS256 Bearer | `webauthnClient.ts` (`webauthnService`), `LoginScreen.tsx`, `SettingsScreen.tsx` | **Mock-upstream verified / Offline 503 verified** |
 
-### 2. Dashboard, Districts & Operations Reports
+### 3. Dashboard, Districts & Operations Reports APIs
 
 | Endpoint | Method | Purpose | Request | Response | Auth | Used In | Status |
 |---|---|---|---|---|---|---|---|
@@ -221,7 +257,7 @@ All client HTTP/SSE communication goes through [`src/services/`](src/services/in
 | `/api/departments/daily-report` | `GET` | Fetch Konkan line-department operations report (`BACKEND_URL/api/departments/daily-report` passthrough with fallback) | None | `{ success: true, source, data }` | Scoped Bearer auto-minted via `resolveBackendToken` | `ReportsScreen.tsx` (`reportsService.getDailyReport`) | **Mock-upstream + fallback verified** |
 | `/api/v1/districts/[code]/[section]` | `GET` | Proxy `BACKEND_URL/api/v1/districts/{code}/{positions\|hoardings\|clippings\|social\|tv}` with scoped Bearer auth | Path `code`, `section` | `{ status, district_code, total_*, <items>[], provenance }` (`400` invalid section) | Auto-minted HS256 Bearer | `mediaService.getDistrict*` | **Mock-upstream verified** |
 
-### 3. Crisis Management, OCR & News Feeds
+### 4. Crisis Management, OCR & News Feeds APIs
 
 | Endpoint | Method | Purpose | Request | Response | Auth | Used In | Status |
 |---|---|---|---|---|---|---|---|
@@ -230,7 +266,7 @@ All client HTTP/SSE communication goes through [`src/services/`](src/services/in
 | `/api/ocr/stream` | `GET`, `POST` | Stream or ingest OCR wire dispatches (`BACKEND_URL/api/ocr/stream` passthrough with local store fallback) | `GET` query `sentiment`, `district`; `POST` `{ source, headline, headlineEn, headlineMr, district, sentiment }` | `{ success: true, source, count?, data }` | Scoped Bearer auto-minted | `dashboardStore.ts` (`dashboardService.getOcrStream`, `ingestOcrAlert`) | **Mock-upstream + fallback verified** |
 | `/api/news` | `GET`, `POST` | Paginated news queue (`BACKEND_URL/api/news` passthrough with fallback) | `GET` query `district`, `sentiment`, `channel`, `verification`, `search`, `limit`, `page`; `POST` item JSON | `{ success, source, total, page, limit, totalPages, data }` | Scoped Bearer auto-minted | `LiveNewsQueue.tsx` (`newsService.list`) | **Mock-upstream + fallback verified** |
 
-### 4. Media Ticker, Hoardings, Sources & Transcription
+### 5. Media Ticker, Hoardings, Sources & Transcription APIs
 
 | Endpoint | Method | Purpose | Request | Response | Auth | Used In | Status |
 |---|---|---|---|---|---|---|---|
@@ -239,13 +275,41 @@ All client HTTP/SSE communication goes through [`src/services/`](src/services/in
 | `/api/v1/sources/[type]/[id]` | `GET` | Fetch source proof detail (`clipping`, `social`, `tv`, `hoarding`) from `BACKEND_URL/api/v1/sources/{type}/{id}` | Path `type`, `id` | Normalized `SourceDetailData` JSON or `404` | Auto-minted HS256 Bearer | `src/app/sources/[type]/[id]/page.tsx` (`mediaService.getSourceDetail`) | **Mock-upstream + offline 404 verified** |
 | `/api/v1/transcription/stream` | `GET` | Proxy SSE live audio-to-text stream from `BACKEND_URL/api/v1/transcription/stream` (`503`/`502` when backend offline; UI runs fallback) | Query `channel` (default `tv_marathi_live`) | `text/event-stream` (`data: { segment }`) | Auto-minted HS256 Bearer | `LiveAudioTranscriptionPanel.tsx` on `/live-events` | **Mock-upstream SSE verified** |
 
-### 5. Nirdeshak AI Copilot
+### 6. Nirdeshak AI Copilot APIs
 
 | Endpoint | Method | Purpose | Request | Response | Auth | Used In | Status |
 |---|---|---|---|---|---|---|---|
 | `/api/v1/copilot/query` | `POST` | Proxy SSE AI Copilot query to `BACKEND_URL/api/v1/copilot/query`; falls back to built-in OpenUI SSE synthesizer when offline | `{ query: string }` | `text/event-stream` (`status`, `chunk`, `done` + `view_spec`) | Minted HS256 Bearer (`FASTAPI_JWT_SECRET`) or `/api/v1/auth/token` | `CopilotDrawer.tsx` (`copilotService.queryStream`) | **Proxy passthrough (`POST /api/v1/copilot/chat` mock verified) + local synthesizer** |
 | `/api/v1/copilot/memory` | `GET`, `DELETE` | Fetch or purge officer Copilot memory (`BACKEND_URL/api/v1/copilot/memory`) | Officer session | `{ preferences: Array<{ id, memory }> }` / `{ status }` | Minted HS256 Bearer | `CopilotDrawer.tsx` (`copilotService.getMemory`, `clearMemory`) | **Fail-open verified** |
 | `/api/v1/copilot/feedback` | `POST` | Submit Copilot rating (`thumbs_up` / `thumbs_down`) | `{ run_id, rating }` | `{ status }` | Minted HS256 Bearer | `CopilotDrawer.tsx` (`copilotService.submitFeedback`) | **Fail-open verified** |
+
+### 7. Upstream Backend Target Paths (`BACKEND_URL` / `BACKEND_ENDPOINTS`)
+
+When `BACKEND_URL` (or `FASTAPI_BACKEND_URL`) is set, Next.js server handlers call these upstream endpoints on your backend service:
+
+| Upstream Path (`BACKEND_URL + ...`) | Method(s) | Invoked By / Adapter | Purpose |
+|---|---|---|---|
+| `/api/v1/auth/token` | `POST` | `resolveBackendToken()` (`src/lib/backendAuth.ts`) | Fallback upstream JWT exchange if local `FASTAPI_JWT_SECRET` signing fails |
+| `/api/v1/reports/district-performance` | `GET` | `getLiveOverviewMetrics()`, `getLiveDistricts()` | EUREKA district performance leaderboard & aggregate KPI adapter |
+| `/api/v1/hermes/dm-pipelines` | `GET` | `getLiveIncidents()` | EUREKA Hermes crisis pipeline incident feed |
+| `/api/v1/hermes/dm-pipelines/{incidentId}/action` | `POST` | `executeLiveIncidentAction()` | EUREKA Hermes rebuttal / advisory / edit action dispatch |
+| `/api/v1/ticker` | `GET` | `getLiveTickerItems()` | Live breaking news ticker stream |
+| `/api/v1/hoardings` | `GET` | `getStatewideHoardings()` | Statewide outdoor hoarding & billboard inventory |
+| `/api/v1/districts/{code}/{section}` | `GET` | `getDistrictPositions()`, `getDistrictHoardings()`, `getDistrictClippings()`, `getDistrictSocial()`, `getDistrictTv()` | Per-district telemetry sections |
+| `/api/v1/sources/{type}/{id}` | `GET` | `getSourceDetail()` | Canonical clipping / social / TV / hoarding source item detail |
+| `/api/v1/transcription/stream?channel=...` | `GET` (SSE) | `/api/v1/transcription/stream/route.ts` | Live Marathi/English broadcast audio-to-text SSE stream |
+| `/api/v1/auth/webauthn/{actionPath}` | `GET`, `POST`, `DELETE` | `/api/v1/auth/webauthn/[...action]/route.ts` | FIDO2 / WebAuthn registration, login, credential list & removal |
+| `/api/v1/copilot/{actionPath}` | `GET`, `POST`, `DELETE` | `/api/v1/copilot/[...path]/route.ts` | Copilot SSE query stream, officer preference memory & feedback |
+| `/api/{auth/*,dashboard/overview,districts*,crisis/incidents*,news,ocr/stream,departments/daily-report}` | `GET`, `POST` | `tryProxyToConfiguredBackend()` | Direct REST passthrough when your new backend mirrors Next.js `/api/*` paths |
+
+### 8. Public Static & Media Endpoints (`public/`)
+
+| Public URL | Source Directory / File | Used In |
+|---|---|---|
+| `/MAHAGOV_ICON.svg` | `public/MAHAGOV_ICON.svg` | Government emblem in `Header`, `LoginScreen`, `ReportsScreen` |
+| `/favicon.svg`, `/icon.svg` | `public/favicon.svg`, `public/icon.svg`, `src/app/icon.svg` | Browser favicon & metadata icon |
+| `/hoardings/*.svg` | `public/hoardings/*.svg` (generated via `scripts/generate-hoardings.mjs`) | Scheme hoarding creatives in `AdvertisementsScreen` & source previews |
+| `/videos/*` | `public/videos/*` | Local broadcast/video preview assets in media views |
 
 ---
 
