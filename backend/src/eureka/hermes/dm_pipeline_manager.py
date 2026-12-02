@@ -21,60 +21,37 @@ from eureka.models.enums import (
     OutboxEventStatus,
     UserRole,
 )
+from eureka.core.reference_data import DISTRICTS, REVENUE_DIVISIONS
 from eureka.llm.multilingual_translator import translate_and_normalize_indic
 
 logger = logging.getLogger(__name__)
 
-# Official 6 Administrative Revenue Divisions & 36 Districts of Maharashtra
+_POPULATION_BY_CODE = {
+    "MH-01": "3.1M", "MH-02": "9.4M", "MH-03": "3.0M", "MH-04": "11.1M",
+    "MH-05": "2.6M", "MH-06": "1.6M", "MH-07": "9.4M", "MH-08": "3.0M",
+    "MH-09": "4.3M", "MH-10": "3.9M", "MH-11": "2.8M", "MH-12": "0.8M",
+    "MH-13": "2.5M", "MH-14": "1.7M", "MH-15": "3.4M", "MH-16": "1.2M",
+    "MH-17": "3.7M", "MH-18": "2.0M", "MH-19": "1.8M", "MH-20": "2.6M",
+    "MH-21": "6.1M", "MH-22": "4.2M", "MH-23": "2.1M", "MH-24": "1.6M",
+    "MH-25": "4.5M", "MH-26": "2.9M", "MH-27": "2.6M", "MH-28": "1.2M",
+    "MH-29": "2.8M", "MH-30": "1.8M", "MH-31": "4.7M", "MH-32": "1.3M",
+    "MH-33": "1.2M", "MH-34": "1.3M", "MH-35": "1.1M", "MH-36": "2.2M",
+}
+
+_DIST_META_BY_CODE = {
+    code: {
+        "code": code,
+        "name": name_en,
+        "name_mr": name_mr,
+        "pop": _POPULATION_BY_CODE.get(code, "N/A"),
+    }
+    for code, _div, name_en, name_mr, _former in DISTRICTS
+}
+
+# Official 6 Administrative Revenue Divisions & 36 Districts of Maharashtra (MH-01 to MH-36)
 MAHARASHTRA_DIVISIONS = {
-    "Konkan": [
-        {"code": "MH-01", "name": "Mumbai City", "name_mr": "मुंबई शहर", "pop": "3.1M"},
-        {"code": "MH-02", "name": "Mumbai Suburban", "name_mr": "मुंबई उपनगर", "pop": "9.4M"},
-        {"code": "MH-03", "name": "Thane", "name_mr": "ठाणे", "pop": "11.1M"},
-        {"code": "MH-04", "name": "Palghar", "name_mr": "पालघर", "pop": "3.0M"},
-        {"code": "MH-05", "name": "Raigad", "name_mr": "रायगड", "pop": "2.6M"},
-        {"code": "MH-06", "name": "Ratnagiri", "name_mr": "रत्नागिरी", "pop": "1.6M"},
-        {"code": "MH-07", "name": "Sindhudurg", "name_mr": "सिंधुदुर्ग", "pop": "0.8M"},
-    ],
-    "Pune": [
-        {"code": "MH-09", "name": "Kolhapur", "name_mr": "कोल्हापूर", "pop": "3.9M"},
-        {"code": "MH-10", "name": "Sangli", "name_mr": "सांगली", "pop": "2.8M"},
-        {"code": "MH-11", "name": "Satara", "name_mr": "सातारा", "pop": "3.0M"},
-        {"code": "MH-12", "name": "Pune", "name_mr": "पुणे", "pop": "9.4M"},
-        {"code": "MH-13", "name": "Solapur", "name_mr": "सोलापूर", "pop": "4.3M"},
-    ],
-    "Nashik": [
-        {"code": "MH-14", "name": "Ahmednagar", "name_mr": "अहिल्यानगर", "pop": "4.5M"},
-        {"code": "MH-15", "name": "Nashik", "name_mr": "नाशिक", "pop": "6.1M"},
-        {"code": "MH-16", "name": "Dhule", "name_mr": "धुळे", "pop": "2.1M"},
-        {"code": "MH-17", "name": "Nandurbar", "name_mr": "नंदुरबार", "pop": "1.6M"},
-        {"code": "MH-18", "name": "Jalgaon", "name_mr": "जळगाव", "pop": "4.2M"},
-    ],
-    "Chhatrapati Sambhajinagar": [
-        {"code": "MH-19", "name": "Chhatrapati Sambhajinagar", "name_mr": "छत्रपती संभाजीनगर", "pop": "3.7M"},
-        {"code": "MH-20", "name": "Jalna", "name_mr": "जालना", "pop": "2.0M"},
-        {"code": "MH-21", "name": "Parbhani", "name_mr": "परभणी", "pop": "1.8M"},
-        {"code": "MH-22", "name": "Hingoli", "name_mr": "हिंगोली", "pop": "1.2M"},
-        {"code": "MH-23", "name": "Beed", "name_mr": "बीड", "pop": "2.6M"},
-        {"code": "MH-24", "name": "Latur", "name_mr": "लातूर", "pop": "2.5M"},
-        {"code": "MH-25", "name": "Nanded", "name_mr": "नांदेड", "pop": "3.4M"},
-        {"code": "MH-26", "name": "Dharashiv", "name_mr": "धाराशिव", "pop": "1.7M"},
-    ],
-    "Amravati": [
-        {"code": "MH-27", "name": "Buldhana", "name_mr": "बुलढाणा", "pop": "2.6M"},
-        {"code": "MH-28", "name": "Akola", "name_mr": "अकोला", "pop": "1.8M"},
-        {"code": "MH-29", "name": "Washim", "name_mr": "वाशिम", "pop": "1.2M"},
-        {"code": "MH-30", "name": "Amravati", "name_mr": "अमरावती", "pop": "2.9M"},
-        {"code": "MH-31", "name": "Yavatmal", "name_mr": "यवतमाळ", "pop": "2.8M"},
-    ],
-    "Nagpur": [
-        {"code": "MH-32", "name": "Wardha", "name_mr": "वर्धा", "pop": "1.3M"},
-        {"code": "MH-33", "name": "Nagpur", "name_mr": "नागपूर", "pop": "4.7M"},
-        {"code": "MH-34", "name": "Chandrapur", "name_mr": "चंद्रपूर", "pop": "2.2M"},
-        {"code": "MH-35", "name": "Bhandara", "name_mr": "भंडारा", "pop": "1.2M"},
-        {"code": "MH-36", "name": "Gondia", "name_mr": "गोंदिया", "pop": "1.3M"},
-        {"code": "MH-37", "name": "Gadchiroli", "name_mr": "गडचिरोली", "pop": "1.1M"},
-    ],
+    div_name: [_DIST_META_BY_CODE[c] for c in codes]
+    for div_name, codes in REVENUE_DIVISIONS.items()
 }
 
 # Flat District Lookup
@@ -239,7 +216,7 @@ class HermesDMPipelineManager:
                     {
                         "warning_id": "WARN-2026-0041",
                         "district": "Beed",
-                        "district_code": "MH-23",
+                        "district_code": "MH-20",
                         "topic": "Agrarian Crop Insurance Claim Delays",
                         "net_sentiment_index": -0.65,
                         "estimated_reach": 85000,
@@ -248,7 +225,7 @@ class HermesDMPipelineManager:
                     {
                         "warning_id": "WARN-2026-0042",
                         "district": "Nashik",
-                        "district_code": "MH-15",
+                        "district_code": "MH-21",
                         "topic": "Lasalgaon Mandi Onion Export Duty Speculation",
                         "net_sentiment_index": -0.58,
                         "estimated_reach": 120000,
@@ -259,7 +236,7 @@ class HermesDMPipelineManager:
 
         elif dossier_type in ["2", "crisis_alert", "dossier_2"]:
             dist_name = district or "Beed"
-            dist_meta = DISTRICT_LOOKUP.get(dist_name.lower()) or {"code": "MH-23", "name": "Beed", "division": "Chhatrapati Sambhajinagar"}
+            dist_meta = DISTRICT_LOOKUP.get(dist_name.lower()) or {"code": "MH-20", "name": "Beed", "division": "Chhatrapati Sambhajinagar"}
             return {
                 "alert_id": f"SLA-CRISIS-2026-{uuid.uuid4().hex[:6].upper()}",
                 "title": "Real-Time Crisis SLA Escalation Alert",
@@ -293,36 +270,38 @@ class HermesDMPipelineManager:
         elif dossier_type in ["3", "weekly_rankings", "dossier_3"]:
             league_table = []
             rank = 1
-            # Build 36-district league table across all 6 divisions
+            # Build 36-district league table across all 6 divisions (three-pillar formula S = 0.35*P1 + 0.35*P2 + 0.30*P3)
             for div_name, dists in MAHARASHTRA_DIVISIONS.items():
                 for d in dists:
-                    # Deterministic high-governance scores
-                    base_vol = 24.5 - (rank * 0.15)
-                    base_tat = 24.0 - (rank * 0.20)
-                    base_sent = 22.0 - (rank * 0.25)
-                    base_sla = 25.0 if rank <= 30 else 15.0
-                    cpi = round(base_vol + base_tat + base_sent + base_sla, 2)
+                    p1 = round(max(0.0, min(1.0, 0.96 - (rank * 0.012))), 4)
+                    p2 = round(max(0.0, min(1.0, 0.94 - (rank * 0.010))), 4)
+                    p3 = round(max(0.0, min(1.0, 0.92 - (rank * 0.014))), 4)
+                    composite_score = round((0.35 * p1) + (0.35 * p2) + (0.30 * p3), 6)
                     league_table.append({
                         "rank": rank,
                         "district": d["name"],
                         "district_code": d["code"],
                         "name_mr": d["name_mr"],
                         "division": div_name,
-                        "composite_score": cpi,
+                        "composite_score": composite_score,
                         "pillars": {
-                            "volume": round(max(0.0, base_vol), 2),
-                            "turnaround_time": round(max(0.0, base_tat), 2),
-                            "sentiment": round(max(0.0, base_sent), 2),
-                            "crisis_sla": round(max(0.0, base_sla), 2),
+                            "response_velocity_sla": p1,
+                            "evidence_grounding_provenance": p2,
+                            "public_sentiment_risk": p3,
                         },
                     })
                     rank += 1
 
+            avg_score = round(
+                sum(item["composite_score"] for item in league_table) / len(league_table),
+                6,
+            ) if league_table else 0.0
+
             return {
                 "dossier_id": f"D3-WEEK-{datetime.now(timezone.utc).isocalendar()[1]}-2026",
-                "title": "Weekly 100-Point District Governance Ranking Dossier",
+                "title": "Weekly Three-Pillar District Governance Ranking Dossier",
                 "authority": "Cabinet Secretariat & DGIPR Evaluation Directorate",
-                "statewide_average_composite_score": 78.42,
+                "statewide_average_composite_score": avg_score,
                 "total_districts_evaluated": len(league_table),
                 "league_table": league_table,
             }
@@ -338,23 +317,23 @@ class HermesDMPipelineManager:
                 "model_confidence_score": 0.846,
                 "epicenter": {
                     "district": "Nashik",
-                    "district_code": "MH-15",
+                    "district_code": "MH-21",
                     "event_summary": "Unverified report claiming immediate 40% export tariff reimposition on onion crates.",
                     "current_velocity_index": 78.4,
                     "current_sentiment": -0.62,
                 },
                 "predicted_contagion_pathways": [
                     {
-                        "destination_district": "Ahmednagar",
-                        "destination_code": "MH-14",
+                        "destination_district": "Ahilyanagar",
+                        "destination_code": "MH-25",
                         "geographic_relation": "Direct Southern Border / Shared Agricultural Trade Corridor",
                         "contagion_probability": 0.864,
                         "projected_impact_minutes": 120,
-                        "recommended_action": "Issue authenticated notice to Ahmednagar APMC secretaries denying export curbs.",
+                        "recommended_action": "Issue authenticated notice to Ahilyanagar APMC secretaries denying export curbs.",
                     },
                     {
                         "destination_district": "Jalgaon",
-                        "destination_code": "MH-18",
+                        "destination_code": "MH-22",
                         "geographic_relation": "Direct Eastern Border / Khandesh Transport Highway",
                         "contagion_probability": 0.792,
                         "projected_impact_minutes": 150,
@@ -362,8 +341,8 @@ class HermesDMPipelineManager:
                     },
                     {
                         "destination_district": "Chhatrapati Sambhajinagar",
-                        "destination_code": "MH-19",
-                        "geographic_relation": "Secondary Graph Hop via Ahmednagar Highway",
+                        "destination_code": "MH-17",
+                        "geographic_relation": "Secondary Graph Hop via Ahilyanagar Highway",
                         "contagion_probability": 0.715,
                         "projected_impact_minutes": 210,
                         "recommended_action": "Alert Marathwada regional media desk; schedule morning press briefing.",

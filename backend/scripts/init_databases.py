@@ -75,74 +75,44 @@ from eureka.models.enums import (
     VerificationStatus,
 )
 
-# 6 Revenue Divisions and 36 Districts of Maharashtra
+from eureka.core.reference_data import (
+    BORDERS as CANONICAL_BORDERS,
+    DISTRICTS as CANONICAL_DISTRICTS,
+    REVENUE_DIVISIONS,
+)
+
+_POPULATION_BY_CODE = {
+    "MH-01": "3.1M", "MH-02": "9.4M", "MH-03": "3.0M", "MH-04": "11.1M",
+    "MH-05": "2.6M", "MH-06": "1.6M", "MH-07": "9.4M", "MH-08": "3.0M",
+    "MH-09": "4.3M", "MH-10": "3.9M", "MH-11": "2.8M", "MH-12": "0.8M",
+    "MH-13": "2.5M", "MH-14": "1.7M", "MH-15": "3.4M", "MH-16": "1.2M",
+    "MH-17": "3.7M", "MH-18": "2.0M", "MH-19": "1.8M", "MH-20": "2.6M",
+    "MH-21": "6.1M", "MH-22": "4.2M", "MH-23": "2.1M", "MH-24": "1.6M",
+    "MH-25": "4.5M", "MH-26": "2.9M", "MH-27": "2.6M", "MH-28": "1.2M",
+    "MH-29": "2.8M", "MH-30": "1.8M", "MH-31": "4.7M", "MH-32": "1.3M",
+    "MH-33": "1.2M", "MH-34": "1.3M", "MH-35": "1.1M", "MH-36": "2.2M",
+}
+
+_REV_DIV_BY_CODE = {
+    code: rev_div
+    for rev_div, codes in REVENUE_DIVISIONS.items()
+    for code in codes
+}
+
+# 6 Revenue Divisions and strictly 36 Districts of Maharashtra (MH-01 through MH-36)
 MAHARASHTRA_DISTRICTS = [
-    # Konkan Division (7)
-    {"code": "MH-01", "name": "Mumbai City", "name_mr": "मुंबई शहर", "division": "Konkan", "population": "3.1M"},
-    {"code": "MH-02", "name": "Mumbai Suburban", "name_mr": "मुंबई उपनगर", "division": "Konkan", "population": "9.4M"},
-    {"code": "MH-03", "name": "Thane", "name_mr": "ठाणे", "division": "Konkan", "population": "11.1M"},
-    {"code": "MH-04", "name": "Palghar", "name_mr": "पालघर", "division": "Konkan", "population": "3.0M"},
-    {"code": "MH-05", "name": "Raigad", "name_mr": "रायगड", "division": "Konkan", "population": "2.6M"},
-    {"code": "MH-06", "name": "Ratnagiri", "name_mr": "रत्नागिरी", "division": "Konkan", "population": "1.6M"},
-    {"code": "MH-07", "name": "Sindhudurg", "name_mr": "सिंधुदुर्ग", "division": "Konkan", "population": "0.8M"},
-    # Pune Division (5)
-    {"code": "MH-09", "name": "Kolhapur", "name_mr": "कोल्हापूर", "division": "Pune", "population": "3.9M"},
-    {"code": "MH-10", "name": "Sangli", "name_mr": "सांगली", "division": "Pune", "population": "2.8M"},
-    {"code": "MH-11", "name": "Satara", "name_mr": "सातारा", "division": "Pune", "population": "3.0M"},
-    {"code": "MH-12", "name": "Pune", "name_mr": "पुणे", "division": "Pune", "population": "9.4M"},
-    {"code": "MH-13", "name": "Solapur", "name_mr": "सोलापूर", "division": "Pune", "population": "4.3M"},
-    # Nashik Division (5)
-    {"code": "MH-14", "name": "Ahmednagar", "name_mr": "अहिल्यानगर", "division": "Nashik", "population": "4.5M"},
-    {"code": "MH-15", "name": "Nashik", "name_mr": "नाशिक", "division": "Nashik", "population": "6.1M"},
-    {"code": "MH-16", "name": "Dhule", "name_mr": "धुळे", "division": "Nashik", "population": "2.1M"},
-    {"code": "MH-17", "name": "Nandurbar", "name_mr": "नंदुरबार", "division": "Nashik", "population": "1.6M"},
-    {"code": "MH-18", "name": "Jalgaon", "name_mr": "जळगाव", "division": "Nashik", "population": "4.2M"},
-    # Chhatrapati Sambhajinagar Division (8)
-    {"code": "MH-19", "name": "Chhatrapati Sambhajinagar", "name_mr": "छत्रपती संभाजीनगर", "division": "Chhatrapati Sambhajinagar", "population": "3.7M"},
-    {"code": "MH-20", "name": "Jalna", "name_mr": "जालना", "division": "Chhatrapati Sambhajinagar", "population": "2.0M"},
-    {"code": "MH-21", "name": "Parbhani", "name_mr": "परभणी", "division": "Chhatrapati Sambhajinagar", "population": "1.8M"},
-    {"code": "MH-22", "name": "Hingoli", "name_mr": "हिंगोली", "division": "Chhatrapati Sambhajinagar", "population": "1.2M"},
-    {"code": "MH-23", "name": "Beed", "name_mr": "बीड", "division": "Chhatrapati Sambhajinagar", "population": "2.6M"},
-    {"code": "MH-24", "name": "Latur", "name_mr": "लातूर", "division": "Chhatrapati Sambhajinagar", "population": "2.5M"},
-    {"code": "MH-25", "name": "Nanded", "name_mr": "नांदेड", "division": "Chhatrapati Sambhajinagar", "population": "3.4M"},
-    {"code": "MH-26", "name": "Dharashiv", "name_mr": "धाराशिव", "division": "Chhatrapati Sambhajinagar", "population": "1.7M"},
-    # Amravati Division (5)
-    {"code": "MH-27", "name": "Buldhana", "name_mr": "बुलढाणा", "division": "Amravati", "population": "2.6M"},
-    {"code": "MH-28", "name": "Akola", "name_mr": "अकोला", "division": "Amravati", "population": "1.8M"},
-    {"code": "MH-29", "name": "Washim", "name_mr": "वाशिम", "division": "Amravati", "population": "1.2M"},
-    {"code": "MH-30", "name": "Amravati", "name_mr": "अमरावती", "division": "Amravati", "population": "2.9M"},
-    {"code": "MH-31", "name": "Yavatmal", "name_mr": "यवतमाळ", "division": "Amravati", "population": "2.8M"},
-    # Nagpur Division (6)
-    {"code": "MH-32", "name": "Wardha", "name_mr": "वर्धा", "division": "Nagpur", "population": "1.3M"},
-    {"code": "MH-33", "name": "Nagpur", "name_mr": "नागपूर", "division": "Nagpur", "population": "4.7M"},
-    {"code": "MH-34", "name": "Chandrapur", "name_mr": "चंद्रपूर", "division": "Nagpur", "population": "2.2M"},
-    {"code": "MH-35", "name": "Bhandara", "name_mr": "भंडारा", "division": "Nagpur", "population": "1.2M"},
-    {"code": "MH-36", "name": "Gondia", "name_mr": "गोंदिया", "division": "Nagpur", "population": "1.3M"},
-    {"code": "MH-37", "name": "Gadchiroli", "name_mr": "गडचिरोली", "division": "Nagpur", "population": "1.1M"},
+    {
+        "code": code,
+        "name": name_en,
+        "name_mr": name_mr,
+        "division": _REV_DIV_BY_CODE.get(code, div_code),
+        "population": _POPULATION_BY_CODE.get(code, "N/A"),
+    }
+    for code, div_code, name_en, name_mr, _former in CANONICAL_DISTRICTS
 ]
 
-# 73 Undirected Land Border Adjacency Pairs
-BORDERS = [
-    ("MH-01", "MH-02"), ("MH-02", "MH-03"), ("MH-03", "MH-04"), ("MH-03", "MH-05"),
-    ("MH-03", "MH-14"), ("MH-03", "MH-15"), ("MH-04", "MH-15"), ("MH-04", "MH-16"),
-    ("MH-05", "MH-06"), ("MH-05", "MH-11"), ("MH-05", "MH-12"), ("MH-06", "MH-07"),
-    ("MH-06", "MH-09"), ("MH-06", "MH-10"), ("MH-06", "MH-11"), ("MH-07", "MH-09"),
-    ("MH-07", "MH-10"), ("MH-09", "MH-10"), ("MH-10", "MH-11"), ("MH-10", "MH-13"),
-    ("MH-11", "MH-12"), ("MH-11", "MH-13"), ("MH-12", "MH-13"), ("MH-12", "MH-14"),
-    ("MH-13", "MH-14"), ("MH-13", "MH-23"), ("MH-13", "MH-24"), ("MH-13", "MH-26"),
-    ("MH-14", "MH-15"), ("MH-14", "MH-18"), ("MH-14", "MH-19"), ("MH-14", "MH-23"),
-    ("MH-15", "MH-16"), ("MH-15", "MH-18"), ("MH-16", "MH-17"), ("MH-16", "MH-18"),
-    ("MH-17", "MH-18"), ("MH-18", "MH-19"), ("MH-18", "MH-20"), ("MH-18", "MH-27"),
-    ("MH-19", "MH-20"), ("MH-19", "MH-23"), ("MH-20", "MH-21"), ("MH-20", "MH-23"),
-    ("MH-20", "MH-27"), ("MH-21", "MH-22"), ("MH-21", "MH-23"), ("MH-21", "MH-25"),
-    ("MH-22", "MH-25"), ("MH-22", "MH-28"), ("MH-22", "MH-29"), ("MH-23", "MH-24"),
-    ("MH-23", "MH-26"), ("MH-24", "MH-25"), ("MH-24", "MH-26"), ("MH-25", "MH-29"),
-    ("MH-25", "MH-31"), ("MH-27", "MH-28"), ("MH-27", "MH-30"), ("MH-28", "MH-29"),
-    ("MH-28", "MH-30"), ("MH-29", "MH-31"), ("MH-30", "MH-31"), ("MH-30", "MH-32"),
-    ("MH-30", "MH-33"), ("MH-31", "MH-32"), ("MH-31", "MH-34"), ("MH-32", "MH-33"),
-    ("MH-32", "MH-34"), ("MH-33", "MH-34"), ("MH-33", "MH-35"), ("MH-34", "MH-35"),
-    ("MH-34", "MH-36"), ("MH-34", "MH-37"), ("MH-35", "MH-36"), ("MH-36", "MH-37"),
-]
+# Undirected Land Border Adjacency Pairs (strictly MH-01..MH-36)
+BORDERS = list(CANONICAL_BORDERS)
 
 DEPARTMENTS = [
     ("DEPT-HOME", "Home Department", "गृह विभाग"),
@@ -279,7 +249,7 @@ def init_relational_database(engine):
                 {
                     "title": "Kalyan Water Pipeline Repair Finalized by Thane Collectorate",
                     "summary": "Thane district administration completed emergency restoration of the Kalyan civic water supply pipeline in 38 minutes.",
-                    "district_code": "MH-03",
+                    "district_code": "MH-04",
                     "district_name": "Thane",
                     "dept_code": "DEPT-UD",
                     "dept_name": "Urban Development Department",
@@ -290,7 +260,7 @@ def init_relational_database(engine):
                 {
                     "title": "Lasalgaon Mandi Onion Auction Regularization Circular",
                     "summary": "Nashik District Collector issued formal denial regarding rumors of fresh 40% export curbs on onion produce.",
-                    "district_code": "MH-15",
+                    "district_code": "MH-21",
                     "district_name": "Nashik",
                     "dept_code": "DEPT-AGRI",
                     "dept_name": "Agriculture Department",
@@ -302,7 +272,7 @@ def init_relational_database(engine):
                 {
                     "title": "Beed Kharif Crop Insurance Disbursement Verification",
                     "summary": "District Collectorate Beed verified ₹142 Crore transferred to 118,000 eligible farmers, actively refuting cancellation rumors.",
-                    "district_code": "MH-23",
+                    "district_code": "MH-20",
                     "district_name": "Beed",
                     "dept_code": "DEPT-AGRI",
                     "dept_name": "Agriculture Department",
@@ -314,7 +284,7 @@ def init_relational_database(engine):
                 {
                     "title": "Melghat Tribal Health Nutrition Outreach Campaign",
                     "summary": "Amravati Collectorate dispatched 14 mobile medical units across Melghat tribal villages for maternal nutrition monitoring.",
-                    "district_code": "MH-30",
+                    "district_code": "MH-26",
                     "district_name": "Amravati",
                     "dept_code": "DEPT-PH",
                     "dept_name": "Public Health Department",
@@ -369,33 +339,36 @@ def init_relational_database(engine):
 
             session.commit()
 
-        # 4. Seed 100-Point Snapshots across all 36 Maharashtra Districts
+        # 4. Seed Three-Pillar Snapshots across all 36 Maharashtra Districts (S = 0.35*P1 + 0.35*P2 + 0.30*P3)
         existing_snaps = session.query(PillarScoreSnapshot).count()
         if existing_snaps < 36:
-            logger.info("  [3/4] Seeding 100-Point Composite Index snapshots for all 36 districts...")
+            logger.info("  [3/4] Seeding Three-Pillar Composite Index snapshots for all 36 districts...")
             now = datetime.now(timezone.utc)
             rank = 1
             for d in MAHARASHTRA_DISTRICTS:
-                base_vol = max(10.0, 24.8 - (rank * 0.20))
-                base_tat = max(10.0, 24.2 - (rank * 0.22))
-                base_sent = max(8.0, 22.5 - (rank * 0.28))
-                base_sla = 25.0 if rank <= 28 else (15.0 if rank <= 34 else 5.0)
-                cpi = round(base_vol + base_tat + base_sent + base_sla, 2)
+                p1 = round(max(0.0, min(1.0, 0.96 - (rank * 0.012))), 6)
+                p2 = round(max(0.0, min(1.0, 0.94 - (rank * 0.010))), 6)
+                p3 = round(max(0.0, min(1.0, 0.92 - (rank * 0.014))), 6)
+                composite = round((0.35 * p1) + (0.35 * p2) + (0.30 * p3), 6)
 
                 snap = PillarScoreSnapshot(
                     window_start=now - timedelta(hours=24),
                     window_end=now,
                     district_name=d["name"],
-                    volume_score=round(base_vol, 2),
-                    tat_score=round(base_tat, 2),
-                    sentiment_score=round(base_sent, 2),
-                    crisis_sla_score=round(base_sla, 2),
-                    total_composite_score=cpi,
+                    volume_score=p1,
+                    tat_score=0.0,
+                    sentiment_score=p2,
+                    crisis_sla_score=p3,
+                    total_composite_score=composite,
                     calculation_metadata={
                         "district_code": d["code"],
                         "division": d["division"],
                         "population": d["population"],
                         "rank": rank,
+                        "formula": "S = 0.35*P1 + 0.35*P2 + 0.30*P3",
+                        "p1_response_velocity_sla": p1,
+                        "p2_evidence_grounding_provenance": p2,
+                        "p3_public_sentiment_risk": p3,
                     },
                 )
                 session.add(snap)

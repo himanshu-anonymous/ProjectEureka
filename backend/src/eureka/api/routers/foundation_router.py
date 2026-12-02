@@ -21,7 +21,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from eureka.api.auth import TokenData, get_current_user
 from eureka.core.config import get_settings
-from eureka.core.reference_data import DISTRICTS
+from eureka.core.exceptions import DataValidationError
+from eureka.core.reference_data import DISTRICTS, validate_district_code
 from eureka.models.base import Base
 from eureka.models.entities import (
     DistrictPosition,
@@ -111,10 +112,13 @@ def enforce_district_scope(requested_code: str, current_user: TokenData):
 
 
 def normalize_district_code(code: str) -> str:
-    """Normalizes input (e.g. 'thane', 'MH-04', '4') to standard 'MH-XX' code."""
+    """Normalizes input (e.g. 'thane', 'MH-04', '4') to standard 'MH-01'..'MH-36' code."""
     c = code.strip().upper()
     if c.startswith("MH-"):
-        return c
+        try:
+            return validate_district_code(c)
+        except DataValidationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     # Try finding by name or numeric id
     c_lower = code.strip().lower()
     for d_code, div, name_en, name_mr, alt in DISTRICTS:
@@ -129,7 +133,10 @@ def normalize_district_code(code: str) -> str:
                 return d_code
         except ValueError:
             pass
-    return c
+    try:
+        return validate_district_code(c)
+    except DataValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 # --- 1. District Positions ---

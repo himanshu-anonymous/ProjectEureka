@@ -878,27 +878,30 @@ def populate_pillar_snapshots(session):
             if existing:
                 continue
 
-            base_vol = max(12.0, 24.8 - (rank * 0.22) + random.uniform(-0.5, 0.5))
-            base_tat = max(11.0, 24.2 - (rank * 0.24) + random.uniform(-0.5, 0.5))
-            base_sent = max(9.0, 22.5 - (rank * 0.26) + random.uniform(-0.6, 0.6))
-            base_sla = 25.0 if rank <= 26 else (18.5 if rank <= 32 else 8.0)
-            cpi = round(min(100.0, base_vol + base_tat + base_sent + base_sla), 2)
+            p1 = round(max(0.0, min(1.0, 0.96 - (rank * 0.012) + random.uniform(-0.02, 0.02))), 6)
+            p2 = round(max(0.0, min(1.0, 0.94 - (rank * 0.010) + random.uniform(-0.02, 0.02))), 6)
+            p3 = round(max(0.0, min(1.0, 0.92 - (rank * 0.014) + random.uniform(-0.02, 0.02))), 6)
+            composite = round(min(1.0, max(0.0, (0.35 * p1) + (0.35 * p2) + (0.30 * p3))), 6)
 
             snap = PillarScoreSnapshot(
                 window_start=w_start,
                 window_end=w_end,
                 district_name=d.name_en,
-                volume_score=round(base_vol, 2),
-                tat_score=round(base_tat, 2),
-                sentiment_score=round(base_sent, 2),
-                crisis_sla_score=round(base_sla, 2),
-                total_composite_score=cpi,
+                volume_score=p1,
+                tat_score=0.0,
+                sentiment_score=p2,
+                crisis_sla_score=p3,
+                total_composite_score=composite,
                 calculation_metadata={
                     "window_label": w_name,
                     "district_code": d.district_code,
                     "division_code": d.division_code,
                     "rank": rank,
                     "verified": True,
+                    "formula": "S = 0.35*P1 + 0.35*P2 + 0.30*P3",
+                    "p1_response_velocity_sla": p1,
+                    "p2_evidence_grounding_provenance": p2,
+                    "p3_public_sentiment_risk": p3,
                 },
                 created_at=w_end,
             )

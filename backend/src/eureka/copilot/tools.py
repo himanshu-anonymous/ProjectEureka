@@ -52,7 +52,7 @@ DIVISION_DISTRICT_MAP: Dict[str, List[str]] = {
 }
 
 
-from eureka.core.reference_data import DISTRICTS, DISTRICT_ALIASES
+from eureka.core.reference_data import DISTRICTS, DISTRICT_ALIASES, VALID_DISTRICT_CODES
 
 # Comprehensive in-memory alias lookup loaded directly from authoritative reference data
 ALIAS_TO_DISTRICT_CODE: Dict[str, str] = {}
@@ -91,7 +91,7 @@ for h_alias, h_code in HINDI_VARIANTS.items():
 
 
 def normalize_district_code(code_or_name: str) -> Optional[str]:
-    """Convert district code (e.g. MH-04) or English/Marathi name or alias into official MH-XX code."""
+    """Convert district code (e.g. MH-04) or English/Marathi name or alias into official MH-01..MH-36 code."""
     if not code_or_name:
         return None
     raw = code_or_name.strip()
@@ -99,8 +99,8 @@ def normalize_district_code(code_or_name: str) -> Optional[str]:
     if raw_upper.startswith("MH-"):
         parts = raw_upper.split("-")
         if len(parts) == 2 and len(parts[1]) == 1:
-            return f"MH-0{parts[1]}"
-        return raw_upper
+            raw_upper = f"MH-0{parts[1]}"
+        return raw_upper if raw_upper in VALID_DISTRICT_CODES else None
 
     raw_lower = raw.lower()
     if raw_lower in ALIAS_TO_DISTRICT_CODE:

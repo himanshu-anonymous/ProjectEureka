@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
     default_retry_delay=10,
 )
 def calculate_composite_index_task(self, window_hours: int = 24) -> Dict[str, Any]:
-    """Periodic Celery task computing the four 25-point pillars and saving snapshot in PostgreSQL."""
+    """Periodic Celery task computing the three-pillar composite score and saving snapshot in PostgreSQL."""
     try:
         with sync_db_context() as session:
             snapshot = CompositeScoringEngine.compute_window_scores(session, window_hours=window_hours)
@@ -25,10 +25,9 @@ def calculate_composite_index_task(self, window_hours: int = 24) -> Dict[str, An
                 "status": "success",
                 "snapshot_id": str(snapshot.id),
                 "total_composite_score": snapshot.total_composite_score,
-                "volume_score": snapshot.volume_score,
-                "tat_score": snapshot.tat_score,
-                "sentiment_score": snapshot.sentiment_score,
-                "crisis_sla_score": snapshot.crisis_sla_score,
+                "p1_response_velocity_sla": snapshot.volume_score,
+                "p2_evidence_grounding": snapshot.sentiment_score,
+                "p3_sentiment_risk": snapshot.crisis_sla_score,
             }
     except Exception as exc:
         logger.error("Error calculating composite index snapshot: %s", exc)

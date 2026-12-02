@@ -194,7 +194,7 @@ def test_accurate_indic_translation_google_ai_studio():
     assert "marathi_text" in res
     assert "english_text" in res
     assert "detected_dialect" in res
-    assert res["extracted_district_code"] == "MH-23"
+    assert res["extracted_district_code"] == "MH-20"
 
 
 def test_stage_dm_rebuttal_within_90m_sla():
@@ -202,7 +202,7 @@ def test_stage_dm_rebuttal_within_90m_sla():
     test_draft = "Official Denial: Beed Kharif crop insurance disbursements are active. ₹148 Cr transferred."
     res = tool_stage_dm_rebuttal(
         ticket_id="TKT-BEED-002",
-        district_code="MH-23",
+        district_code="MH-20",
         draft_text=test_draft,
     )
     assert res["status"] == "success"
@@ -397,10 +397,11 @@ def test_tool_query_all_36_districts_direct():
     assert "name_mr" in sample
     assert "composite_index" in sample
     assert "pillars" in sample
-    assert "volume" in sample["pillars"]
+    assert "response_velocity_sla" in sample["pillars"]
     assert "speed_tat" not in sample["pillars"]
-    assert "sentiment" in sample["pillars"]
-    assert "crisis_sla" in sample["pillars"]
+    assert "turnaround_time" not in sample["pillars"]
+    assert "evidence_grounding_provenance" in sample["pillars"]
+    assert "public_sentiment_risk" in sample["pillars"]
 
     # Test division filter
     res_konkan = tool_query_all_36_districts(division="Konkan")

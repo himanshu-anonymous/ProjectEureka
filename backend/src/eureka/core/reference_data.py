@@ -9,6 +9,13 @@ District codes MH-01..MH-36 are assigned in division order below. Only Thane (MH
 coincides with the codes used as examples in the existing docs.
 """
 
+import re
+from typing import Any, Dict, Sequence, Set
+
+from eureka.core.exceptions import DataValidationError
+
+EXPECTED_DISTRICT_COUNT: int = 36
+
 # (division_code, name_en, name_mr, hq_district_code, sheet_label_mr or None)
 DIVISIONS = [
     ("DIV-MUM", "Mumbai",                    "मुंबई विभाग",                  "MH-01", None),
@@ -792,14 +799,160 @@ REVENUE_DIVISIONS = {
     "Nagpur": ["MH-31", "MH-32", "MH-33", "MH-34", "MH-35", "MH-36"],
 }
 
+VALID_DISTRICT_CODES = frozenset(d[0] for d in DISTRICTS)
+
+# Lock reference baseline strictly to 36 administrative districts (MH-01 through MH-36)
+assert len(DISTRICTS) == EXPECTED_DISTRICT_COUNT, (
+    f"Maharashtra baseline must contain strictly {EXPECTED_DISTRICT_COUNT} districts, found {len(DISTRICTS)}"
+)
+assert len(VALID_DISTRICT_CODES) == EXPECTED_DISTRICT_COUNT, (
+    "Duplicate district codes detected in DISTRICTS reference table"
+)
+assert VALID_DISTRICT_CODES == frozenset(f"MH-{i:02d}" for i in range(1, EXPECTED_DISTRICT_COUNT + 1)), (
+    "District reference codes must span strictly MH-01 through MH-36"
+)
+
+
+def validate_district_id(district_id: Any) -> int:
+    """Validate an integer district ID strictly within the 36 Maharashtra districts [1, 36]."""
+    if district_id is None or isinstance(district_id, bool):
+        raise DataValidationError("Missing or invalid district_id: expected integer in [1, 36].")
+    try:
+        did = int(district_id)
+    except (TypeError, ValueError) as exc:
+        raise DataValidationError(f"Invalid district_id '{district_id}': expected integer in [1, 36].") from exc
+
+    if did < 1 or did > EXPECTED_DISTRICT_COUNT:
+        raise DataValidationError(
+            f"District ID {did} rejected: Maharashtra enforces strictly {EXPECTED_DISTRICT_COUNT} "
+            f"administrative districts (1..36); a 37th or out-of-range district is prohibited."
+        )
+    return did
+
+
+def validate_district_code(district_code: Any) -> str:
+    """Validate and normalize a Maharashtra district code against the locked 36-district baseline."""
+    if not isinstance(district_code, str) or not district_code.strip():
+        raise DataValidationError("Missing or empty district_code; expected MH-01 through MH-36.")
+
+    raw = district_code.strip().upper()
+    match = re.fullmatch(r"MH-?(\d{1,2})", raw)
+    if match:
+        num = int(match.group(1))
+        if num < 1 or num > EXPECTED_DISTRICT_COUNT:
+            raise DataValidationError(
+                f"District code '{district_code}' rejected: Maharashtra enforces strictly "
+                f"{EXPECTED_DISTRICT_COUNT} administrative districts (MH-01 to MH-36)."
+            )
+        normalized = f"MH-{num:02d}"
+    else:
+        normalized = raw
+
+    if normalized not in VALID_DISTRICT_CODES:
+        raise DataValidationError(
+            f"District code '{district_code}' is not in the authoritative 36-district Maharashtra registry."
+        )
+    return normalized
+
+
+def validate_district_payload(payload: Dict[str, Any]) -> None:
+    """Reject queries or payloads referencing a 37th district or invalid district identifiers."""
+    if not isinstance(payload, dict):
+        raise DataValidationError("Query/payload must be a dictionary.")
+
+    for count_key in ("total_districts", "district_count", "num_districts"):
+        if count_key in payload and payload[count_key] is not None:
+            val = payload[count_key]
+            if isinstance(val, bool) or not isinstance(val, int) or val != EXPECTED_DISTRICT_COUNT:
+                raise DataValidationError(
+                    f"Invalid {count_key}={val}: Maharashtra strictly enforces {EXPECTED_DISTRICT_COUNT} districts."
+                )
+
+    if "district_code" in payload and payload["district_code"] is not None:
+        validate_district_code(payload["district_code"])
+
+    if "district_id" in payload and payload["district_id"] is not None:
+        validate_district_id(payload["district_id"])
+
+    if "districts" in payload and isinstance(payload["districts"], (list, tuple)):
+        if len(payload["districts"]) > EXPECTED_DISTRICT_COUNT:
+            raise DataValidationError(
+                f"District list length {len(payload['districts'])} exceeds strict {EXPECTED_DISTRICT_COUNT}-district limit."
+            )
+        for item in payload["districts"]:
+            if isinstance(item, dict):
+                if item.get("district_code") is not None:
+                    validate_district_code(item["district_code"])
+                if item.get("district_id") is not None:
+                    validate_district_id(item["district_id"])
+            elif isinstance(item, str):
+                validate_district_code(item)
+            elif isinstance(item, int):
+                validate_district_id(item)
+
+
+def validate_district_collection(
+    records: Sequence[Dict[str, Any]],
+    *,
+    require_complete_state: bool = True,
+) -> None:
+    """Enforce strict 36-district baseline across district aggregations and rollups."""
+    if not isinstance(records, (list, tuple)) or len(records) == 0:
+        raise DataValidationError("District collection cannot be empty.")
+
+    if len(records) > EXPECTED_DISTRICT_COUNT:
+        raise DataValidationError(
+            f"District collection contains {len(records)} entries; "
+            f"strictly {EXPECTED_DISTRICT_COUNT} Maharashtra districts permitted."
+        )
+
+    seen_ids: Set[int] = set()
+    seen_codes: Set[str] = set()
+
+    for rec in records:
+        if not isinstance(rec, dict):
+            raise DataValidationError("Each district record must be a dictionary.")
+
+        has_code = rec.get("district_code") is not None
+        has_id = rec.get("district_id") is not None
+        if not has_code and not has_id:
+            raise DataValidationError("District record must specify 'district_code' or 'district_id'.")
+
+        if has_code:
+            code = validate_district_code(rec["district_code"])
+            if code in seen_codes:
+                raise DataValidationError(f"Duplicate district_code '{code}' in aggregation.")
+            seen_codes.add(code)
+
+        if has_id:
+            did = validate_district_id(rec["district_id"])
+            if did in seen_ids:
+                raise DataValidationError(f"Duplicate district_id {did} in aggregation.")
+            seen_ids.add(did)
+
+    if require_complete_state and len(records) != EXPECTED_DISTRICT_COUNT:
+        raise DataValidationError(
+            f"Statewide district aggregation requires all {EXPECTED_DISTRICT_COUNT} districts, "
+            f"received {len(records)}."
+        )
+
+
 SCORING_CONFIG_V1 = {
-    "version": 2,
-    "weights": {"volume": 35, "sentiment": 35, "crisis_sla": 30},
+    "version": 3,
+    "weights": {
+        "response_velocity_sla": 0.35,
+        "evidence_grounding_provenance": 0.35,
+        "public_sentiment_risk": 0.30,
+    },
     "parameters": {
-        "volume_saturation_releases": 300,
+        "normalization_range": [0.0, 1.0],
+        "expected_districts": EXPECTED_DISTRICT_COUNT,
         "crisis_sla_minutes": 90,
-        "crisis_score_when_no_rumors": 30.0,
     },
     "is_active": True,
-    "notes": "Updated: TAT removed per meeting changes; weights set to Volume 35, Sentiment 35, Crisis SLA 30 (DGIPR to confirm)",
+    "notes": (
+        "Authoritative three-pillar formula S = 0.35*P1 + 0.35*P2 + 0.30*P3 "
+        "(Response Velocity & SLA Compliance 0.35, Evidence Grounding & Provenance 0.35, "
+        "Public Sentiment & Risk Mitigation 0.30). Normalized [0.0, 1.0]; legacy TAT removed."
+    ),
 }

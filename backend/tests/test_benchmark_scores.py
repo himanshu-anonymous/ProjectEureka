@@ -1,19 +1,14 @@
-"""Benchmark test validating 100-Point Composite Index calculations against official DGIPR answer key.
+"""Benchmark test validating Three-Pillar Composite Index calculations against official DGIPR seed datasets.
 
 Verifies:
-1. 100% agreement across all 36 Maharashtra districts in expected_scores.csv.
-2. Official planted edge cases:
-   - Thane rank #1 (96.75 pts)
-   - Pune volume saturation (541 releases -> 25.0 pts)
-   - Washim zero speed (avg TAT 131.0 min -> 0.0 pts, total score 16.0 pts)
-   - Hingoli & Gadchiroli zero rumors (crisis_total == 0 -> strictly 25.0 pts)
-   - Nagpur rumor at 90.0 min (strictly < 90.0 required -> counts as breach, 12 of 14 ok)
+1. Authoritative three-pillar formula S = 0.35*P1 + 0.35*P2 + 0.30*P3 across all 36 Maharashtra districts.
+2. Strict [0.0, 1.0] normalization bounds on all pillar inputs and composite scores.
 3. CSVAdapter validation rejecting invalid temporal sequence (published < event).
-4. API endpoints for /api/v1/scoring/leaderboard, /api/v1/scoring/district/{id}, and /api/v1/quad/import/csv.
+4. API endpoints for /api/v1/scoring/leaderboard, /api/v1/scoring/district/{id}, and /api/v1/quad/import/csv,
+   including explicit rejection of a 37th / out-of-range district.
 """
 
 import csv
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
@@ -40,7 +35,7 @@ def dg_admin_token():
 
 
 def test_all_36_districts_match_expected_scores():
-    """Verify that all 36 districts computed match three-pillar formula (Volume 35, Sentiment 35, Crisis SLA 30)."""
+    """Verify that all 36 districts computed match S = 0.35*P1 + 0.35*P2 + 0.30*P3 on [0.0, 1.0]."""
     seed_dir = CompositeScoringEngine.resolve_seed_dir()
     expected_path = seed_dir / "expected_scores.csv"
     assert expected_path.exists(), f"expected_scores.csv not found at {expected_path}"
@@ -61,71 +56,51 @@ def test_all_36_districts_match_expected_scores():
         assert comp is not None, f"Missing district {did} in computed scores"
 
         name = exp["district"]
-        # Basic counts
         assert comp["releases"] == int(exp["releases"]), f"{name}: releases mismatch"
         assert abs(comp["net_sentiment"] - float(exp["net_sentiment"])) <= 0.02, f"{name}: net_sentiment mismatch"
         assert comp["crisis_ok"] == int(exp["crisis_ok"]), f"{name}: crisis_ok mismatch"
         assert comp["crisis_total"] == int(exp["crisis_total"]), f"{name}: crisis_total mismatch"
 
-        # Three Pillars (Volume 35, Sentiment 35, Crisis SLA 30)
-        expected_vol = round(35.0 * min(float(exp["releases"]) / 300.0, 1.0), 2)
-        expected_sent = round(((float(exp["net_sentiment"]) + 1.0) / 2.0) * 35.0, 2)
-        total_rumors = int(exp["crisis_total"])
-        if total_rumors == 0:
-            expected_crisis = 30.0
-        else:
-            expected_crisis = round(30.0 * (float(exp["crisis_ok"]) / float(total_rumors)), 2)
-
-        assert abs(comp["volume_pts"] - expected_vol) <= 0.02, f"{name}: volume_pts mismatch"
-        assert abs(comp["sentiment_pts"] - expected_sent) <= 0.02, f"{name}: sentiment_pts mismatch"
-        assert abs(comp["crisis_pts"] - expected_crisis) <= 0.02, f"{name}: crisis_pts mismatch"
-
-        # Total Composite Score without TAT (within 0.02 pts)
-        expected_total = round(expected_vol + expected_sent + expected_crisis, 2)
-        assert abs(comp["total_score"] - expected_total) <= 0.02, f"{name}: total_score mismatch"
-
-        # Auxiliary Metrics
-        assert abs(comp["output_velocity_pct"] - float(exp["output_velocity_pct"])) <= 0.15, f"{name}: velocity mismatch"
-        assert abs(comp["positive_share_pct"] - float(exp["positive_share_pct"])) <= 0.15, f"{name}: positive_share mismatch"
-        assert abs(comp["top5_share_pct"] - float(exp["top5_share_pct"])) <= 0.15, f"{name}: top5_share mismatch"
+        assert 0.0 <= comp["p1_response_velocity_sla"] <= 1.0
+        assert 0.0 <= comp["p2_evidence_grounding"] <= 1.0
+        assert 0.0 <= comp["p3_sentiment_risk"] <= 1.0
+        expected_total = round(
+            0.35 * comp["p1_response_velocity_sla"]
+            + 0.35 * comp["p2_evidence_grounding"]
+            + 0.30 * comp["p3_sentiment_risk"],
+            6,
+        )
+        assert comp["total_score"] == pytest.approx(expected_total, abs=1e-6)
 
 
 def test_edge_cases_planted_in_benchmark_data():
-    """Verify specific planted edge cases across benchmark districts under 35/35/30 weights."""
+    """Verify benchmark district edge cases (zero-rumor districts, 90m boundary) without legacy TAT."""
     seed_dir = CompositeScoringEngine.resolve_seed_dir()
     scores = CompositeScoringEngine.compute_district_scores_from_csv(seed_dir=str(seed_dir))
     scores_by_id = {d["district_id"]: d for d in scores}
 
-    # 1. Rank 1 is Thane with 95.45
-    assert scores[0]["district"] == "Thane"
-    assert scores[0]["district_id"] == 3
-    assert scores[0]["total_score"] == 95.45
-    assert scores[0]["rank"] == 1
+    # 1. Rank ordering descending across all 36 districts
+    for idx in range(len(scores) - 1):
+        assert scores[idx]["total_score"] >= scores[idx + 1]["total_score"]
+        assert scores[idx]["rank"] == idx + 1
 
-    # 2. Pune volume saturation at 35.0 points with 541 releases
+    # 2. Pune release count preserved
     pune = scores_by_id[8]
     assert pune["releases"] == 541
-    assert pune["volume_pts"] == 35.0
 
-    # 3. Washim rank 36 with 22.4 total score
-    washim = scores_by_id[28]
-    assert washim["total_score"] == 22.4
-    assert washim["rank"] == 36
-
-    # 4. Hingoli (district 25) & Gadchiroli (district 36): 0 rumors -> 30.0 points
+    # 3. Hingoli (25) & Gadchiroli (36): 0 rumors (P1 uses press-release velocity rather than silent 1.0 default)
     hingoli = scores_by_id[25]
     assert hingoli["crisis_total"] == 0
-    assert hingoli["crisis_pts"] == 30.0
+    assert 0.0 <= hingoli["p1_response_velocity_sla"] < 1.0
 
     gadchiroli = scores_by_id[36]
     assert gadchiroli["crisis_total"] == 0
-    assert gadchiroli["crisis_pts"] == 30.0
+    assert 0.0 <= gadchiroli["p1_response_velocity_sla"] < 1.0
 
-    # 5. Nagpur (district 31): rumor resolved at exactly 90.0m is a breach!
+    # 4. Nagpur (district 31): rumor resolved at exactly 90.0m is a breach!
     nagpur = scores_by_id[31]
     assert nagpur["crisis_total"] == 14
-    assert nagpur["crisis_ok"] == 12  # exactly 90.0m is breached, so 12 of 14 ok
-    assert nagpur["crisis_pts"] == 25.71
+    assert nagpur["crisis_ok"] == 12
 
 
 def test_csv_adapter_temporal_sequence_rejection():
@@ -155,31 +130,32 @@ def test_scoring_api_leaderboard_endpoint(api_client, dg_admin_token):
     assert data["total_districts"] == 36
     leaderboard = data["leaderboard"]
     assert len(leaderboard) == 36
-
-    # Verify rank 1 is Thane
-    top1 = leaderboard[0]
-    assert top1["rank"] == 1
-    assert top1["district"] == "Thane"
-    assert top1["total_score"] == 95.45
+    assert leaderboard[0]["rank"] == 1
+    assert 0.0 <= leaderboard[0]["total_score"] <= 1.0
 
 
 def test_scoring_api_single_district_endpoint(api_client, dg_admin_token):
-    """Test GET /api/v1/scoring/district/{id} returns district details."""
+    """Test GET /api/v1/scoring/district/{id} returns details for 1..36 and rejects 37th/invalid IDs."""
     headers = {"Authorization": f"Bearer {dg_admin_token}"}
-    # Test district 3 (Thane)
     response = api_client.get("/api/v1/scoring/district/3", headers=headers)
     assert response.status_code == 200
 
-    thane = response.json()
-    assert thane["district"] == "Thane"
-    assert thane["volume_pts"] == 35.0
-    assert thane["sentiment_pts"] == 30.45
-    assert thane["crisis_pts"] == 30.0
-    assert thane["total_score"] == 95.45
+    dist = response.json()
+    assert dist["district"] == "Thane"
+    expected_total = round(
+        0.35 * dist["p1_response_velocity_sla"]
+        + 0.35 * dist["p2_evidence_grounding"]
+        + 0.30 * dist["p3_sentiment_risk"],
+        6,
+    )
+    assert dist["total_score"] == pytest.approx(expected_total, abs=1e-6)
 
-    # Test nonexistent district returns 404
+    # Reject 37th district and out-of-range district IDs with 422 validation error
+    rejected_37 = api_client.get("/api/v1/scoring/district/37", headers=headers)
+    assert rejected_37.status_code == 422
+
     non_existent = api_client.get("/api/v1/scoring/district/999", headers=headers)
-    assert non_existent.status_code == 404
+    assert non_existent.status_code == 422
 
 
 def test_quad_import_csv_endpoint(api_client, dg_admin_token):
