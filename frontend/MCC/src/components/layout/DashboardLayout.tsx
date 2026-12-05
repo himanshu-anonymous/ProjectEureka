@@ -59,10 +59,7 @@ function getRouteSkeleton(pathname: string) {
 export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
   const router = useRouter();
   const pathname = usePathname();
-  const isToolbarVisible =
-    !pathname?.startsWith('/command-center') &&
-    !pathname?.startsWith('/profile') &&
-    !pathname?.startsWith('/system-monitoring');
+  const isDashboardRoute = pathname === '/' || pathname === '/dashboard';
   const {
     isAuthenticated,
     authInitialized,
@@ -70,7 +67,27 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
     isLoadingData,
     toast,
     setToast,
+    isBigScreen,
+    setIsBigScreen,
   } = useDashboardStore();
+
+  const isToolbarVisible =
+    !isDashboardRoute &&
+    !isBigScreen &&
+    !pathname?.startsWith('/command-center') &&
+    !pathname?.startsWith('/profile') &&
+    !pathname?.startsWith('/system-monitoring');
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      const isFull = Boolean(document.fullscreenElement);
+      if (isFull !== useDashboardStore.getState().isBigScreen) {
+        setIsBigScreen(isFull);
+      }
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, [setIsBigScreen]);
 
   useEffect(() => {
     checkAuth();
@@ -94,7 +111,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
   const isVerifyingAuth = !authInitialized;
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#F8FAFC]">
+    <div className="h-screen h-[100dvh] w-full overflow-hidden flex flex-col bg-[#F8FAFC]">
       {/* 1. Top Command Header (Permanently Mounted — Never Hidden) */}
       <Header />
 
@@ -113,15 +130,25 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
             <div className="absolute top-0 left-0 right-0 z-40 h-0.5 w-full bg-gradient-to-r from-amber-500 via-amber-300 to-amber-600 animate-shimmer-amber shadow-xs" />
           )}
 
-          {/* Scrollable Dashboard Canvas with Precision Route Skeleton while verifying */}
-          <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 relative">
+          {/* Scrollable workspace for dashboard & subpages */}
+          <main
+            className={`flex-1 relative min-h-0 ${
+              isDashboardRoute
+                ? 'overflow-y-auto overflow-x-hidden xl:overflow-hidden p-0.5 sm:p-1 flex flex-col'
+                : 'overflow-y-auto overflow-x-hidden p-2 sm:p-3 xl:p-4 pb-6 sm:pb-8'
+            }`}
+          >
             {isVerifyingAuth ? getRouteSkeleton(pathname || '/') : children}
           </main>
         </div>
 
         {/* Floating Operational Toast Feedback */}
         {toast && (
-          <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-lg shadow-lg border text-xs font-semibold animate-in fade-in slide-in-from-bottom-2 bg-slate-900 text-white border-slate-700">
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-lg shadow-lg border text-xs font-semibold animate-in fade-in slide-in-from-bottom-2 bg-slate-900 text-white border-slate-700"
+          >
             <MaterialIcon
               name={toast.type === 'error' ? 'warning' : 'check_circle'}
               size="sm"
@@ -135,7 +162,9 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
             />
             <span>{toast.message}</span>
             <button
+              type="button"
               onClick={() => setToast(null)}
+              aria-label="Dismiss notification"
               className="ml-2 text-slate-400 hover:text-white cursor-pointer"
             >
               <MaterialIcon name="close" size="xs" />

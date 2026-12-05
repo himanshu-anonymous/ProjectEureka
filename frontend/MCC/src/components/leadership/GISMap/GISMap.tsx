@@ -226,28 +226,43 @@ const DistrictShape = memo(function DistrictShape({
     : DISTRICT_NEUTRAL_FILLS[district.division];
 
   return (
-    <path
-      d={district.path}
-      fill={fill}
-      stroke={isSelected ? '#F59E0B' : isInspected ? '#38BDF8' : PALETTE.districtStroke}
-      strokeWidth={isSelected ? 3 : isInspected ? 2 : 0.8}
-      strokeLinejoin="round"
-      vectorEffect="non-scaling-stroke"
-      opacity={isDimmed ? 0.3 : 1}
-      className="cursor-pointer transition-colors duration-150 hover:brightness-95"
-      onMouseEnter={(e) => {
-        onHoverState(district, { x: e.clientX, y: e.clientY });
-      }}
-      onMouseMove={(e) => {
-        onHoverState(district, { x: e.clientX, y: e.clientY });
-      }}
-      onMouseLeave={() => onHoverState(null, null)}
-      onClick={(e) => {
-        e.stopPropagation();
-        onSelect(district.id);
-        onInspect(district.id);
-      }}
-    />
+    <g>
+      <path
+        d={district.path}
+        fill={fill}
+        stroke={isSelected ? '#F59E0B' : isInspected ? '#38BDF8' : PALETTE.districtStroke}
+        strokeWidth={isSelected ? 3.5 : isInspected ? 2 : 0.8}
+        strokeLinejoin="round"
+        vectorEffect="non-scaling-stroke"
+        opacity={isDimmed ? 0.25 : 1}
+        className="cursor-pointer transition-colors duration-150 hover:brightness-95"
+        onMouseEnter={(e) => {
+          onHoverState(district, { x: e.clientX, y: e.clientY });
+        }}
+        onMouseMove={(e) => {
+          onHoverState(district, { x: e.clientX, y: e.clientY });
+        }}
+        onMouseLeave={() => onHoverState(null, null)}
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelect(district.id);
+          onInspect(district.id);
+        }}
+      />
+      {isSelected && (
+        <path
+          d={district.path}
+          fill="none"
+          stroke="#F59E0B"
+          strokeWidth={7}
+          strokeOpacity={0.45}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          pointerEvents="none"
+          className="animate-pulse"
+        />
+      )}
+    </g>
   );
 });
 
@@ -668,7 +683,13 @@ export const GISMap: React.FC = () => {
 
             {/* All 36 Districts with Clean Geometry */}
             {DISTRICT_GEOMETRY.map((d) => {
-              const isSelected = d.id === selectedId;
+              const selStr = (selectedId as string) || '';
+              const isSelected =
+                d.id === selectedId ||
+                ((selStr === 'ahmednagar' || selStr === 'ahilyanagar') && d.id === 'ahilyanagar') ||
+                ((selStr === 'aurangabad' || selStr === 'chhatrapati-sambhajinagar') && d.id === 'chhatrapati-sambhajinagar') ||
+                ((selStr === 'osmanabad' || selStr === 'dharashiv') && d.id === 'dharashiv') ||
+                ((selStr === 'mumbai' || selStr === 'mumbai-city') && (d.id === 'mumbai-city' || d.id === 'mumbai-suburban'));
               const isInspected = d.id === inspectedId;
               const isDimmed = selectedDivisionFilter !== 'all' && d.division !== selectedDivisionFilter;
               return (
@@ -946,38 +967,66 @@ export const GISMap: React.FC = () => {
 
             {/* DISTRICT LABELS (Dual Script with High-Contrast White Halo) */}
             {DISTRICT_GEOMETRY.map((d) => {
-              const isSelected = d.id === selectedId;
+              const selStr = (selectedId as string) || '';
+              const isSelected =
+                d.id === selectedId ||
+                ((selStr === 'ahmednagar' || selStr === 'ahilyanagar') && d.id === 'ahilyanagar') ||
+                ((selStr === 'aurangabad' || selStr === 'chhatrapati-sambhajinagar') && d.id === 'chhatrapati-sambhajinagar') ||
+                ((selStr === 'osmanabad' || selStr === 'dharashiv') && d.id === 'dharashiv') ||
+                ((selStr === 'mumbai' || selStr === 'mumbai-city') && (d.id === 'mumbai-city' || d.id === 'mumbai-suburban'));
               const isInspected = d.id === inspectedId;
               const labelText = language === 'en' ? d.label : d.nameMr;
-              const labelY = d.pin.y + 6.8 * unit;
+              const isMumbaiCity = d.id === 'mumbai-city';
+              const isMumbaiSub = d.id === 'mumbai-suburban';
 
-              if (!isLOD2 && !isSelected && !isInspected && d.bbox.w / unit < 35) return null;
+              const labelX = isMumbaiCity || isMumbaiSub ? d.pin.x - 14 * unit : d.pin.x;
+              const labelY = isMumbaiCity
+                ? d.pin.y + 8 * unit
+                : isMumbaiSub
+                ? d.pin.y - 6 * unit
+                : d.pin.y + 6.8 * unit;
+              const textAnchor = isMumbaiCity || isMumbaiSub ? 'end' : 'middle';
+              const fontSize =
+                (isMumbaiCity || isMumbaiSub || d.id === 'chhatrapati-sambhajinagar' ? 10.5 : 12) * unit;
 
               return (
                 <g key={`lbl-${d.id}`} pointerEvents="none">
+                  {/* Leader line for Mumbai coastal callouts */}
+                  {(isMumbaiCity || isMumbaiSub) && (
+                    <line
+                      x1={labelX + 2 * unit}
+                      y1={labelY}
+                      x2={d.pin.x}
+                      y2={d.pin.y}
+                      stroke="#475569"
+                      strokeWidth={1 * unit}
+                      strokeDasharray="2 2"
+                    />
+                  )}
                   {/* Halo stroke */}
                   <text
-                    x={d.pin.x}
+                    x={labelX}
                     y={labelY}
                     fill="none"
                     stroke="#FFFFFF"
-                    strokeWidth={2.4 * unit}
+                    strokeWidth={1.8 * unit}
                     strokeLinejoin="round"
-                    fontSize={10 * unit}
-                    fontWeight={700}
-                    textAnchor="middle"
+                    strokeLinecap="round"
+                    fontSize={fontSize}
+                    fontWeight={800}
+                    textAnchor={textAnchor}
                     dominantBaseline="central"
                   >
                     {labelText}
                   </text>
                   {/* Foreground text */}
                   <text
-                    x={d.pin.x}
+                    x={labelX}
                     y={labelY}
-                    fill={isSelected ? '#1B2A4A' : isInspected ? '#1E40AF' : '#0F172A'}
-                    fontSize={10 * unit}
-                    fontWeight={700}
-                    textAnchor="middle"
+                    fill={isSelected ? '#D97706' : isInspected ? '#1E40AF' : '#0F172A'}
+                    fontSize={fontSize}
+                    fontWeight={800}
+                    textAnchor={textAnchor}
                     dominantBaseline="central"
                   >
                     {labelText}
@@ -1370,7 +1419,7 @@ export const GISMap: React.FC = () => {
                       <span className="w-2 h-2 rounded-full bg-rose-600 animate-pulse shrink-0" />
                       <div className="text-left truncate">
                         <span className="text-[11px] font-bold text-rose-900 block truncate">
-                          📍 {districtIncident.cityName || districtIncident.district}
+                          {districtIncident.cityName || districtIncident.district}
                         </span>
                         <span className="text-[10px] text-rose-700 block truncate">
                           {districtIncident.peopleAffected
@@ -1418,7 +1467,7 @@ export const GISMap: React.FC = () => {
               <div className="border-t border-slate-200/80 pt-2 mt-2 flex items-center justify-between gap-1 text-[11px] text-slate-600">
                 <span className="truncate">Area: {inspectedDetails?.quickStats.areaKm2 || '8,420 km²'}</span>
                 <span className="text-[10px] font-mono text-purple-700 font-semibold bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200 shrink-0" title="Hoardings updated regularly every night">
-                  🌙 02:00 Sync
+                  02:00 Sync
                 </span>
               </div>
             </div>

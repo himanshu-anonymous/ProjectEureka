@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -14,6 +14,12 @@ export const metadata: Metadata = {
   },
 };
 
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 1,
+};
+
 export default function RootLayout({
   children,
 }: {
@@ -21,19 +27,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <head>
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `(function(){var j=function(a){if(typeof a==='function'){if(document.readyState!=='loading')a();else document.addEventListener('DOMContentLoaded',a);}return j;};j.fn=j.prototype={};j.ready=function(f){j(f);};j.extend=Object.assign||function(t){return t;};j.ajax=function(){return Promise.resolve({});};window.jQuery=window.$=j;try{globalThis.jQuery=globalThis.$=j;}catch(e){}})();`,
-          }}
-        />
-      </head>
-      <body className="min-h-screen bg-page text-content-primary antialiased" suppressHydrationWarning>
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `window.jQuery=window.$=window.jQuery||function(){return window.jQuery;};`,
-          }}
-        />
+      <body className="w-full h-full min-h-screen bg-page text-content-primary antialiased overflow-hidden" suppressHydrationWarning>
         {children}
       </body>
     </html>

@@ -117,6 +117,9 @@ interface DashboardStore {
   setMobileMenuOpen: (open: boolean) => void;
   copilotOpen: boolean;
   setCopilotOpen: (open: boolean) => void;
+  isBigScreen: boolean;
+  setIsBigScreen: (big: boolean) => void;
+  toggleBigScreen: () => void;
 }
 
 // Internal sequence and timer tracking to debounce and prevent overlapping filter transitions
@@ -222,7 +225,7 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
       const stored = localStorage.getItem('maha_auth_user');
       const storedToken = localStorage.getItem('maha_auth_token');
       if (stored && storedToken) {
-        let user: AuthUser = JSON.parse(stored);
+        const user: AuthUser = JSON.parse(stored);
         if (
           user.name.includes('Chavan') ||
           user.name.includes('Sanjay') ||
@@ -759,8 +762,8 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
 
       const toastMsg =
         wireItem.sentiment === 'Negative'
-          ? `⚠️ News Wire Ingested for ${effectiveDistrict}: Negative sentiment registered. New Misinformation Ticket opened.`
-          : `✅ News Wire Ingested for ${effectiveDistrict}: Sentiment index +${sentShift}% registered.`;
+          ? `News Wire Ingested for ${effectiveDistrict}: Negative sentiment registered. New Misinformation Ticket opened.`
+          : `News Wire Ingested for ${effectiveDistrict}: Sentiment index +${sentShift}% registered.`;
 
       return {
         ocrFeed: [wireItem, ...state.ocrFeed],
@@ -780,5 +783,18 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
   setMobileMenuOpen: (mobileMenuOpen) => set({ mobileMenuOpen }),
   copilotOpen: false,
   setCopilotOpen: (open: boolean) => set({ copilotOpen: open }),
+  isBigScreen: false,
+  setIsBigScreen: (isBigScreen) => set({ isBigScreen }),
+  toggleBigScreen: () => {
+    const next = !get().isBigScreen;
+    if (typeof document !== 'undefined') {
+      if (next && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else if (!next && document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+    set({ isBigScreen: next });
+  },
 }));
 

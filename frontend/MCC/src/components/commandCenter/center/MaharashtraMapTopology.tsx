@@ -159,8 +159,10 @@ export const MaharashtraMapTopology: React.FC<MaharashtraMapTopologyProps> = ({
           {DISTRICT_GEOMETRY.map((district) => {
             const isSelected =
               district.id === selectedDistrictId ||
-              (selectedDistrictId === 'aurangabad' && district.id === 'chhatrapati-sambhajinagar') ||
-              (selectedDistrictId === 'mumbai' && district.id === 'mumbai-city');
+              ((selectedDistrictId === 'ahmednagar' || selectedDistrictId === 'ahilyanagar') && district.id === 'ahilyanagar') ||
+              ((selectedDistrictId === 'aurangabad' || selectedDistrictId === 'chhatrapati-sambhajinagar') && district.id === 'chhatrapati-sambhajinagar') ||
+              ((selectedDistrictId === 'osmanabad' || selectedDistrictId === 'dharashiv') && district.id === 'dharashiv') ||
+              ((selectedDistrictId === 'mumbai' || selectedDistrictId === 'mumbai-city') && (district.id === 'mumbai-city' || district.id === 'mumbai-suburban'));
 
             const isHovered = hoveredDistrict?.id === district.id;
             const matchesDivision =
@@ -215,6 +217,18 @@ export const MaharashtraMapTopology: React.FC<MaharashtraMapTopologyProps> = ({
                   strokeWidth={strokeWidth}
                   strokeLinejoin="round"
                 />
+                {isSelected && (
+                  <path
+                    d={district.path}
+                    fill="none"
+                    stroke="#D97706"
+                    strokeWidth="7"
+                    strokeOpacity="0.45"
+                    strokeLinejoin="round"
+                    pointerEvents="none"
+                    className="animate-pulse"
+                  />
+                )}
                 {/* District Label */}
                 {matchesDivision && (
                   <text
@@ -222,10 +236,16 @@ export const MaharashtraMapTopology: React.FC<MaharashtraMapTopologyProps> = ({
                     y={district.pin.y}
                     textAnchor="middle"
                     dominantBaseline="middle"
-                    fill={isSelected ? '#FFFFFF' : isHovered ? '#FFFFFF' : '#1E293B'}
-                    fontSize={isSelected || isHovered ? '11' : '8.5'}
-                    fontWeight={isSelected || isHovered ? 'bold' : '600'}
-                    className="pointer-events-none transition-all select-none"
+                    fill={isSelected ? '#1E40AF' : isHovered ? '#1E40AF' : '#0F172A'}
+                    fontSize={isSelected || isHovered ? '13' : '11.5'}
+                    fontWeight={isSelected || isHovered ? '900' : '800'}
+                    className="pointer-events-none transition-all select-none font-sans"
+                    style={{
+                      stroke: '#FFFFFF',
+                      strokeWidth: '1.4px',
+                      strokeLinejoin: 'round',
+                      paintOrder: 'stroke fill',
+                    }}
                   >
                     {localizedName}
                   </text>
