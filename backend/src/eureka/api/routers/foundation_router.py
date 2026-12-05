@@ -12,6 +12,7 @@ Provides role-scoped read-only endpoints for:
 """
 
 import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -78,12 +79,16 @@ def get_engine():
     _SessionLocal = sessionmaker(bind=_target_engine, autocommit=False, autoflush=False)
 
     # Check if empty; if so, trigger seeder automatically
+    backend_dir = Path(__file__).resolve().parents[4]
+    if str(backend_dir) not in sys.path:
+        sys.path.insert(0, str(backend_dir))
+
     with _SessionLocal() as session:
         try:
             cnt = session.query(DistrictPosition).count()
             if cnt == 0:
                 from scripts.seed_demo_dashboard import seed_demo_data
-                seed_demo_data()
+                seed_demo_data(engine=_target_engine)
         except Exception:
             pass
 
