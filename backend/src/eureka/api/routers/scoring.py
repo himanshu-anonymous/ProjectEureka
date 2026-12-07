@@ -6,19 +6,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from eureka.api.auth import TokenData, require_roles
 from eureka.core.database import get_async_db
+from eureka.core.exceptions import DataValidationError
 from eureka.models.entities import PillarScoreSnapshot
 from eureka.models.enums import UserRole
 from eureka.scoring.scoring_engine import CompositeScoringEngine
 from eureka.tasks.scoring_tasks import calculate_composite_index_task
 
-router = APIRouter(prefix="/api/v1/scoring", tags=["100-Point Composite Index"])
+router = APIRouter(prefix="/api/v1/scoring", tags=["Three-Pillar Composite Index"])
 
 
 @router.get("/leaderboard")
 async def get_district_leaderboard(
     user: TokenData = Depends(require_roles([UserRole.DG_STATE_ADMIN, UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK])),
 ):
-    """Fetch ranked performance leaderboard across all 36 Maharashtra districts."""
+    """Fetch ranked three-pillar performance leaderboard across all 36 Maharashtra districts."""
     leaderboard = CompositeScoringEngine.compute_district_scores_from_csv()
     return {
         "status": "success",
@@ -32,8 +33,11 @@ async def get_district_score_breakdown(
     district_id: int,
     user: TokenData = Depends(require_roles([UserRole.DG_STATE_ADMIN, UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK])),
 ):
-    """Fetch full 4-pillar score breakdown for a specific district."""
-    district_score = CompositeScoringEngine.get_district_score(district_id)
+    """Fetch full three-pillar score breakdown for a specific district (IDs 1..36)."""
+    try:
+        district_score = CompositeScoringEngine.get_district_score(district_id)
+    except DataValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if not district_score:
         raise HTTPException(status_code=404, detail=f"District {district_id} not found")
     return district_score
@@ -44,7 +48,7 @@ async def get_latest_scores(
     db: AsyncSession = Depends(get_async_db),
     user: TokenData = Depends(require_roles([UserRole.DG_STATE_ADMIN, UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK])),
 ):
-    """Fetch the most recent 100-Point Composite Index snapshot across all 4 pillars."""
+    """Fetch the most recent three-pillar Composite Index snapshot."""
     stmt = select(PillarScoreSnapshot).order_by(PillarScoreSnapshot.created_at.desc()).limit(1)
     result = await db.execute(stmt)
     snapshot = result.scalar_one_or_none()
@@ -56,9 +60,9 @@ async def get_latest_scores(
         "id": str(snapshot.id),
         "total_composite_score": snapshot.total_composite_score,
         "pillars": {
-            "volume_score": snapshot.volume_score,
-            "sentiment_score": snapshot.sentiment_score,
-            "crisis_sla_score": snapshot.crisis_sla_score,
+            "p1_response_velocity_sla": snapshot.volume_score,
+            "p2_evidence_grounding": snapshot.sentiment_score,
+            "p3_sentiment_risk": snapshot.crisis_sla_score,
         },
         "window_start": snapshot.window_start.isoformat(),
         "window_end": snapshot.window_end.isoformat(),

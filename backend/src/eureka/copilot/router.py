@@ -47,7 +47,7 @@ from eureka.copilot.tools import (
     get_source_status,
 )
 from eureka.copilot.viewspec import ViewSpec, ViewSpecBuilder, CalloutSpec, TextSpec
-from eureka.copilot.intent_router import match_fast_path
+from eureka.copilot.intent_router import detect_chart_view, match_fast_path
 from eureka.copilot.evidence import (
     EvidenceItem,
     EvidencePack,
@@ -235,7 +235,9 @@ async def copilot_query(
             if fast_match:
                 f_tool, f_args, f_data = fast_match
                 fast_path_used = True
-                fallback_used = True
+                # Live fast-path database results must report fallback=False so the UI does not show an offline warning
+                is_live_fast_path = isinstance(f_data, dict) and f_data.get("source_status") == "live" and "error" not in f_data
+                fallback_used = not is_live_fast_path
                 tools_called_names.append(f_tool)
                 executed_tools_data.append(f_data)
                 executed_tool_calls_audit.append({
@@ -259,7 +261,7 @@ async def copilot_query(
                 ver_result.evidence_pack_ids = [it.id for it in evidence_pack.items]
                 ver_result.confidence = "High"
 
-                final_view_spec = ViewSpecBuilder.build_from_tool_result(f_tool, f_data, fallback=True)
+                final_view_spec = ViewSpecBuilder.build_from_tool_result(f_tool, f_data, fallback=fallback_used)
                 final_markup = final_view_spec.to_openui_lang()
                 if first_byte_ms is None:
                     first_byte_ms = max(0.1, round((time.time() - start_time) * 1000, 2))
@@ -280,6 +282,7 @@ async def copilot_query(
                             fallback_used = False
                             yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'c1_upgrade', 'replace': True})}\n\n"
                     except Exception as c1_err:
+                        fallback_used = True
                         logger.info("C1 upgrade skipped or timed out: %s", c1_err)
                 else:
                     try:
@@ -561,6 +564,44 @@ async def copilot_query(
                         else:
                             ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
 
+                    if ver_result.abstained and evidence_pack.items:
+                        # Recover cleanly with deterministic, verbatim-grounded claims when live evidence exists
+                        recovered_claims = []
+                        seen_entities = set()
+                        prioritized_items = [
+                            it for it in evidence_pack.items
+                            if it.metric and it.value is not None and it.metric in ("composite_index", "rank", "rumor", "snippet", "total_releases")
+                        ] or [it for it in evidence_pack.items if it.metric and it.value is not None]
+                        for it in prioritized_items:
+                            if len(recovered_claims) >= 6:
+                                break
+                            if it.entity in seen_entities and len(prioritized_items) > 6:
+                                continue
+                            seen_entities.add(it.entity)
+                            c_text = f"{it.entity} {it.metric.replace('_', ' ').title()}: {it.value}"
+                            numbers = []
+                            try:
+                                numbers.append({"value": float(it.value), "evidence": it.id})
+                            except (ValueError, TypeError):
+                                pass
+                            recovered_claims.append(
+                                VerifiedClaim(
+                                    text=c_text,
+                                    evidence=[it.id],
+                                    numbers=numbers,
+                                    status="verified",
+                                )
+                            )
+                        if recovered_claims:
+                            ver_result = VerificationResult(
+                                abstained=False,
+                                claims=recovered_claims,
+                                gaps=ver_result.gaps or (claims_obj.get("gaps", []) if isinstance(claims_obj, dict) else []),
+                                follow_ups=ver_result.follow_ups or (claims_obj.get("follow_ups", []) if isinstance(claims_obj, dict) else []),
+                                confidence="Medium",
+                                evidence_pack_ids=[it.id for it in evidence_pack.items],
+                            )
+
                     if ver_result.abstained:
                         fallback_used = True
                         validation_result = "abstained"
@@ -626,9 +667,20 @@ async def copilot_query(
                         ],
                     )
             else:
-                final_view_spec = ViewSpecBuilder.build_from_tool_result(primary_tool, primary_data, fallback=fallback_used)
+                chart_pref = detect_chart_view(user_query)
+                view_data = dict(primary_data) if isinstance(primary_data, dict) else primary_data
+                if isinstance(view_data, dict) and not view_data.get("view") and chart_pref != "auto":
+                    view_data["view"] = chart_pref
+                final_view_spec = ViewSpecBuilder.build_from_tool_result(primary_tool, view_data, fallback=fallback_used)
                 if not fast_path_used:
                     final_markup = f"{final_markup}\n\n{final_view_spec.to_openui_lang()}"
+            if ver_result and not ver_result.abstained and final_view_spec and getattr(final_view_spec, "components", None):
+                has_visual = any(getattr(c, "component", "") in ("BarChart", "LineChart", "PieChart", "GraphView") for c in final_view_spec.components)
+                if has_visual and ver_result.gaps:
+                    ver_result.gaps = [
+                        g for g in ver_result.gaps
+                        if not any(kw in g.lower() for kw in ("could not be constructed", "absent from the evidence", "no chart", "not available in the current verified"))
+                    ]
         except Exception as v_err:
             logger.error("ViewSpec build failed: %s. Emitting emergency markup.", v_err)
             final_markup = '<Callout type="warning" message="Service communication interrupted. Displaying verified local fallback data." />\n<Card title="Maharashtra State Command Center">\n  <Stat label="Statewide Status" value="Online (Offline Fallback Active)" />\n</Card>'
@@ -711,7 +763,7 @@ async def copilot_query(
                 "machine_generated": True,
                 "source_status": primary_data.get("source_status", "live") if isinstance(primary_data, dict) else "live",
                 "latency_ms": total_latency,
-                "view_spec": final_view_spec.model_dump() if (fallback_used and hasattr(final_view_spec, "model_dump")) else None,
+                "view_spec": final_view_spec.model_dump() if (hasattr(final_view_spec, "model_dump") and not (settings.COPILOT_UI_ENGINE == "c1" and not fallback_used)) else None,
                 "timings": stage_timings,
                 "server_timing": server_timing_str,
                 "confidence": ver_result.confidence if ver_result else "Low",

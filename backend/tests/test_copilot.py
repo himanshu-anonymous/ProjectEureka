@@ -765,16 +765,78 @@ def test_role_scoping_holds():
     allowed = verify_district_authorization(collector_thane, "MH-04")
     assert allowed is None
 
-    # 3. Division Head for Konkan cannot query Pune (MH-12, Desh division)
+    # 3. Division Head for Konkan cannot query Pune (MH-07, Pune division)
     div_head_konkan = CopilotPrincipal(
         username="div_head_konkan",
         role="Division Head",
         division="Konkan",
     )
-    div_denied = verify_district_authorization(div_head_konkan, "MH-12")
+    div_denied = verify_district_authorization(div_head_konkan, "MH-07")
     assert div_denied is not None
     assert "Access Denied" in div_denied
 
-    # 4. Division Head for Konkan CAN query Palghar (MH-03, part of Konkan)
+    # 4. Division Head for Konkan CAN query Palghar (MH-03) and Sindhudurg (MH-12)
     div_allowed = verify_district_authorization(div_head_konkan, "MH-03")
     assert div_allowed is None
+    assert verify_district_authorization(div_head_konkan, "MH-12") is None
+
+
+def test_visual_graphs_all_tools_and_routes():
+    """Verify trend, compare_districts, division_rollup, neighbors, forecast, and district_profile emit visual OpenUI charts."""
+    from eureka.copilot.intent_router import match_fast_path
+    from eureka.copilot.tools import CopilotPrincipal
+    from eureka.copilot.viewspec import ViewSpecBuilder
+
+    principal = CopilotPrincipal(username="dg_admin", role="DG State Admin")
+
+    # 1. Trend query -> tool_trend + LineChart with non-zero values
+    t_match = match_fast_path("Show trend of Thane governance", principal)
+    assert t_match is not None and t_match[0] == "trend"
+    t_vspec = ViewSpecBuilder.build_from_tool_result(*t_match[::2])
+    line_comps = [c for c in t_vspec.components if c.component == "LineChart"]
+    assert len(line_comps) == 1
+    assert len(line_comps[0].data) > 0
+    assert any(pt["score"] > 0 for pt in line_comps[0].data)
+
+    # 2. Compare query -> compare_districts + BarChart
+    c_match = match_fast_path("Compare Nashik and Pune", principal)
+    assert c_match is not None and c_match[0] == "compare_districts"
+    c_vspec = ViewSpecBuilder.build_from_tool_result(c_match[0], c_match[2])
+    assert any(c.component == "BarChart" for c in c_vspec.components)
+
+    # 3. Division rollup (specific division) -> BarChart & KPIs
+    d_match = match_fast_path("Show Konkan division breakdown", principal)
+    assert d_match is not None and d_match[0] == "division_rollup"
+    d_vspec = ViewSpecBuilder.build_from_tool_result(d_match[0], d_match[2])
+    assert any(c.component in ("BarChart", "PieChart") for c in d_vspec.components)
+
+    # 4. Statewide division pie chart -> league_table grouped by division -> PieChart + division evidence items
+    s_match = match_fast_path("Show pie chart of divisions", principal)
+    assert s_match is not None and s_match[0] == "league_table"
+    s_vspec = ViewSpecBuilder.build_from_tool_result(s_match[0], s_match[2])
+    pie_comps = [c for c in s_vspec.components if c.component == "PieChart"]
+    assert len(pie_comps) == 1 and len(pie_comps[0].categories) >= 6
+    from eureka.copilot.evidence import build_evidence_pack_from_tool_data
+    s_pack = build_evidence_pack_from_tool_data("league_table", s_match[2], scope=principal.role)
+    assert any(it.metric == "division_district_count" for it in s_pack.items)
+
+    # 5. Neighbors / border graph -> canonical BORDERS topology (6 Thane neighbors, never Nanded MH-15)
+    n_match = match_fast_path("Show border network graph of Thane", principal)
+    assert n_match is not None and n_match[0] == "neighbors"
+    n_vspec = ViewSpecBuilder.build_from_tool_result(n_match[0], n_match[2])
+    gv_comps = [c for c in n_vspec.components if c.component == "GraphView"]
+    assert len(gv_comps) == 1 and len(gv_comps[0].nodes) == 7 and len(gv_comps[0].edges) == 6
+    node_ids = {nd["id"] for nd in gv_comps[0].nodes}
+    assert {"MH-02", "MH-03", "MH-05", "MH-07", "MH-21", "MH-25"}.issubset(node_ids)
+    assert "MH-15" not in node_ids
+
+    # 6. District profile & breakdown -> 3-pillar BarChart / PieChart
+    p_match = match_fast_path("Show Palghar profile", principal)
+    assert p_match is not None and p_match[0] == "district_profile"
+    p_vspec = ViewSpecBuilder.build_from_tool_result(p_match[0], p_match[2])
+    assert any(c.component == "BarChart" for c in p_vspec.components)
+
+    pb_match = match_fast_path("Show Palghar breakdown", principal)
+    assert pb_match is not None and pb_match[0] == "district_profile"
+    pb_vspec = ViewSpecBuilder.build_from_tool_result(pb_match[0], pb_match[2])
+    assert any(c.component == "PieChart" for c in pb_vspec.components)

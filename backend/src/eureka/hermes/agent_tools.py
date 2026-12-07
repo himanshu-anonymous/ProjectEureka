@@ -317,9 +317,9 @@ def _query_36_districts_from_csv(
             "centroid": {"lat": lat, "lon": lon},
             "composite_index": s["total_score"],
             "pillars": {
-                "volume": s["volume_pts"],
-                "sentiment": s["sentiment_pts"],
-                "crisis_sla": s["crisis_pts"],
+                "response_velocity_sla": s["p1_response_velocity_sla"],
+                "evidence_grounding_provenance": s["p2_evidence_grounding"],
+                "public_sentiment_risk": s["p3_sentiment_risk"],
             },
             "raw_metrics": {
                 "total_releases": s["releases"],
@@ -334,18 +334,18 @@ def _query_36_districts_from_csv(
         results.sort(key=lambda x: x["display_order"])
     elif sort_by == "name_en":
         results.sort(key=lambda x: x["name_en"])
-    elif sort_by == "volume":
-        results.sort(key=lambda x: x["pillars"]["volume"], reverse=True)
-    elif sort_by == "sentiment":
-        results.sort(key=lambda x: x["pillars"]["sentiment"], reverse=True)
-    elif sort_by == "crisis_sla":
-        results.sort(key=lambda x: x["pillars"]["crisis_sla"], reverse=True)
+    elif sort_by == "response_velocity_sla":
+        results.sort(key=lambda x: x["pillars"]["response_velocity_sla"], reverse=True)
+    elif sort_by == "evidence_grounding_provenance":
+        results.sort(key=lambda x: x["pillars"]["evidence_grounding_provenance"], reverse=True)
+    elif sort_by == "public_sentiment_risk":
+        results.sort(key=lambda x: x["pillars"]["public_sentiment_risk"], reverse=True)
 
     for idx, item in enumerate(results, start=1):
         item["rank"] = idx
 
     state_releases = sum(r["raw_metrics"]["total_releases"] for r in results)
-    state_avg_comp = round(sum(r["composite_index"] for r in results) / len(results), 2) if results else 0.0
+    state_avg_comp = round(sum(r["composite_index"] for r in results) / len(results), 6) if results else 0.0
 
     return {
         "status": "success",
@@ -415,10 +415,11 @@ def tool_query_all_36_districts(
                         SELECT 
                             LOWER(district) AS dist_name,
                             COUNT(*) FILTER (WHERE event_type = 'Press Release') AS releases,
-                            COALESCE(AVG(turnaround_time_mins), 45.0) AS avg_tat,
-                            COALESCE(AVG(sentiment_score), 0.0) AS avg_sentiment,
+                            COUNT(*) FILTER (WHERE event_type = 'Press Release' AND turnaround_time_mins <= 60.0) AS fast_releases,
+                            AVG(sentiment_score) AS avg_sentiment,
                             COUNT(*) FILTER (WHERE event_type = 'Fact-Check Ticket') AS total_crisis,
-                            COUNT(*) FILTER (WHERE event_type = 'Fact-Check Ticket' AND crisis_resolved = true) AS resolved_crisis
+                            COUNT(*) FILTER (WHERE event_type = 'Fact-Check Ticket' AND crisis_resolved = true) AS resolved_crisis,
+                            COUNT(*) AS total_records
                         FROM media_events
                         GROUP BY LOWER(district)
                     """)
@@ -426,10 +427,11 @@ def tool_query_all_36_districts(
                     for r in rows:
                         metrics_by_name[r[0]] = {
                             "releases": int(r[1] or 0),
-                            "avg_tat": float(r[2] or 45.0),
-                            "avg_sentiment": float(r[3] or 0.0),
+                            "fast_releases": int(r[2] or 0),
+                            "avg_sentiment": float(r[3]) if r[3] is not None else None,
                             "total_crisis": int(r[4] or 0),
                             "resolved_crisis": int(r[5] or 0),
+                            "total_records": int(r[6] or 0),
                         }
                 except Exception as e:
                     logger.warning("Could not aggregate media_events: %s", e)
@@ -450,6 +452,8 @@ def tool_query_all_36_districts(
             except Exception:
                 pass
 
+            from eureka.scoring.scoring_engine import CompositeScoringEngine
+
             results = []
             for d in districts:
                 name_key = d.name_en.lower()
@@ -461,17 +465,20 @@ def tool_query_all_36_districts(
                             break
 
                 releases = m["releases"] if m else 0
-                avg_tat = m["avg_tat"] if m else 45.0
-                sentiment = m["avg_sentiment"] if m else 0.0
+                fast_releases = m["fast_releases"] if m else 0
+                sentiment = m["avg_sentiment"] if (m and m["avg_sentiment"] is not None) else 0.0
                 total_crisis = m["total_crisis"] if m else 0
                 resolved_crisis = m["resolved_crisis"] if m else 0
+                total_records = m["total_records"] if m else 0
 
-                # 3 Governance Pillars (Volume 35, Sentiment 35, Crisis SLA 30)
-                vol_score = round(min(35.0, (releases / 300.0) * 35.0), 2)
-                sent_score = round(((sentiment + 1.0) / 2.0) * 35.0, 2)
-                crisis_score = round((resolved_crisis / total_crisis * 30.0) if total_crisis > 0 else 30.0, 2)
-
-                comp_score = round(vol_score + sent_score + crisis_score, 2)
+                # Authoritative three-pillar normalized scores [0.0, 1.0]: S = 0.35*P1 + 0.35*P2 + 0.30*P3
+                sla_denom = releases + total_crisis
+                p1 = round((fast_releases + resolved_crisis) / sla_denom, 6) if sla_denom > 0 else 0.0
+                p2 = round(min(1.0, total_records / 300.0), 6) if total_records > 0 else 0.0
+                p3 = round(max(0.0, min(1.0, (sentiment + 1.0) / 2.0)), 6)
+                scored = CompositeScoringEngine.compute_composite_score(
+                    p1, p2, p3, district_code=d.district_code
+                )
                 active_tkts = active_tickets_by_code.get(d.district_code.upper(), 0)
 
                 results.append({
@@ -481,11 +488,11 @@ def tool_query_all_36_districts(
                     "name_mr": d.name_mr,
                     "display_order": d.display_order,
                     "centroid": {"lat": d.centroid_lat, "lon": d.centroid_lon},
-                    "composite_index": comp_score,
+                    "composite_index": scored.total_composite_score,
                     "pillars": {
-                        "volume": vol_score,
-                        "sentiment": sent_score,
-                        "crisis_sla": crisis_score,
+                        "response_velocity_sla": scored.p1_response_velocity_sla,
+                        "evidence_grounding_provenance": scored.p2_evidence_grounding,
+                        "public_sentiment_risk": scored.p3_sentiment_risk,
                     },
                     "raw_metrics": {
                         "total_releases": releases,
@@ -501,18 +508,18 @@ def tool_query_all_36_districts(
                 results.sort(key=lambda x: x["display_order"])
             elif sort_by == "name_en":
                 results.sort(key=lambda x: x["name_en"])
-            elif sort_by == "volume":
-                results.sort(key=lambda x: x["pillars"]["volume"], reverse=True)
-            elif sort_by == "sentiment":
-                results.sort(key=lambda x: x["pillars"]["sentiment"], reverse=True)
-            elif sort_by == "crisis_sla":
-                results.sort(key=lambda x: x["pillars"]["crisis_sla"], reverse=True)
+            elif sort_by == "response_velocity_sla":
+                results.sort(key=lambda x: x["pillars"]["response_velocity_sla"], reverse=True)
+            elif sort_by == "evidence_grounding_provenance":
+                results.sort(key=lambda x: x["pillars"]["evidence_grounding_provenance"], reverse=True)
+            elif sort_by == "public_sentiment_risk":
+                results.sort(key=lambda x: x["pillars"]["public_sentiment_risk"], reverse=True)
 
             for idx, item in enumerate(results, start=1):
                 item["rank"] = idx
 
             state_releases = sum(r["raw_metrics"]["total_releases"] for r in results)
-            state_avg_comp = round(sum(r["composite_index"] for r in results) / len(results), 2) if results else 0.0
+            state_avg_comp = round(sum(r["composite_index"] for r in results) / len(results), 6) if results else 0.0
 
             return {
                 "status": "success",

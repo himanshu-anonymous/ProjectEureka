@@ -90,6 +90,19 @@ class EvidencePack(BaseModel):
         return "\n".join(lines)
 
 
+_DIV_CODE_NAMES: Dict[str, str] = {
+    "DIV-MUM": "Mumbai",
+    "DIV-KON": "Konkan",
+    "DIV-PUN": "Pune",
+    "DIV-KOL": "Kolhapur",
+    "DIV-LAT": "Latur",
+    "DIV-CSN": "Chhatrapati Sambhajinagar",
+    "DIV-NSK": "Nashik",
+    "DIV-AMT": "Amravati",
+    "DIV-NGP": "Nagpur",
+}
+
+
 def build_evidence_pack_from_tool_data(
     tool_name: str,
     tool_data: Dict[str, Any],
@@ -120,6 +133,37 @@ def build_evidence_pack_from_tool_data(
 
     if tool_name == "league_table":
         districts = data.get("districts", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
+        group_by = tool_data.get("group_by") or (data.get("group_by") if isinstance(data, dict) else None)
+        if group_by == "division" and districts:
+            div_buckets: Dict[str, List[float]] = {}
+            for d in districts:
+                div_code = d.get("division_code", "UNKNOWN")
+                div_name = _DIV_CODE_NAMES.get(div_code, div_code)
+                div_buckets.setdefault(div_name, []).append(float(d.get("composite_index", 0.0) or 0.0))
+            for div_name, scores in div_buckets.items():
+                avg_sc = round(sum(scores) / len(scores), 2) if scores else 0.0
+                pack.add_item(
+                    entity=f"{div_name} Division",
+                    metric="division_district_count",
+                    value=len(scores),
+                    source_table="division_rollups",
+                    source_id=div_name,
+                    as_of=as_of,
+                    source_status=source_status,
+                    source_url="/districts",
+                    raw_data={"division": div_name, "district_count": len(scores), "avg_composite_index": avg_sc},
+                )
+                pack.add_item(
+                    entity=f"{div_name} Division",
+                    metric="division_avg_composite_index",
+                    value=avg_sc,
+                    source_table="division_rollups",
+                    source_id=f"{div_name}:avg",
+                    as_of=as_of,
+                    source_status=source_status,
+                    source_url="/districts",
+                    raw_data={"division": div_name, "district_count": len(scores), "avg_composite_index": avg_sc},
+                )
         for d in districts:
             d_code = d.get("district_code", "MH-XX")
             d_name = d.get("name_en", d_code)

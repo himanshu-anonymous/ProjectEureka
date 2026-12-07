@@ -41,85 +41,38 @@ EUREKA acts as an automated "air traffic control system" for public information.
 
 ## 2. The 3 Core Governance Pillars: What They Are & How EUREKA Concludes Them
 
-At the executive level, leadership does not need raw data dumps; they need **unambiguous, actionable conclusions**. EUREKA synthesizes millions of discrete public signals into **3 Authoritative Governance Pillars** (100 Points Total, following the complete deprecation of the legacy Turnaround Time / TAT parameter per executive directive):
+At the executive level, leadership does not need raw data dumps; they need **unambiguous, actionable conclusions**. Following Phase 2 Scoring & District Standardization (`backend/src/eureka/scoring/scoring_engine.py`, `SCORING_CONFIG_V1` v3), EUREKA synthesizes operational signals into **3 Strict Normalized Governance Pillars** ($\in [0.0, 1.0]$ across Maharashtra's locked 36 administrative districts `MH-01`–`MH-36`):
+
+$$S = 0.35 P_1 + 0.35 P_2 + 0.30 P_3 \quad \in [0.0, 1.0]$$
 
 ```
 +--------------------------------------------------------------------------------------------------+
-|                            THE 3 GOVERNANCE PILLARS (100 POINTS TOTAL)                           |
+|                   THE 3 AUTHORITATIVE GOVERNANCE PILLARS (WEIGHT SUM = 1.00)                     |
 +--------------------------------------------------------------------------------------------------+
-|            VOLUME PILLAR (35%)           |                 SENTIMENT PILLAR (35%)                |
-|         Proactive Information Flow       |                Public Mood & Tone (NSI)               |
-+------------------------------------------+-------------------------------------------------------+
-|                                       CRISIS SLA PILLAR (30%)                                    |
-|                        Zero-Tolerance Emergency Rebuttal & 90-Min Containment SLA                |
+|   P1: RESPONSE VELOCITY & SLA (0.35)      |   P2: EVIDENCE GROUNDING & PROVENANCE (0.35)         |
+|   SLA Compliance (< 90m / <= 60m)         |   Verified Sources, Binding & Claim Provenance       |
++-------------------------------------------+------------------------------------------------------+
+|                          P3: PUBLIC SENTIMENT & RISK MITIGATION (0.30)                           |
+|                  Multilingual Net Sentiment Index (NSI -> [0,1]) & Risk Reduction                |
 +--------------------------------------------------------------------------------------------------+
 ```
 
----
-
-### Pillar 1: Information Volume & Saturation (35 Points)
-
-#### The Plain-English Concept
-*Are public administrators proactively communicating government decisions, developmental work, and public notices to the people, or is an information vacuum being left for gossip and speculation?*
-
-#### Why It Matters to Leadership
-When public officials do not regularly issue verified releases and factual announcements, alternative or hostile sources fill the void. A high volume of authenticated releases indicates transparent, active governance. However, simply spamming releases without substance must not be rewarded.
-
-#### How EUREKA Concludes This Parameter
-1. **Aggregation & Deduplication:** The system captures every official press release, field circular, and media statement generated across a district. It verifies authenticity and eliminates duplicates using cryptographic content fingerprinting.
-2. **S-Curve Diminishing Returns Modeling:** Rather than using simple linear counting (where 100 releases would score 10 times higher than 10), EUREKA uses a mathematically tuned **logistic saturation curve (S-Curve)**:
-   $$\text{Score} = \text{Minimum}\left(1.0, \; \frac{1}{1 + e^{-k(V - V_{\text{mid}})}}\right)$$
-3. **The Executive Outcome:** 
-   * A district with low activity (e.g., fewer than 5 releases a month) receives a low score, signaling administrative silence.
-   * As releases reach a healthy governance baseline (15 to 30 releases), the score rapidly rises.
-   * Beyond an optimal threshold, extra releases offer diminishing returns, ensuring officers focus on meaningful communication rather than artificial inflation.
+> [!IMPORTANT]
+> **Zero Silent Failures & Legacy TAT Deprecation:** Missing, null, non-finite, out-of-range, or zero-denominator pillar metrics raise an explicit `DataValidationError` rather than substituting default passing grades (`30.0`/`17.5`) or silently falling back to SQLite. All legacy TAT-only scoring paths (`calculate_tat`, `PillarScores.tat_score`) and `MH-37` district references have been purged.
 
 ---
 
-### Historical Note: Removal of TAT (Turnaround Time) Pillar
-> [!NOTE]
-> Per the executive directive from the DGIPR leadership meeting (Item 11), Turnaround Time (TAT / Speed) has been **completely retired from all scoring calculations, user interface metrics, and copilot intents**.
-> 
-> To preserve mathematical integrity while summing to 100 points, weights are reallocated to the remaining core governance pillars:
-> - **Volume Pillar:** 35 Points (35%)
-> - **Sentiment Pillar:** 35 Points (35%)
-> - **Crisis SLA Pillar:** 30 Points (30%)
-> Database columns (`turnaround_time_mins`) remain non-destructively preserved in schema for historical ingestion audits, but are strictly no longer read by the scoring engine.
+### Pillar 1: Response Velocity & SLA Compliance ($P_1 \in [0.0, 1.0]$, Weight `0.35`)
+Measures timely public communication ($\le 60$ min release turnaround) and rapid rumor refutation within the mandatory $< 90$-minute Crisis SLA:
+$$P_1 = \frac{N_{\text{within\_sla}}}{N_{\text{total\_events}}} \quad \in [0.0, 1.0] \quad (N_{\text{total\_events}} > 0)$$
 
----
+### Pillar 2: Evidence Grounding & Provenance ($P_2 \in [0.0, 1.0]$, Weight `0.35`)
+Measures the proportion of claims and media clippings backed by verified canonical provenance, top-5 daily source attribution, and `SemIf-OpenJev` binding decisions:
+$$P_2 = \frac{N_{\text{grounded\_or\_verified}}}{N_{\text{total\_claims\_or\_events}}} \quad \in [0.0, 1.0] \quad (N_{\text{total\_claims\_or\_events}} > 0)$$
 
-### Pillar 2: Multilingual Sentiment Analysis & Net Sentiment Index (35 Points)
-
-#### The Plain-English Concept
-*What is the genuine mood, tone, and perception of the public regarding government initiatives and local issues in that district?*
-
-#### Why It Matters to Leadership
-Standard keyword scrapers look for simple English words like "bad" or "good" and completely fail when handling regional discourse. If rural residents in Marathwada are expressing deep frustration regarding crop insurance delays in colloquial Marathi, central leadership must understand that sentiment immediately, not weeks later after street protests begin.
-
-#### How EUREKA Concludes This Parameter
-1. **Indic Language Intelligence (MuRIL):** EUREKA utilizes Google's **MuRIL (Multilingual Representations for Indian Languages)** neural model, specially adapted and quantized for high speed. The engine evaluates Marathi, Hindi, and English text with native understanding of grammar, colloquial expressions, and Devanagari script.
-2. **Polarity Scoring:** Every press report, editorial, social post, and citizen comment is assigned an objective polarity score between $-1.0$ (Extremely Critical / Angry) to $+1.0$ (Extremely Positive / Satisfied).
-3. **Net Sentiment Index (NSI):** EUREKA normalizes district discourse using the formula:
-   $$\text{NSI} = \frac{\text{Positive Mentions} - \text{Negative Mentions}}{\text{Total Mentions}}$$
-4. **Governance Pillar Conversion:** An NSI of $+1.0$ translates to the full 35 points; neutral discourse scores around 15–18 points; chronic negative coverage pulls the district score down, signaling a critical communication disconnect.
-
----
-
-### Pillar 3: Crisis SLA & Rumor Mitigation (30 Points)
-
-#### The Plain-English Concept
-*During an emergency or rumor outbreak, did the district administration completely dismantle the misinformation within the mandatory Service Level Agreement (SLA) window?*
-
-#### Why It Matters to Leadership
-This is the ultimate test of administrative resilience. A district may have great general news coverage, but if a dangerous rumor (e.g., child kidnapping panic, communal tension, bridge collapse false alarm) goes unverified or unrefuted during a crisis, public safety is compromised.
-
-#### How EUREKA Concludes This Parameter
-1. **Fact-Check Ticket Lifecycle:** Whenever an unverified viral claim appears, EUREKA opens a monitored `FactCheck` case tagged to the originating district.
-2. **Active Rumor Tracking:** The system monitors the count of pending, unrefuted rumor tickets in that district.
-3. **The "Zero Rumors" Critical Rule:** EUREKA enforces a strict, non-negotiable governance condition:
-   * **If a district has ZERO unrefuted rumors:** Full 30 points awarded.
-   * **If even a single active rumor lingers beyond the SLA window:** The Crisis SLA score drops immediately to **0 points**, and triggers an automated high-priority escalation to the state command center.
-4. **No Half-Measures:** By converting crisis handling into an unambiguous binary threshold, EUREKA prevents administrative complacency.
+### Pillar 3: Public Sentiment & Risk Mitigation ($P_3 \in [0.0, 1.0]$, Weight `0.30`)
+Uses Google **MuRIL (`google/muril-base-cased`)** and Indic normalization to compute the Net Sentiment Index ($\text{NSI} \in [-1.0, 1.0]$) and normalize it into $[0.0, 1.0]$:
+$$\text{NSI} = \frac{C_{\text{positive}} - C_{\text{negative}}}{C_{\text{total\_classified}}}, \qquad P_3 = \frac{\text{NSI} + 1.0}{2.0} \quad \in [0.0, 1.0]$$
 
 ---
 
@@ -1909,3 +1862,78 @@ This prevents browser network stack spam (`net::ERR_INTERNET_DISCONNECTED`, `net
 
 #### 6. Vercel Decoupled Root-Directory Build Specification
 Because the Vercel project is configured with Root Directory = `frontend/MCC`, `.vercelignore` was updated to unignore `frontend/`, ensuring Vercel's build runner can resolve `package.json` and compile all 41 static and dynamic routes cleanly.
+
+
+---
+
+## 15. Major Codebase Updates & Architectural Choices (Phases 2.1 – 2.3D & Standardization)
+
+1. **Strict Database Target Safety (`backend/src/eureka/core/db_resolution.py`, `config.py`, `database.py`):**
+   - **Choice:** Prohibited SQLite fallback in `production` and `staging` via Pydantic `Settings.validate_fallback_safety()`; restricted migration test runners strictly to disposable PostgreSQL 16 (`eureka_migration_disposable` on `localhost:5433`) via `validate_strict_migration_target()`; masked passwords in logs via `get_sanitized_url()`.
+   - **Choice:** Preserved `pg_trgm` GIN full-text search indexes during Alembic autogenerate via `include_object()` (`INTENTIONAL_RAW_GIN_INDEXES`).
+2. **In-Database Ownership Ledger & Cryptographic Downgrade Security (`backend/src/eureka/core/migration_ownership.py`):**
+   - **Choice:** Implemented Zero-Drop brownfield protection: `_alembic_object_ownership` tracks `created`, `modified`, `adopted`, `preserved`, and `unknown` claims; `_alembic_ownership_journal` records an immutable event audit trail; `_alembic_consumed_tokens` burns single-use nonces on an **independent connection** so burned tokens survive transaction rollback.
+   - **Phase 2.3D Deadlock Remediation (`EUREKA-VERIFICATION-2026-009`):** Eliminated a same-thread PostgreSQL `ACCESS EXCLUSIVE` lock deadlock between `ensure_ledger_tables()` (`ALTER TABLE _alembic_consumed_tokens ADD COLUMN`) and `_reserve_nonce_atomic()` (`INSERT ... ON CONFLICT (nonce) DO NOTHING RETURNING nonce`) by adding `information_schema.columns` preflight, removing inline DDL from `verify_destruction_authorization()`, and setting `SET LOCAL statement_timeout = '5000ms'`.
+   - **Key Strength & Rotation:** Enforced $\ge 32$-byte hexadecimal HMAC-SHA256 signing keys, `v1:<kid>.<payload>.<sig>` multi-key rotation, and instant key revocation via `EUREKA_DOWNGRADE_REVOKED_KEYS`. Dynamic index restoration DDL in `005_harmonize_domain_schema.py` validates statements fail-closed with strict regex and schema/table/column checks.
+3. **Three-Pillar Scoring & 36-District Standardization (`scoring_engine.py`, `reference_data.py`, `exceptions.py`):**
+   - **Choice:** Replaced legacy 0–100 Volume/Sentiment/Crisis-SLA and TAT paths with $S = 0.35 P_1 + 0.35 P_2 + 0.30 P_3$ over $[0.0, 1.0]$ inputs (`DataValidationError` on null/missing/zero-denominator/out-of-range metrics).
+   - **Choice:** Locked `reference_data.DISTRICTS` at import time to strictly 36 districts (`MH-01`–`MH-36`), added `validate_district_code`/`validate_district_id`/`validate_district_payload`/`validate_district_collection`, and purged all legacy `MH-37` and `base_tat` references from `init_databases.py`, `multiply_database.py`, `dm_pipeline_manager.py`, and `multilingual_translator.py`.
+
+---
+
+## 16. Complete Algorithms Briefing (CNN, RCN, GNN, Bi-LSTM, RL, Anomaly & Math)
+
+### 16.1 Convolutional & Recurrent Neural Networks in the Codebase
+- **1D Causal Gated Temporal CNN + Spectral GCN (`src/savi/graph/stgnn.py`, `frontend/MCC/src/savi/graph/stgnn.py`):**
+  - *Spectral Spatial Layer:* $Z = \text{ReLU}(\tilde{D}^{-1/2} \tilde{A} \tilde{D}^{-1/2} H W_S + b)$ with $\tilde{A} = A + I_N$.
+  - *1D Causal Gated Temporal Convolution (GLU-CNN):* Left-pads sequences by $k-1=2$ (`kernel_size=3`) so future time steps never leak, computing $\Phi(Y) = (Y * \Theta_1 + b_1) \odot \sigma(Y * \Theta_2 + b_2)$.
+  - *Scope note:* There are **no** 2D image CNNs or R-CNN object-detection models in the codebase; all convolutions operate on 1D temporal signals and graph neighborhoods.
+- **Recurrent-Convolutional Spatio-Temporal GNN (`EurekaA3TGCN` in `backend/src/eureka/processor/stgnn_model.py`):**
+  - Combines spatial `GCNConv` message passing with temporal `GRUCell` recurrent states across $T=12$ periods (`hidden_dim_1=32`, `hidden_dim_2=16`), followed by learned soft temporal attention $\alpha = \text{softmax}(w)$ and context aggregation $c = \sum_{t=1}^{T} \alpha_t h_{2,t}$.
+  - Contagion Risk formula: $R_i = \text{clamp}(0.4 \cdot \text{clamp}(\hat{y}_{i,0}/300, 0, 1) + 0.6 \cdot \text{clamp}(\hat{y}_{i,1}/15, 0, 1), 0, 1)$.
+- **FANG Bidirectional LSTM & Multi-Task Graph Learning (`fang-algo/`):**
+  - `TemporalAttentionMechanism` (`temporal_attention.py`): 2-layer Bi-LSTM over engagement sequence $x_t = [u_t \| s_t \| \tau_t]$ + blended Content-Aligned and Meta attention $\alpha = (\alpha_{\text{aligned}} + \alpha_{\text{meta}})/2$, fusing $e_{\text{news\_rep}} = e_{\text{news}} + \sum_t \alpha_t H_t$.
+  - `UnsupervisedProximityLoss` (`proximity_loss.py`): Skip-gram negative sampling ($Q=10$) or margin hinge loss ($\text{margin}=3.0$).
+  - `SelfSupervisedStanceLoss` (`stance_loss.py`): Scaled bilinear projection $\text{logit}_s = \frac{1}{\sqrt{d_h}} \sum_k h_u[s,k] h_n[s,k]$.
+  - `SupervisedFakeNewsLoss` (`fake_news_loss.py`) & `FANGJointObjective` (`joint_pipeline.py`): Cross-entropy veracity loss with joint multi-task sum $\mathcal{L}_{\text{total}} = \mathcal{L}_{\text{prox}} + \mathcal{L}_{\text{stance}} + \mathcal{L}_{\text{news}}$.
+
+### 16.2 Indic NLP, Binding, RL, Anomaly & Graph Algorithms
+- **MuRIL Sentiment (`muril_head.py`):** `google/muril-base-cased` 4-class Transformer + rule-anchored `mr`/`hi`/`en` marker classifier outputting polarity $\in [-1.0, 1.0]$.
+- **Triton ONNX Offload (`triton_client.py`, `export_models.py`):** Serves `muril_encoder`, `stgnn_forecaster`, and `fang_joint` ONNX graphs over gRPC with CPU `onnxruntime` fallback.
+- **SemIf-OpenJev Primitives (`irf_binding/engine.py`, `src/savi/open_jev/engine.py`):** Discrete decision mapping on semantic similarity $S_{\text{sim}}$: $\ge 0.90 \to \text{Choice}$, $< 0.70 \to \text{Noul}$, $[0.70, 0.90) \to \text{Score}$.
+- **Extended Isolation Forest / Isolation Rainforest (`src/savi/anomaly/isolation_rainforest.py`):** Oblique hyperplane splits $(\vec{x}-\vec{p})\cdot\vec{n}\le 0$, $c(n)=2(\ln(n-1)+\gamma_E)-\frac{2(n-1)}{n}$, anomaly score $s(x,n)=2^{-\mathbb{E}[h(x)]/c(n)}$.
+- **Louvain Community Detection (`src/savi/graph/louvain.py`):** Maximizes modularity $Q = \frac{1}{2m} \sum_{i,j}[A_{ij} - \frac{k_i k_j}{2m}]\delta(c_i, c_j)$.
+- **PPO Adaptive Scraper (`src/savi/ingestion/ppo_controller.py`):** Actor-Critic neural policy with GAE advantage estimation and clipped surrogate objective.
+- **SAVI Analytical Suite (`src/savi/metrics/savi_suite.py`):** Sentiment Dynamics $S_{\text{dyn}}(t)$, Factual Accuracy $A_{\text{score}}$, Logical Validation $V_{\text{index}}$, and News Impact Index $I_{\text{impact}}$.
+
+---
+
+## 17. Database Briefing (PostgreSQL 16, Alembic 001–006, Neo4j 5, Redis 7, Qdrant)
+
+- **PostgreSQL 16 (`eureka.models.orm` + `eureka.db.models` + `migration_ownership`):**
+  - **40 Core & Domain ORM Tables:** CQRS ingestion & binding (`source_registry`, `ingestion_runs`, `raw_events`, `normalized_records`, `canonical_events`, `event_source_links`, `binding_decisions`, `fact_check_tickets`, `pillar_score_snapshots`, `human_review_actions`, `outbox_events`), Maharashtra geography & reporting (`divisions` [9], `districts` [36], `district_aliases` [16], `district_adjacency` [73], `departments` [21], `information_offices` [45], `users`, `report_parameters` [51], `report_periods`, `report_submissions`, `report_entries`, `entry_social_metrics`, `scoring_config_versions`), Copilot audit (`agent_runs`, `agent_tool_calls`, `copilot_feedback`), Dashboard & transcription (`district_positions`, `scheme_hoardings`, `clippings`, `social_posts`, `tv_clips`, `ticker_items`, `webauthn_credentials`, `transcript_segments`), and Nirdeshak v2 extraction (`extracted_entities`, `entity_mentions`, `extracted_relations`, `extraction_checkpoints` with `pg_trgm`/`btree_gin` GIN indexes).
+  - **Reporting Flat Table:** `media_events` (`eureka.db.models.MediaEvent`).
+  - **Migration Security Ledger Tables:** `_alembic_object_ownership`, `_alembic_ownership_journal`, `_alembic_consumed_tokens`.
+  - **Alembic Chain:** `001_initial_schema` $\to$ `002_copilot_audit` $\to$ `003_meeting_changes_foundation` $\to$ `004_text_search_and_extraction` $\to$ `005_harmonize_domain_schema` $\to$ `006_reconcile_ownership`.
+- **Neo4j 5.x (`neo4j_driver.py`, `tasks/outbox_tasks.py`):** Graph projections (`District`, `Department`, `CanonicalEvent`, `Release`, `Claim`) synchronized via transactional outbox `UNWIND` Cypher batches.
+- **Redis 7 (`celery_app.py`):** Broker `/0` & backend `/1` powering 5 Celery queues (`default`, `quad_ingestion`, `irf_binding`, `processor`, `outbox`) + Beat schedules (`poll-outbox-events-every-5s`, `calculate-100-point-index-every-15m`).
+- **Qdrant (`copilot/memory.py`):** Officer preference vector store via `mem0ai` with HMAC-SHA256 user IDs.
+
+---
+
+## 18. Complete File-by-File Codebase Briefing
+
+| Directory / File | Responsibility |
+|---|---|
+| `backend/src/eureka/core/` (`config.py`, `database.py`, `db_resolution.py`, `migration_ownership.py`, `exceptions.py`, `reference_data.py`, `celery_app.py`, `neo4j_driver.py`) | Runtime settings, SQLAlchemy async/sync engines, fail-closed DB safety & ledger locks, `DataValidationError`, locked 36-district `MH-01`–`MH-36` registry, Celery & Neo4j drivers. |
+| `backend/src/eureka/models/` (`base.py`, `enums.py`, `orm.py`, `schemas.py`, `entities.py`) & `db/` (`models.py`, `seeder.py`) | 40 ORM tables, `MediaEvent` table, Pydantic API schemas, enums, and domain seeding helpers. |
+| `backend/src/eureka/scoring/` (`scoring_engine.py`, `scoring_tasks.py`) & `tasks/scoring_tasks.py` | Strict `[0.0, 1.0]` three-pillar engine ($S = 0.35 P_1 + 0.35 P_2 + 0.30 P_3$), CSV & PostgreSQL window scoring, 36-district rollups, Celery scoring tasks. |
+| `backend/src/eureka/api/` (`main.py`, `auth.py`, `jobs_router.py`, `reports_router.py`, `routers/*`) | FastAPI entrypoint, JWT/WebAuthn RBAC, and REST endpoints for health, scoring, conclusions, graph, QUAD ingestion, Hermes, foundation dashboards, and transcription. |
+| `backend/src/eureka/quad_ingestion/` & `irf_binding/` | Multi-lane API/Crawl4AI/CSV ingestion, HTML/script normalization (`TextNormalizer`), and `SemIfOpenJevBindingEngine`. |
+| `backend/src/eureka/processor/` (`stgnn_*`, `muril_*`, `export_models.py`, `triton_client.py`, `ipcs_adapter.py`) | `EurekaA3TGCN` training/inference, PyG 36-district dataset prep, MuRIL sentiment, ONNX export & Triton gRPC client, IPCS stub. |
+| `backend/src/eureka/hermes/`, `llm/`, `services/`, `conclusion/`, `workers/`, `tasks/` | Hermes orchestrator & collector sign-off tools, Gemini Indic translation & Groq/cloud evaluation, Gemini audio transcription, outbox CDC workers & batch Neo4j projection. |
+| `backend/src/eureka/copilot/` | Nirdeshak v4 AI Copilot: dual-path fast/C1 generative UI streaming, OpenUI ViewSpecs, 5-point `ClaimVerifier`, hybrid PG trigram + Neo4j subgraph retrieval, Mem0 memory, audit logging. |
+| `backend/alembic/` & `backend/scripts/` & `backend/tests/` | Migrations `001`–`006`, DB/Neo4j bootstrap (`init_databases.py`, `multiply_database.py`, `NEWS_API.py`), and 26 pytest suites. |
+| `fang-algo/` & `src/savi/` (mirrored in `frontend/MCC/src/savi/`) | FANG multi-task Bi-LSTM/proximity/stance/veracity modules; SAVI GLU-CNN + Spectral GCN, Isolation Rainforest, Louvain modularity, PPO scraper controller, Open-Jev engine, SAVI analytical suite. |
+| `deploy/` & `docker/` & `docs/` | Systemd units, Nginx/Cloudflare Tunnel configs, Docker Compose stacks, audit reports (`docs/audits/*`), and server readiness package (`docs/deployment/*`). |
+| `frontend/MCC/` (`src/app/*`, `src/components/*`, `src/lib/*`, `src/stores/*`, `tests/*`) | Next.js 16 / React 19 Command Center cockpit, 2D vector GIS map, edge JWT/proxy handlers, Nirdeshak Copilot UI, WebAuthn client, and PDF telemetry export. |

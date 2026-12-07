@@ -22,59 +22,28 @@ GOOGLE_STUDIO_API_KEY = os.environ.get("GOOGLE_STUDIO_API_KEY")
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
 GEMINI_ENDPOINT = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
 
-# Standard district mapping for deterministic code extraction fallback
-DISTRICT_CODE_MAP = {
-    "mumbai city": "MH-01",
-    "mumbai suburban": "MH-02",
-    "thane": "MH-03",
-    "palghar": "MH-04",
-    "raigad": "MH-05",
-    "ratnagiri": "MH-06",
-    "sindhudurg": "MH-07",
-    "kolhapur": "MH-09",
-    "sangli": "MH-10",
-    "satara": "MH-11",
-    "pune": "MH-12",
-    "solapur": "MH-13",
-    "ahmednagar": "MH-14",
-    "ahilyanagar": "MH-14",
-    "nashik": "MH-15",
-    "dhule": "MH-16",
-    "nandurbar": "MH-17",
-    "jalgaon": "MH-18",
-    "chhatrapati sambhajinagar": "MH-19",
-    "aurangabad": "MH-19",
-    "jalna": "MH-20",
-    "parbhani": "MH-21",
-    "hingoli": "MH-22",
-    "beed": "MH-23",
-    "latur": "MH-24",
-    "nanded": "MH-25",
-    "dharashiv": "MH-26",
-    "osmanabad": "MH-26",
-    "buldhana": "MH-27",
-    "akola": "MH-28",
-    "washim": "MH-29",
-    "amravati": "MH-30",
-    "yavatmal": "MH-31",
-    "wardha": "MH-32",
-    "nagpur": "MH-33",
-    "chandrapur": "MH-34",
-    "bhandara": "MH-35",
-    "gondia": "MH-36",
-    "gadchiroli": "MH-37",
-    # Devanagari Marathi names
-    "मुंबई": "MH-01", "ठाणे": "MH-03", "पालघर": "MH-04", "रायगड": "MH-05",
-    "रत्नागिरी": "MH-06", "सिंधुदुर्ग": "MH-07", "कोल्हापूर": "MH-09", "सांगली": "MH-10",
-    "सातारा": "MH-11", "पुणे": "MH-12", "सोलापूर": "MH-13", "अहिल्यानगर": "MH-14",
-    "अहमदनगर": "MH-14", "नाशिक": "MH-15", "धुळे": "MH-16", "नंदुरबार": "MH-17",
-    "जळगाव": "MH-18", "छत्रपती संभाजीनगर": "MH-19", "संभाजीनगर": "MH-19", "औरंगाबाद": "MH-19",
-    "जालना": "MH-20", "परभणी": "MH-21", "हिंगोली": "MH-22", "बीड": "MH-23",
-    "लातूर": "MH-24", "नांदेड": "MH-25", "धाराशिव": "MH-26", "उस्मानाबाद": "MH-26",
-    "बुलढाणा": "MH-27", "अकोला": "MH-28", "वाशिम": "MH-29", "अमरावती": "MH-30",
-    "यवतमाळ": "MH-31", "वर्धा": "MH-32", "नागपूर": "MH-33", "चंद्रपूर": "MH-34",
-    "भंडारा": "MH-35", "गोंदिया": "MH-36", "गडचिरोली": "MH-37",
-}
+from eureka.core.reference_data import DISTRICTS, DISTRICT_ALIASES
+
+# Canonical 36-district mapping (MH-01 to MH-36) derived from authoritative reference_data
+DISTRICT_CODE_MAP: Dict[str, str] = {}
+for _code, _div, _name_en, _name_mr, _former in DISTRICTS:
+    DISTRICT_CODE_MAP[_name_en.strip().lower()] = _code
+    DISTRICT_CODE_MAP[_name_mr.strip()] = _code
+    if _former:
+        DISTRICT_CODE_MAP[_former.strip().lower()] = _code
+
+for _alias_text, _alias_code, _lang, _kind in DISTRICT_ALIASES:
+    DISTRICT_CODE_MAP[_alias_text.strip().lower()] = _alias_code
+    DISTRICT_CODE_MAP[_alias_text.strip()] = _alias_code
+
+# Common short Marathi/Devanagari variants aligned to canonical MH-01..MH-36
+DISTRICT_CODE_MAP.update({
+    "मुंबई": "MH-01",
+    "अहमदनगर": "MH-25",
+    "संभाजीनगर": "MH-17",
+    "औरंगाबाद": "MH-17",
+    "उस्मानाबाद": "MH-14",
+})
 
 SYS_PROMPT = (
     "You are the Principal Indic Computational Linguist and Normalization Engine for the "

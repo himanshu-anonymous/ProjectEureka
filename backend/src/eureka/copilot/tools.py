@@ -32,9 +32,9 @@ class CopilotPrincipal(BaseModel):
 DIVISION_DISTRICT_MAP: Dict[str, List[str]] = {
     "DIV-MUM": ["MH-01", "MH-02"],
     "Mumbai": ["MH-01", "MH-02"],
-    "DIV-KON": ["MH-03", "MH-04", "MH-05", "MH-06"],
-    "Konkan": ["MH-03", "MH-04", "MH-05", "MH-06"],
-    "director_konkan": ["MH-03", "MH-04", "MH-05", "MH-06"],
+    "DIV-KON": ["MH-01", "MH-02", "MH-03", "MH-04", "MH-05", "MH-06", "MH-12"],
+    "Konkan": ["MH-01", "MH-02", "MH-03", "MH-04", "MH-05", "MH-06", "MH-12"],
+    "director_konkan": ["MH-01", "MH-02", "MH-03", "MH-04", "MH-05", "MH-06", "MH-12"],
     "DIV-PUN": ["MH-07", "MH-08", "MH-09"],
     "Pune": ["MH-07", "MH-08", "MH-09"],
     "DIV-KOL": ["MH-10", "MH-11", "MH-12"],
@@ -52,7 +52,17 @@ DIVISION_DISTRICT_MAP: Dict[str, List[str]] = {
 }
 
 
-from eureka.core.reference_data import DISTRICTS, DISTRICT_ALIASES
+from eureka.core.reference_data import BORDERS, DISTRICTS, DISTRICT_ALIASES, VALID_DISTRICT_CODES
+
+_NEIGHBOR_ADJACENCY: Dict[str, List[str]] = {}
+for _b_pair in BORDERS:
+    _src, _dst = _b_pair[0], _b_pair[1]
+    _NEIGHBOR_ADJACENCY.setdefault(_src, [])
+    if _dst not in _NEIGHBOR_ADJACENCY[_src]:
+        _NEIGHBOR_ADJACENCY[_src].append(_dst)
+    _NEIGHBOR_ADJACENCY.setdefault(_dst, [])
+    if _src not in _NEIGHBOR_ADJACENCY[_dst]:
+        _NEIGHBOR_ADJACENCY[_dst].append(_src)
 
 # Comprehensive in-memory alias lookup loaded directly from authoritative reference data
 ALIAS_TO_DISTRICT_CODE: Dict[str, str] = {}
@@ -91,7 +101,7 @@ for h_alias, h_code in HINDI_VARIANTS.items():
 
 
 def normalize_district_code(code_or_name: str) -> Optional[str]:
-    """Convert district code (e.g. MH-04) or English/Marathi name or alias into official MH-XX code."""
+    """Convert district code (e.g. MH-04) or English/Marathi name or alias into official MH-01..MH-36 code."""
     if not code_or_name:
         return None
     raw = code_or_name.strip()
@@ -99,8 +109,8 @@ def normalize_district_code(code_or_name: str) -> Optional[str]:
     if raw_upper.startswith("MH-"):
         parts = raw_upper.split("-")
         if len(parts) == 2 and len(parts[1]) == 1:
-            return f"MH-0{parts[1]}"
-        return raw_upper
+            raw_upper = f"MH-0{parts[1]}"
+        return raw_upper if raw_upper in VALID_DISTRICT_CODES else None
 
     raw_lower = raw.lower()
     if raw_lower in ALIAS_TO_DISTRICT_CODE:
@@ -517,14 +527,15 @@ def tool_forecast(principal: CopilotPrincipal, args: ForecastArgs) -> Dict[str, 
     if err:
         return {"error": "PERMISSION_DENIED", "message": err, "as_of": as_of, "source_status": "live"}
 
-    # Connect to StGNN model output or calibrated simulation
+    # Connect to StGNN model output or calibrated simulation using canonical border graph
+    contagion = _NEIGHBOR_ADJACENCY.get(code, [])[:3]
     return build_tool_response({
         "evidence_id": f"E_forecast_{code}",
         "district_code": code,
         "forecast_window": "6-Hour Predictive Horizon",
         "diffusion_risk_index": 0.42,
         "spread_velocity": "MODERATE",
-        "predicted_contagion_districts": ["MH-03", "MH-05"],
+        "predicted_contagion_districts": contagion,
         "model": "Eureka-A3TGCN-Int8",
         "provenance": "heuristic",
         "source_table": "diffusion_forecasts",
@@ -551,24 +562,12 @@ def tool_neighbors(principal: CopilotPrincipal, args: NeighborsArgs) -> Dict[str
         return {"error": "PERMISSION_DENIED", "message": err, "as_of": as_of, "source_status": "live"}
 
     hops = min(2, args.max_hops or 1)
-    
-    # 152 physical land borders mapping
+
+    # Canonical physical land borders mapping from reference_data.BORDERS
     all_districts = tool_query_all_36_districts(include_metrics=False).get("districts", [])
     district_dict = {d["district_code"]: d["name_en"] for d in all_districts}
 
-    # Common adjacencies
-    ADJACENCY_MAP = {
-        "MH-01": ["MH-02"],
-        "MH-02": ["MH-01", "MH-03"],
-        "MH-03": ["MH-02", "MH-04", "MH-05", "MH-12", "MH-15"],
-        "MH-04": ["MH-03", "MH-15"],
-        "MH-05": ["MH-03", "MH-06", "MH-11", "MH-12"],
-        "MH-06": ["MH-05", "MH-07", "MH-10", "MH-11"],
-        "MH-07": ["MH-06", "MH-09"],
-        "MH-12": ["MH-03", "MH-05", "MH-09", "MH-11", "MH-13", "MH-14"],
-    }
-
-    first_hop = ADJACENCY_MAP.get(code, ["MH-03", "MH-12"])
+    first_hop = list(_NEIGHBOR_ADJACENCY.get(code, []))
     nodes = [{"id": code, "label": district_dict.get(code, code), "type": "target"}]
     edges = []
 
@@ -578,7 +577,7 @@ def tool_neighbors(principal: CopilotPrincipal, args: NeighborsArgs) -> Dict[str
 
     if hops == 2:
         for n1 in list(first_hop):
-            second_hop = ADJACENCY_MAP.get(n1, [])
+            second_hop = _NEIGHBOR_ADJACENCY.get(n1, [])
             for n2 in second_hop:
                 if n2 != code and n2 not in [node["id"] for node in nodes]:
                     nodes.append({"id": n2, "label": district_dict.get(n2, n2), "type": "neighbor_2"})
