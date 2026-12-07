@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getBackendEndpoint } from '@/lib/backendClient';
+import { getBackendEndpoint, lookupDistrictMeta } from '@/lib/backendClient';
 import { verifyAuthToken } from '@/lib/jwt';
 import { MOCK_USERS } from '@/lib/serverData';
 import { INITIAL_DISTRICTS, INITIAL_INCIDENTS } from '@/data/dashboardData';
@@ -25,6 +25,31 @@ export interface ResolvedOfficer {
   district_code?: string;
   district?: string;
   division?: string;
+}
+
+async function fetchBackendTokenFromApi(officer: {
+  username: string;
+  role: string;
+  district_code?: string;
+}): Promise<string | null> {
+  try {
+    const tokenRes = await fetch(getBackendEndpoint('api/v1/auth/token'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: officer.username,
+        role: officer.role,
+        district_code: officer.district_code || null,
+      }),
+      signal: AbortSignal.timeout(3000),
+    });
+
+    if (tokenRes.ok) {
+      const data = await tokenRes.json();
+      return data.access_token || null;
+    }
+  } catch {}
+  return null;
 }
 
 async function createDirectBackendToken(officer: { username: string; role: string; district_code?: string }): Promise<string> {
@@ -72,54 +97,37 @@ async function resolveOfficerAndToken(request: NextRequest): Promise<{ token: st
   const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
   const tokenToVerify = bearerToken || request.cookies.get('maha_auth_token')?.value;
 
+function buildOfficerFromUser(u: Record<string, any>): ResolvedOfficer {
+  const role = BACKEND_ROLE_MAP[u.role] || (u.role as string) || 'DG State Admin';
+  const rawDistrict = typeof u.district === 'string' ? u.district.trim() : '';
+  let districtCode = 'MH-01';
+  if (/^MH-\d{2}$/i.test(rawDistrict)) {
+    districtCode = rawDistrict.toUpperCase();
+  } else if (rawDistrict && rawDistrict.toLowerCase() !== 'all') {
+    const meta = lookupDistrictMeta(rawDistrict);
+    if (meta.code !== 'MH-00') {
+      districtCode = meta.code;
+    }
+  }
+  return {
+    username: u.username || 'admin',
+    role,
+    district_code: districtCode,
+    district: rawDistrict || 'Mumbai City',
+    division: u.division || 'Konkan',
+  };
+}
+
   if (tokenToVerify) {
     const verified = await verifyAuthToken(tokenToVerify);
     if (verified.valid && verified.payload?.user) {
-      const u = verified.payload.user;
-      const role = BACKEND_ROLE_MAP[u.role] || (u.role as string) || 'DG State Admin';
-      const districtCode =
-        u.district === 'Thane'
-          ? 'MH-04'
-          : u.district === 'Palghar'
-          ? 'MH-03'
-          : u.district === 'Pune'
-          ? 'MH-12'
-          : u.district === 'Nagpur'
-          ? 'MH-31'
-          : 'MH-01';
-
-      officer = {
-        username: u.username || 'admin',
-        role,
-        district_code: districtCode,
-        district: u.district || 'Mumbai City',
-        division: u.division || 'Konkan',
-      };
+      officer = buildOfficerFromUser(verified.payload.user);
     }
   } else {
     const userCookie = request.cookies.get('maha_auth_user')?.value;
     if (userCookie) {
       try {
-        const u = JSON.parse(userCookie);
-        const role = BACKEND_ROLE_MAP[u.role] || (u.role as string) || 'DG State Admin';
-        const districtCode =
-          u.district === 'Palghar'
-            ? 'MH-03'
-            : u.district === 'Thane'
-            ? 'MH-04'
-            : u.district === 'Pune'
-            ? 'MH-12'
-            : u.district === 'Nagpur'
-            ? 'MH-31'
-            : 'MH-01';
-
-        officer = {
-          username: u.username || 'admin',
-          role,
-          district_code: districtCode,
-          district: u.district || 'Mumbai City',
-          division: u.division || 'Konkan',
-        };
+        officer = buildOfficerFromUser(JSON.parse(userCookie));
       } catch {}
     }
   }
@@ -129,19 +137,7 @@ async function resolveOfficerAndToken(request: NextRequest): Promise<{ token: st
     token = await createDirectBackendToken(officer);
   } catch (err) {
     console.error('Failed to generate direct backend token:', err);
-    try {
-      const tokenRes = await fetch(getBackendEndpoint('api/v1/auth/token'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(officer),
-        signal: AbortSignal.timeout(3000),
-      });
-
-      if (tokenRes.ok) {
-        const data = await tokenRes.json();
-        token = data.access_token || null;
-      }
-    } catch {}
+    token = await fetchBackendTokenFromApi(officer);
   }
 
   return { token, officer };
@@ -981,18 +977,17 @@ async function proxyToFastApi(
     let currentBackendToken = backendToken;
 
     if (finalBackendRes.status === 401) {
-      console.warn(`FastAPI returned 401 for ${subpath}, auto-refreshing token and retrying...`);
-      currentBackendToken = await createDirectBackendToken({
-        username: 'admin',
-        role: 'DG State Admin',
-        district_code: 'MH-01',
-      });
-      headers['Authorization'] = `Bearer ${currentBackendToken}`;
-      finalBackendRes = await fetch(targetUrl, {
-        method,
-        headers,
-        body,
-      });
+      console.warn(`FastAPI returned 401 for ${subpath}, auto-refreshing backend token via /api/v1/auth/token and retrying...`);
+      const refreshedToken = await fetchBackendTokenFromApi(officer);
+      if (refreshedToken) {
+        currentBackendToken = refreshedToken;
+        headers['Authorization'] = `Bearer ${refreshedToken}`;
+        finalBackendRes = await fetch(targetUrl, {
+          method,
+          headers,
+          body,
+        });
+      }
     }
 
     if (!finalBackendRes.ok) {
@@ -1003,6 +998,60 @@ async function proxyToFastApi(
         return NextResponse.json({ status: 'recorded' }, { status: 200 });
       }
       if (subpath === 'query') {
+        if (finalBackendRes.status === 403) {
+          let detail = 'Open UI Copilot is disabled on the backend instance (COPILOT_ENABLED=false).';
+          try {
+            const errJson = await finalBackendRes.json();
+            if (errJson?.detail) detail = String(errJson.detail);
+          } catch {}
+          const noticeText = `<Callout type="warning" message=${JSON.stringify(`Copilot Disabled on Backend (HTTP 403): ${detail}`)} />`;
+          const encoder = new TextEncoder();
+          const disabledStream = new ReadableStream({
+            start(controller) {
+              const events = [
+                `event: status\ndata: ${JSON.stringify({ step: 'init', message: 'Checking backend Copilot status...', language: 'en' })}\n\n`,
+                `event: chunk\ndata: ${JSON.stringify({ text: noticeText })}\n\n`,
+                `event: done\ndata: ${JSON.stringify({
+                  run_id: 'copilot-disabled-' + Date.now(),
+                  source_status: 'unavailable',
+                  as_of: new Date().toISOString(),
+                  fallback: true,
+                  abstained: true,
+                  confidence: 'Low',
+                  engine: 'DGIPR Copilot Disabled Notice (HTTP 403)',
+                  model_id: 'unavailable',
+                  view_spec: {
+                    version: '1.0',
+                    title: 'Nirdeshak Service Disabled on Backend',
+                    components: [
+                      {
+                        component: 'Callout',
+                        type: 'warning',
+                        message: `Copilot Disabled on Backend (HTTP 403): ${detail}`,
+                      },
+                    ],
+                  },
+                  claims: [],
+                  gaps: [detail],
+                  follow_ups: [],
+                  evidence_pack: { items: [] },
+                  timings: { total_ms: 1, tools_executed: [] },
+                })}\n\n`,
+              ];
+              for (const ev of events) controller.enqueue(encoder.encode(ev));
+              controller.close();
+            },
+          });
+          return new Response(disabledStream, {
+            status: 200,
+            headers: {
+              'Content-Type': 'text/event-stream; charset=utf-8',
+              'Cache-Control': 'no-cache, no-transform',
+              'Connection': 'keep-alive',
+              'X-Accel-Buffering': 'no',
+            },
+          });
+        }
         throw new Error(`FastAPI copilot backend returned HTTP ${finalBackendRes.status}: ${finalBackendRes.statusText}`);
       }
     }

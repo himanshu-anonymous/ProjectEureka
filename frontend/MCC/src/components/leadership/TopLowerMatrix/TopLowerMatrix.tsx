@@ -56,45 +56,27 @@ export const TopLowerMatrix: React.FC = () => {
     // Sort pool by CPI descending
     const sorted = [...pool].sort((a, b) => b.cpi - a.cpi);
 
-    if (sorted.length <= 5) {
-      return sorted.map((d, index) => ({
-        id: d.id,
-        rank: d.rank,
-        name: d.name,
-        division: d.division,
-        event: d.releases * 3 + Math.round(d.cpi * 1.5),
-        category: DISTRICT_CATEGORIES[d.id] || 'District Dev',
-        extreme: (index < Math.ceil(sorted.length / 2) ? 'Top High' : 'Lower Band') as 'Top High' | 'Lower Band',
-        metricPercent: Math.round(d.cpi),
-        cpi: d.cpi,
-      }));
-    }
+    // Prevent overlap when fewer than 10 districts match (e.g. 7 Konkan districts)
+    const topCount = sorted.length < 10 ? Math.ceil(sorted.length / 2) : 5;
+    const topSource = sorted.slice(0, topCount);
+    const bottomSource = (sorted.length < 10 ? sorted.slice(topCount) : sorted.slice(-5)).slice().reverse();
 
-    const top5 = sorted.slice(0, 5).map((d) => ({
+    const toMatrixRow = (d: (typeof sorted)[number], extreme: 'Top High' | 'Lower Band'): MatrixRow => ({
       id: d.id,
       rank: d.rank,
       name: d.name,
       division: d.division,
-      event: d.releases * 3 + Math.round(d.cpi * 1.5),
-      category: DISTRICT_CATEGORIES[d.id] || 'District Dev',
-      extreme: 'Top High' as const,
+      event: d.releases * (extreme === 'Top High' ? 3 : 2) + Math.round(d.cpi * (extreme === 'Top High' ? 1.5 : 0.8)),
+      category: DISTRICT_CATEGORIES[d.id] || (extreme === 'Top High' ? 'District Dev' : 'Field Welfare'),
+      extreme,
       metricPercent: Math.round(d.cpi),
       cpi: d.cpi,
-    }));
+    });
 
-    const bottom5 = sorted.slice(-5).reverse().map((d) => ({
-      id: d.id,
-      rank: d.rank,
-      name: d.name,
-      division: d.division,
-      event: d.releases * 2 + Math.round(d.cpi * 0.8),
-      category: DISTRICT_CATEGORIES[d.id] || 'Field Welfare',
-      extreme: 'Lower Band' as const,
-      metricPercent: Math.round(d.cpi),
-      cpi: d.cpi,
-    }));
-
-    return [...top5, ...bottom5];
+    return [
+      ...topSource.map((d) => toMatrixRow(d, 'Top High')),
+      ...bottomSource.map((d) => toMatrixRow(d, 'Lower Band')),
+    ];
   }, [districts, selectedDivision]);
 
   const displayedRows = matrixData.filter((r) => {
@@ -208,7 +190,7 @@ export const TopLowerMatrix: React.FC = () => {
 
                 return (
                   <tr
-                    key={row.name}
+                    key={`${row.extreme}-${row.id}`}
                     role="button"
                     tabIndex={0}
                     onClick={() => setSelectedDistrictId(row.id)}

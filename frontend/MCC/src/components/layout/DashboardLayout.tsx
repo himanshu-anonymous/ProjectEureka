@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
@@ -89,15 +89,29 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
   }, [setIsBigScreen]);
 
-  useEffect(() => {
-    checkAuth();
-  }, [checkAuth]);
+  const hasRedirectedRef = useRef(false);
 
   useEffect(() => {
-    if (authInitialized && !isAuthenticated) {
-      router.replace('/login');
+    if (pathname === '/login') return;
+    if (!authInitialized) {
+      checkAuth();
     }
-  }, [authInitialized, isAuthenticated, router]);
+  }, [authInitialized, checkAuth, pathname]);
+
+  useEffect(() => {
+    if (pathname === '/login') return;
+    if (isAuthenticated) {
+      hasRedirectedRef.current = false;
+      return;
+    }
+    if (authInitialized && !isAuthenticated && !hasRedirectedRef.current) {
+      const timer = setTimeout(() => {
+        hasRedirectedRef.current = true;
+        router.replace('/login');
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+  }, [authInitialized, isAuthenticated, pathname, router]);
 
   // Dismiss toast after 4 seconds
   useEffect(() => {
@@ -138,7 +152,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                 : 'overflow-y-auto overflow-x-hidden p-2 sm:p-3 xl:p-4 pb-6 sm:pb-8'
             }`}
           >
-            {isVerifyingAuth ? getRouteSkeleton(pathname || '/') : children}
+            {isVerifyingAuth || !isAuthenticated ? getRouteSkeleton(pathname || '/') : children}
           </main>
         </div>
 
