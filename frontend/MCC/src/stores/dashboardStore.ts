@@ -117,11 +117,15 @@ interface DashboardStore {
   setMobileMenuOpen: (open: boolean) => void;
   copilotOpen: boolean;
   setCopilotOpen: (open: boolean) => void;
+  isBigScreen: boolean;
+  setIsBigScreen: (big: boolean) => void;
+  toggleBigScreen: () => void;
 }
 
 // Internal sequence and timer tracking to debounce and prevent overlapping filter transitions
 let filterRequestSeq = 0;
 let filterTimeout: NodeJS.Timeout | null = null;
+let inFlightCheckAuth: Promise<void> | null = null;
 
 export const useDashboardStore = create<DashboardStore>((set, get) => ({
   // Authentication Defaults
@@ -178,84 +182,94 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
   },
 
   checkAuth: async () => {
-    // Check via API with JWT verification (strict 12-hour TTL validation)
-    try {
-      const storedToken = typeof window !== 'undefined' ? localStorage.getItem('maha_auth_token') : null;
-      const headers: Record<string, string> = {};
-      if (storedToken) {
-        headers['Authorization'] = `Bearer ${storedToken}`;
-      }
+    if (inFlightCheckAuth) {
+      return inFlightCheckAuth;
+    }
 
-      const res = await fetch('/api/auth/me', { headers });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.authenticated && data.user) {
-          try {
-            localStorage.setItem('maha_auth_user', JSON.stringify(data.user));
-          } catch {}
-
-          set({
-            isAuthenticated: true,
-            authInitialized: true,
-            currentUser: data.user,
-            authToken: storedToken || null,
-            userRole: data.user.role,
-            selectedDivision: data.user.division,
-            selectedDistrictId: data.user.district === 'All' ? 'thane' : data.user.district.toLowerCase(),
-          });
-          get().fetchAllData();
-          return;
+    inFlightCheckAuth = (async () => {
+      // Check via API with JWT verification (strict 12-hour TTL validation)
+      try {
+        const storedToken = typeof window !== 'undefined' ? localStorage.getItem('maha_auth_token') : null;
+        const headers: Record<string, string> = {};
+        if (storedToken) {
+          headers['Authorization'] = `Bearer ${storedToken}`;
         }
-      } else if (res.status === 401) {
-        // Explicit 401: JWT expired (>12-hour TTL) or signature invalid
-        try {
-          localStorage.removeItem('maha_auth_user');
-          localStorage.removeItem('maha_auth_token');
-        } catch {}
-        set({ isAuthenticated: false, authInitialized: true, currentUser: null, authToken: null });
-        return;
-      }
-    } catch {}
 
-    // Fallback to localStorage only if network error occurred, while validating officer names
-    try {
-      const stored = localStorage.getItem('maha_auth_user');
-      const storedToken = localStorage.getItem('maha_auth_token');
-      if (stored && storedToken) {
-        let user: AuthUser = JSON.parse(stored);
-        if (
-          user.name.includes('Chavan') ||
-          user.name.includes('Sanjay') ||
-          user.name.includes('Patil') ||
-          user.name.includes('Deshmukh') ||
-          user.name.includes('Shinde')
-        ) {
-          localStorage.removeItem('maha_auth_user');
-          localStorage.removeItem('maha_auth_token');
-        } else {
-          if (user.username === 'admin' || user.name.includes('Gokhale')) {
-            user.name = 'Kishor Gangurde';
-            user.marathiName = 'किशोर गांगुर्डे';
-            user.avatarInitials = 'KG';
-            user.designation = 'Director General & KRA Nodal Officer, DGIPR Maharashtra';
-            try { localStorage.setItem('maha_auth_user', JSON.stringify(user)); } catch {}
+        const res = await fetch('/api/auth/me', { headers });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.authenticated && data.user) {
+            try {
+              localStorage.setItem('maha_auth_user', JSON.stringify(data.user));
+            } catch {}
+
+            set({
+              isAuthenticated: true,
+              authInitialized: true,
+              currentUser: data.user,
+              authToken: storedToken || null,
+              userRole: data.user.role,
+              selectedDivision: data.user.division,
+              selectedDistrictId: data.user.district === 'All' ? 'thane' : data.user.district.toLowerCase(),
+            });
+            get().fetchAllData();
+            return;
           }
-          set({
-            isAuthenticated: true,
-            authInitialized: true,
-            currentUser: user,
-            authToken: storedToken,
-            userRole: user.role,
-            selectedDivision: user.division,
-            selectedDistrictId: user.district === 'All' ? 'thane' : user.district.toLowerCase(),
-          });
-          get().fetchAllData();
+        } else if (res.status === 401) {
+          // Explicit 401: JWT expired (>12-hour TTL) or signature invalid
+          try {
+            localStorage.removeItem('maha_auth_user');
+            localStorage.removeItem('maha_auth_token');
+          } catch {}
+          set({ isAuthenticated: false, authInitialized: true, currentUser: null, authToken: null });
           return;
         }
-      }
-    } catch {}
+      } catch {}
 
-    set({ isAuthenticated: false, authInitialized: true, currentUser: null, authToken: null });
+      // Fallback to localStorage only if network error occurred, while validating officer names
+      try {
+        const stored = localStorage.getItem('maha_auth_user');
+        const storedToken = localStorage.getItem('maha_auth_token');
+        if (stored && storedToken) {
+          const user: AuthUser = JSON.parse(stored);
+          if (
+            user.name.includes('Chavan') ||
+            user.name.includes('Sanjay') ||
+            user.name.includes('Patil') ||
+            user.name.includes('Deshmukh') ||
+            user.name.includes('Shinde')
+          ) {
+            localStorage.removeItem('maha_auth_user');
+            localStorage.removeItem('maha_auth_token');
+          } else {
+            if (user.username === 'admin' || user.name.includes('Gokhale')) {
+              user.name = 'Kishor Gangurde';
+              user.marathiName = 'किशोर गांगुर्डे';
+              user.avatarInitials = 'KG';
+              user.designation = 'Director General & KRA Nodal Officer, DGIPR Maharashtra';
+              try { localStorage.setItem('maha_auth_user', JSON.stringify(user)); } catch {}
+            }
+            set({
+              isAuthenticated: true,
+              authInitialized: true,
+              currentUser: user,
+              authToken: storedToken,
+              userRole: user.role,
+              selectedDivision: user.division,
+              selectedDistrictId: user.district === 'All' ? 'thane' : user.district.toLowerCase(),
+            });
+            get().fetchAllData();
+            return;
+          }
+        }
+      } catch {}
+
+      set({ isAuthenticated: false, authInitialized: true, currentUser: null, authToken: null });
+    })().finally(() => {
+      inFlightCheckAuth = null;
+    });
+
+    return inFlightCheckAuth;
   },
 
   setUserRole: (role) => {
@@ -759,8 +773,8 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
 
       const toastMsg =
         wireItem.sentiment === 'Negative'
-          ? `⚠️ News Wire Ingested for ${effectiveDistrict}: Negative sentiment registered. New Misinformation Ticket opened.`
-          : `✅ News Wire Ingested for ${effectiveDistrict}: Sentiment index +${sentShift}% registered.`;
+          ? `News Wire Ingested for ${effectiveDistrict}: Negative sentiment registered. New Misinformation Ticket opened.`
+          : `News Wire Ingested for ${effectiveDistrict}: Sentiment index +${sentShift}% registered.`;
 
       return {
         ocrFeed: [wireItem, ...state.ocrFeed],
@@ -780,5 +794,18 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
   setMobileMenuOpen: (mobileMenuOpen) => set({ mobileMenuOpen }),
   copilotOpen: false,
   setCopilotOpen: (open: boolean) => set({ copilotOpen: open }),
+  isBigScreen: false,
+  setIsBigScreen: (isBigScreen) => set({ isBigScreen }),
+  toggleBigScreen: () => {
+    const next = !get().isBigScreen;
+    if (typeof document !== 'undefined') {
+      if (next && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else if (!next && document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+    set({ isBigScreen: next });
+  },
 }));
 

@@ -56,45 +56,27 @@ export const TopLowerMatrix: React.FC = () => {
     // Sort pool by CPI descending
     const sorted = [...pool].sort((a, b) => b.cpi - a.cpi);
 
-    if (sorted.length <= 5) {
-      return sorted.map((d, index) => ({
-        id: d.id,
-        rank: d.rank,
-        name: d.name,
-        division: d.division,
-        event: d.releases * 3 + Math.round(d.cpi * 1.5),
-        category: DISTRICT_CATEGORIES[d.id] || 'District Dev',
-        extreme: (index < Math.ceil(sorted.length / 2) ? 'Top High' : 'Lower Band') as 'Top High' | 'Lower Band',
-        metricPercent: Math.round(d.cpi),
-        cpi: d.cpi,
-      }));
-    }
+    // Prevent overlap when fewer than 10 districts match (e.g. 7 Konkan districts)
+    const topCount = sorted.length < 10 ? Math.ceil(sorted.length / 2) : 5;
+    const topSource = sorted.slice(0, topCount);
+    const bottomSource = (sorted.length < 10 ? sorted.slice(topCount) : sorted.slice(-5)).slice().reverse();
 
-    const top5 = sorted.slice(0, 5).map((d) => ({
+    const toMatrixRow = (d: (typeof sorted)[number], extreme: 'Top High' | 'Lower Band'): MatrixRow => ({
       id: d.id,
       rank: d.rank,
       name: d.name,
       division: d.division,
-      event: d.releases * 3 + Math.round(d.cpi * 1.5),
-      category: DISTRICT_CATEGORIES[d.id] || 'District Dev',
-      extreme: 'Top High' as const,
+      event: d.releases * (extreme === 'Top High' ? 3 : 2) + Math.round(d.cpi * (extreme === 'Top High' ? 1.5 : 0.8)),
+      category: DISTRICT_CATEGORIES[d.id] || (extreme === 'Top High' ? 'District Dev' : 'Field Welfare'),
+      extreme,
       metricPercent: Math.round(d.cpi),
       cpi: d.cpi,
-    }));
+    });
 
-    const bottom5 = sorted.slice(-5).reverse().map((d) => ({
-      id: d.id,
-      rank: d.rank,
-      name: d.name,
-      division: d.division,
-      event: d.releases * 2 + Math.round(d.cpi * 0.8),
-      category: DISTRICT_CATEGORIES[d.id] || 'Field Welfare',
-      extreme: 'Lower Band' as const,
-      metricPercent: Math.round(d.cpi),
-      cpi: d.cpi,
-    }));
-
-    return [...top5, ...bottom5];
+    return [
+      ...topSource.map((d) => toMatrixRow(d, 'Top High')),
+      ...bottomSource.map((d) => toMatrixRow(d, 'Lower Band')),
+    ];
   }, [districts, selectedDivision]);
 
   const displayedRows = matrixData.filter((r) => {
@@ -111,29 +93,24 @@ export const TopLowerMatrix: React.FC = () => {
   }
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border border-slate-200/80 flex flex-col overflow-hidden h-full">
+    <div className="bg-white rounded-xl shadow-sm border border-slate-200/80 flex flex-col overflow-hidden h-full min-h-0">
       {/* Header matching Wireframe 2 */}
-      <div className="p-4 sm:p-5 border-b border-slate-100 bg-white flex items-center justify-between flex-wrap gap-2">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <h3 className="text-sm font-bold text-gov-primary tracking-tight">
-              {t.leadership.matrixTitle}
-            </h3>
-            {selectedDivision !== 'All Maharashtra' && (
-              <span className="text-xs font-mono border-l-2 border-gov-blue pl-2 text-gov-blue font-semibold whitespace-nowrap">
-                {language === 'mr' ? getDivisionName(selectedDivision, 'mr') : selectedDivision}
-              </span>
-            )}
-          </div>
-          <p className="text-[11px] text-slate-500 font-medium">
-            {t.leadership.matrixSub}
-          </p>
+      <div className="px-2 py-1 border-b border-slate-100 bg-white flex items-center justify-between flex-wrap gap-1 shrink-0">
+        <div className="flex items-center gap-1.5">
+          <h3 className="text-xs sm:text-sm font-bold text-gov-primary tracking-tight">
+            {t.leadership.matrixTitle}
+          </h3>
+          {selectedDivision !== 'All Maharashtra' && (
+            <span className="text-[10px] font-mono border-l-2 border-gov-blue pl-1.5 text-gov-blue font-semibold whitespace-nowrap">
+              {language === 'mr' ? getDivisionName(selectedDivision, 'mr') : selectedDivision}
+            </span>
+          )}
         </div>
 
         <div className="flex gap-1 text-xs">
           <button
             onClick={() => setFilterMode('all')}
-            className={`px-2.5 py-1 rounded text-xs font-semibold transition-colors ${
+            className={`px-2 py-0.5 rounded text-xs font-semibold transition-colors cursor-pointer ${
               filterMode === 'all'
                 ? 'bg-gov-primary text-white shadow-2xs'
                 : 'text-slate-600 hover:bg-slate-100'
@@ -143,7 +120,7 @@ export const TopLowerMatrix: React.FC = () => {
           </button>
           <button
             onClick={() => setFilterMode('top')}
-            className={`px-2.5 py-1 rounded text-xs font-semibold transition-colors ${
+            className={`px-2 py-0.5 rounded text-xs font-semibold transition-colors cursor-pointer ${
               filterMode === 'top'
                 ? 'bg-[#20A765] text-white shadow-2xs'
                 : 'text-slate-600 hover:bg-slate-100'
@@ -153,7 +130,7 @@ export const TopLowerMatrix: React.FC = () => {
           </button>
           <button
             onClick={() => setFilterMode('lower')}
-            className={`px-2.5 py-1 rounded text-xs font-semibold transition-colors ${
+            className={`px-2 py-0.5 rounded text-xs font-semibold transition-colors cursor-pointer ${
               filterMode === 'lower'
                 ? 'bg-[#E94B4B] text-white shadow-2xs'
                 : 'text-slate-600 hover:bg-slate-100'
@@ -165,25 +142,55 @@ export const TopLowerMatrix: React.FC = () => {
       </div>
 
       {/* Wireframe Diagram Table Representation */}
-      <div className="p-4 sm:p-5 flex flex-col gap-4">
-        <div className="overflow-x-auto -mx-1 px-1 border border-slate-200/90 rounded-lg shadow-2xs">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-gov-primary font-bold border-b border-slate-200 text-xs">
+      <div className="p-1 flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div className="overflow-x-auto -mx-1 px-1 border border-slate-200/90 rounded-lg shadow-2xs flex-1 min-h-0 overflow-y-auto scrollbar-thin">
+          <table className="w-full text-left text-xs table-fixed">
+            <colgroup>
+              <col className="w-[32%]" />
+              <col className="w-[22%]" />
+              <col className="w-[26%]" />
+              <col className="w-[20%]" />
+            </colgroup>
+            <thead className="bg-slate-50 text-gov-primary font-bold border-b border-slate-200 text-xs sticky top-0 z-10">
               <tr>
-                <th className="py-3 px-3">{language === 'mr' ? 'जिल्ह्याचे नाव' : 'District Name'}</th>
-                <th className="py-3 px-3">{language === 'mr' ? 'सक्रियता व सीपीआय' : 'Activity & CPI'}</th>
-                <th className="py-3 px-3">{language === 'mr' ? 'प्रमुख क्षेत्र' : 'Focus Category'}</th>
-                <th className="py-3 px-3 text-right">{language === 'mr' ? 'कामगिरी गट' : 'Coverage Extreme'}</th>
+                <th
+                  style={{ padding: '6px 4px' }}
+                  className="py-3 px-3 text-[11px] sm:text-xs font-bold text-slate-800 truncate"
+                  title={language === 'mr' ? 'जिल्ह्याचे नाव' : 'District Name'}
+                >
+                  {language === 'mr' ? 'जिल्हा' : 'District'}
+                </th>
+                <th
+                  style={{ padding: '6px 4px' }}
+                  className="py-3 px-3 text-[11px] sm:text-xs font-bold text-slate-800 truncate"
+                  title={language === 'mr' ? 'सक्रियता व सीपीआय' : 'Activity & CPI'}
+                >
+                  {language === 'mr' ? 'सीपीआय' : 'CPI'}
+                </th>
+                <th
+                  style={{ padding: '6px 4px' }}
+                  className="py-3 px-3 text-[11px] sm:text-xs font-bold text-slate-800 truncate"
+                  title={language === 'mr' ? 'प्रमुख क्षेत्र' : 'Focus Category'}
+                >
+                  {language === 'mr' ? 'क्षेत्र' : 'Focus'}
+                </th>
+                <th
+                  style={{ padding: '6px 4px' }}
+                  className="py-3 px-3 text-right text-[11px] sm:text-xs font-bold text-slate-800 truncate"
+                  title={language === 'mr' ? 'कामगिरी गट' : 'Coverage Extreme'}
+                >
+                  {language === 'mr' ? 'गट' : 'Extreme'}
+                </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 font-sans text-slate-800">
+            <tbody className="divide-y divide-slate-100 font-sans text-slate-800 text-xs">
               {displayedRows.map((row) => {
                 const isTop = row.extreme === 'Top High';
                 const isSelected = row.id === selectedDistrictId;
 
                 return (
                   <tr
-                    key={row.name}
+                    key={`${row.extreme}-${row.id}`}
                     role="button"
                     tabIndex={0}
                     onClick={() => setSelectedDistrictId(row.id)}
@@ -199,25 +206,20 @@ export const TopLowerMatrix: React.FC = () => {
                         : 'hover:bg-slate-50/80'
                     }`}
                   >
-                    <td className="py-3 px-3">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs text-slate-400 font-bold w-5">
+                    <td style={{ padding: '6px 4px' }} className="truncate" title={`${row.name} (${row.division})`}>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-mono text-xs text-slate-400 font-bold shrink-0">
                           #{row.rank}
                         </span>
-                        <div>
-                          <span className="font-bold text-slate-900 text-sm block leading-tight">
-                            {language === 'mr' ? getDistrictName(row.name, 'mr') : row.name}
-                          </span>
-                          <span className="text-xs text-slate-500 font-medium">
-                            {language === 'mr' ? getDivisionName(row.division, 'mr') : row.division}
-                          </span>
-                        </div>
+                        <span className="font-bold text-slate-900 text-xs sm:text-[13px] block leading-tight truncate">
+                          {language === 'mr' ? getDistrictName(row.name, 'mr') : row.name}
+                        </span>
                       </div>
                     </td>
 
-                    <td className="py-3 px-3">
-                      <div className="flex items-center gap-1.5">
-                        <div className="hidden 2xl:inline-block w-14 bg-slate-200 h-2 rounded-full overflow-hidden shrink-0">
+                    <td style={{ padding: '4px 4px' }} className="truncate">
+                      <div className="flex items-center gap-1">
+                        <div className="hidden 2xl:inline-block w-8 bg-slate-200 h-1.5 rounded-full overflow-hidden shrink-0">
                           <div
                             className={`h-full rounded-full ${
                               isTop ? 'bg-[#20A765]' : 'bg-[#F2994A]'
@@ -231,24 +233,26 @@ export const TopLowerMatrix: React.FC = () => {
                       </div>
                     </td>
 
-                    <td className="py-3 px-3">
-                      <span className="text-xs font-medium text-slate-600 whitespace-nowrap">
+                    <td style={{ padding: '4px 4px' }} className="truncate" title={getLocalizedCategory(row.category, language)}>
+                      <span className="text-[11px] font-medium text-slate-700 truncate block">
                         {getLocalizedCategory(row.category, language)}
                       </span>
                     </td>
 
-                    <td className="py-3 px-3 text-right">
+                    <td style={{ padding: '4px 4px' }} className="text-right truncate">
                       <span
-                        className={`inline-flex items-center justify-end gap-1.5 text-xs font-semibold whitespace-nowrap ${
-                          isTop ? 'text-[#20A765]' : 'text-[#E94B4B]'
+                        className={`inline-flex items-center gap-0.5 text-[10px] sm:text-[10.5px] font-bold px-1 py-0.5 rounded ${
+                          isTop
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-amber-50 text-amber-700 border border-amber-200'
                         }`}
                       >
                         {isTop ? (
-                          <ArrowTrendingUpIcon className="w-4 h-4 text-[#20A765] shrink-0" />
+                          <ArrowTrendingUpIcon className="w-2.5 h-2.5 shrink-0 text-emerald-600" />
                         ) : (
-                          <ArrowTrendingDownIcon className="w-4 h-4 text-[#E94B4B] shrink-0" />
+                          <ArrowTrendingDownIcon className="w-2.5 h-2.5 shrink-0 text-amber-600" />
                         )}
-                        <span>{getLocalizedStatus(row.extreme, language)}</span>
+                        <span>{isTop ? 'Top' : 'Low'}</span>
                       </span>
                     </td>
                   </tr>
@@ -256,19 +260,6 @@ export const TopLowerMatrix: React.FC = () => {
               })}
             </tbody>
           </table>
-        </div>
-
-        <div className="mt-2.5 px-2 text-[10px] text-slate-500 flex justify-between items-center">
-          <span>
-            {language === 'mr'
-              ? '३६ जिल्ह्यांचे सांख्यिकी संकलन — संमिश्र तफावत विश्लेषण'
-              : 'Real-Time Extreme Variance Analysis Across 36 Districts'}
-          </span>
-          <span className="font-mono text-gov-primary font-semibold">
-            {language === 'mr'
-              ? `कक्षा: ${minEvent} - ${maxEvent} सक्रियता गुण`
-              : `Range: ${minEvent} - ${maxEvent} Activity Score`}
-          </span>
         </div>
       </div>
     </div>

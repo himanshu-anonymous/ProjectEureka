@@ -487,7 +487,7 @@ export const LoginScreen: React.FC = () => {
 
   return (
     <div
-      className={`min-h-screen bg-[#F4F7FB] flex flex-col justify-between selection:bg-[#D97706]/15 font-sans ${fontScaleClass}`}
+      className={`h-[100dvh] overflow-y-auto bg-[#F4F7FB] flex flex-col justify-between selection:bg-[#D97706]/15 font-sans ${fontScaleClass}`}
     >
       {/* ========================================================= */}
       {/* 1. ENLARGED & STRENGTHENED TOP HEADER BAR (64-80px)        */}

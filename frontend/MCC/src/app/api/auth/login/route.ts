@@ -61,13 +61,16 @@ export async function POST(request: NextRequest) {
       user: matched.user,
     });
 
+    const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+    const isHttps = request.nextUrl.protocol === 'https:' || forwardedProto === 'https';
+
     // Set HTTP-Only JWT Cookie with 12 hours TTL
     response.cookies.set('maha_auth_token', token, {
       httpOnly: true,
       path: '/',
       maxAge: JWT_TTL_SECONDS, // 12 hours (43,200 seconds)
       sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
+      secure: isHttps,
     });
 
     // Client-accessible user metadata cookie synchronized with 12 hours TTL
@@ -76,7 +79,7 @@ export async function POST(request: NextRequest) {
       path: '/',
       maxAge: JWT_TTL_SECONDS, // 12 hours (43,200 seconds)
       sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
+      secure: isHttps,
     });
 
     return response;

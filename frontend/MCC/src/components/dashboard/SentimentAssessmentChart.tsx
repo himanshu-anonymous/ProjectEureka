@@ -26,6 +26,7 @@ export const SentimentAssessmentChart: React.FC = () => {
 
   const sentimentOption = useMemo(() => {
     return {
+      animation: false,
       tooltip: {
         trigger: 'item',
         backgroundColor: '#0F172A',
@@ -34,29 +35,26 @@ export const SentimentAssessmentChart: React.FC = () => {
         formatter: '{b}: <strong>{d}%</strong> ({c}%)',
       },
       legend: {
-        bottom: 0,
-        itemWidth: 10,
-        itemHeight: 10,
-        textStyle: { fontSize: 10, color: '#64748B' },
+        show: false, // Right-side cards provide high-fidelity legend and percentage telemetry
       },
       series: [
         {
-          name: 'Sentiment Health',
+          name: 'Sentiment Assessment',
           type: 'pie',
-          radius: ['52%', '76%'],
-          center: ['50%', '44%'],
+          radius: ['45%', '72%'],
+          center: ['50%', '50%'],
           avoidLabelOverlap: false,
           label: {
-            show: false,
+            show: true,
             position: 'center',
+            formatter: `${sentimentStats.positive}%\n${language === 'mr' ? 'सकारात्मक' : 'POSITIVE'}`,
+            fontSize: 12,
+            fontWeight: 'bold',
+            color: '#0F172A',
+            lineHeight: 14,
           },
           emphasis: {
-            label: {
-              show: true,
-              fontSize: 13,
-              fontWeight: 'bold',
-              formatter: '{b}\n{d}%',
-            },
+            scale: false,
           },
           data: [
             {
@@ -67,12 +65,12 @@ export const SentimentAssessmentChart: React.FC = () => {
             {
               value: sentimentStats.neutral,
               name: language === 'mr' ? 'तटस्थ / सामान्य' : 'Neutral',
-              itemStyle: { color: '#64748B' }, // Slate
+              itemStyle: { color: '#0284C7' }, // Ocean Blue
             },
             {
               value: sentimentStats.critical,
               name: language === 'mr' ? 'गंभीर / लक्षवेधी' : 'Critical',
-              itemStyle: { color: '#E94B4B' }, // Lovable Alert Red
+              itemStyle: { color: '#E94B4B' }, // Alert Red
             },
           ],
         },
@@ -81,20 +79,105 @@ export const SentimentAssessmentChart: React.FC = () => {
   }, [sentimentStats, language]);
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200/90 p-3.5 shadow-xs flex flex-col justify-between">
-      <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-        <div className="flex items-center gap-2">
-          <span className="w-2.5 h-2.5 rounded-full bg-[#20A765]" />
-          <h4 className="text-xs font-bold text-slate-900 tracking-tight">
-            {language === 'mr' ? 'लोकभावना व माध्यम सूर कल' : 'Sentiment Health Assessment'}
+    <div className="bg-white p-2.5 flex flex-col justify-between h-full flex-1 min-h-0 overflow-hidden">
+      {/* 1. Header */}
+      <div className="flex items-center justify-between pb-1.5 mb-1 border-b border-slate-100 shrink-0 gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <div className="p-1 rounded-md bg-emerald-50 text-[#20A765] flex items-center justify-center shrink-0">
+            <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M11 2v20c-5.07-.5-9-4.79-9-10s3.93-9.5 9-10zm2 0v8.99L21.99 11C21.47 5.94 17.5 2 13 2zm0 11.01V22c4.5 0 8.47-3.94 8.99-9H13z"/>
+            </svg>
+          </div>
+          <h4 className="text-xs font-bold text-slate-900 tracking-tight leading-none truncate">
+            {language === 'mr' ? 'लोकभावना व माध्यम सूर कल' : 'Sentiment Assessment'}
           </h4>
         </div>
-        <span className="text-[10px] font-mono text-emerald-600 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded font-bold">
-          {sentimentStats.positive}% Pos
-        </span>
+        <div className="flex items-center gap-1 shrink-0">
+          <span className="text-[9px] font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded font-bold leading-none whitespace-nowrap">
+            {sentimentStats.positive}% {language === 'mr' ? 'सकारात्मक' : 'Pos'}
+          </span>
+          <span className="text-[8px] font-bold text-emerald-700 bg-emerald-100/60 px-1 py-0.5 rounded font-mono whitespace-nowrap">
+            ▲ +2.4%
+          </span>
+        </div>
       </div>
-      <div className="h-48 w-full pt-2">
-        <ReactECharts option={sentimentOption} style={{ height: '100%', width: '100%' }} />
+
+      {/* 2. Visual Body: Clean 50/50 Donut Graph + Telemetry Breakdown */}
+      <div className="flex-1 min-h-[105px] grid grid-cols-2 items-center gap-2 overflow-hidden">
+        {/* Expanded Circle Graph (Fills Canvas without overlapping header) */}
+        <div className="w-full h-full min-h-[100px] max-h-[150px] relative flex items-center justify-center overflow-hidden">
+          <ReactECharts
+            option={sentimentOption}
+            style={{ height: '100%', width: '100%' }}
+            opts={{ renderer: 'svg' }}
+          />
+        </div>
+
+        {/* 3 Breakdown Cards (Right Column) */}
+        <div className="w-full flex flex-col justify-center gap-1 shrink-0 text-xs min-w-0">
+          {/* Positive Card */}
+          <div className="p-1 px-1.5 rounded-md bg-emerald-50/70 border border-emerald-100 flex flex-col gap-0.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#20A765] shrink-0" />
+                <span className="text-[10px] font-bold text-slate-800">
+                  {language === 'mr' ? 'सकारात्मक प्रतिसाद' : 'Positive Feedback'}
+                </span>
+              </div>
+              <span className="text-[11px] font-mono font-bold text-emerald-800">
+                {sentimentStats.positive}%
+              </span>
+            </div>
+            <div className="w-full bg-emerald-200/60 h-1 rounded-full overflow-hidden">
+              <div
+                className="bg-[#20A765] h-full rounded-full transition-all duration-500"
+                style={{ width: `${sentimentStats.positive}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Neutral Card */}
+          <div className="p-1 px-1.5 rounded-md bg-blue-50/70 border border-blue-100 flex flex-col gap-0.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#0284C7] shrink-0" />
+                <span className="text-[10px] font-bold text-slate-800">
+                  {language === 'mr' ? 'तटस्थ / माहितीपर' : 'Neutral / Informative'}
+                </span>
+              </div>
+              <span className="text-[11px] font-mono font-bold text-blue-800">
+                {sentimentStats.neutral}%
+              </span>
+            </div>
+            <div className="w-full bg-blue-200/60 h-1 rounded-full overflow-hidden">
+              <div
+                className="bg-[#0284C7] h-full rounded-full transition-all duration-500"
+                style={{ width: `${sentimentStats.neutral}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Critical Card */}
+          <div className="p-1 px-1.5 rounded-md bg-rose-50/70 border border-rose-100 flex flex-col gap-0.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#E94B4B] shrink-0" />
+                <span className="text-[10px] font-bold text-slate-800">
+                  {language === 'mr' ? 'गंभीर / दक्षता निवारण' : 'Critical / Escalations'}
+                </span>
+              </div>
+              <span className="text-[11px] font-mono font-bold text-rose-800">
+                {sentimentStats.critical}%
+              </span>
+            </div>
+            <div className="w-full bg-rose-200/60 h-1 rounded-full overflow-hidden">
+              <div
+                className="bg-[#E94B4B] h-full rounded-full transition-all duration-500"
+                style={{ width: `${sentimentStats.critical}%` }}
+              />
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

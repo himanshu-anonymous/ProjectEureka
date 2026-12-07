@@ -40,6 +40,7 @@ interface Message {
   evidencePack?: Record<string, any>;
   timings?: {
     total_ms?: number;
+    total_latency_ms?: number;
     tools_executed?: string[];
   };
   toolCalls?: Array<{ tool: string; args: any }>;
@@ -59,26 +60,75 @@ const ThumbDownIcon: React.FC = () => (
 
 const parseMarkupAttributes = (attrStr: string): Record<string, any> => {
   const attrs: Record<string, any> = {};
-  const regex = /([a-zA-Z0-9_]+)=(?:{([^}]+)}|"([^"]*)"|'([^']*)'|(\S+))/g;
-  let match;
-  while ((match = regex.exec(attrStr)) !== null) {
-    const key = match[1];
-    let rawVal = match[2] ?? match[3] ?? match[4] ?? match[5];
-    let val: any = rawVal;
-    if (typeof rawVal === 'string' && rawVal.includes('&quot;')) {
-      rawVal = rawVal.replace(/&quot;/g, '"');
-      val = rawVal;
+  let i = 0;
+  const n = attrStr.length;
+
+  const coerceVal = (rawVal: string): any => {
+    let clean = rawVal;
+    if (clean.includes('&quot;')) {
+      clean = clean.replace(/&quot;/g, '"');
     }
-    if (rawVal === 'true') val = true;
-    else if (rawVal === 'false') val = false;
-    else if (!isNaN(Number(rawVal)) && typeof rawVal === 'string' && rawVal.trim() !== '') {
-      val = Number(rawVal);
-    } else if (typeof rawVal === 'string' && ((rawVal.startsWith('[') && rawVal.endsWith(']')) || (rawVal.startsWith('{') && rawVal.endsWith('}')))) {
+    if (clean === 'true') return true;
+    if (clean === 'false') return false;
+    if (clean.trim() !== '' && !isNaN(Number(clean))) return Number(clean);
+    const trimmed = clean.trim();
+    if ((trimmed.startsWith('[') && trimmed.endsWith(']')) || (trimmed.startsWith('{') && trimmed.endsWith('}'))) {
       try {
-        val = JSON.parse(rawVal);
-      } catch {}
+        return JSON.parse(trimmed);
+      } catch {
+        return clean;
+      }
     }
-    attrs[key] = val;
+    return clean;
+  };
+
+  while (i < n) {
+    while (i < n && /\s/.test(attrStr[i])) i++;
+    if (i >= n) break;
+    const keyMatch = /^([a-zA-Z0-9_]+)=/.exec(attrStr.slice(i));
+    if (!keyMatch) {
+      i++;
+      continue;
+    }
+    const key = keyMatch[1];
+    i += keyMatch[0].length;
+    if (i >= n) break;
+
+    const ch = attrStr[i];
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      i++;
+      const start = i;
+      while (i < n && attrStr[i] !== quote) {
+        if (attrStr[i] === '\\' && i + 1 < n) i++;
+        i++;
+      }
+      attrs[key] = coerceVal(attrStr.slice(start, i));
+      if (i < n) i++;
+    } else if (ch === '{') {
+      i++;
+      const start = i;
+      let depth = 1;
+      let inStr: string | null = null;
+      while (i < n && depth > 0) {
+        const c = attrStr[i];
+        if (inStr) {
+          if (c === '\\' && i + 1 < n) i++;
+          else if (c === inStr) inStr = null;
+        } else {
+          if (c === '"' || c === "'") inStr = c;
+          else if (c === '{') depth++;
+          else if (c === '}') depth--;
+        }
+        i++;
+      }
+      const rawInner = attrStr.slice(start, depth === 0 ? i - 1 : i);
+      attrs[key] = coerceVal(rawInner);
+    } else {
+      const start = i;
+      while (i < n && !/\s/.test(attrStr[i])) i++;
+      attrs[key] = coerceVal(attrStr.slice(start, i));
+    }
   }
   return attrs;
 };
@@ -124,6 +174,8 @@ export const CopilotDrawer: React.FC = () => {
 
   const [inputQuery, setInputQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [expandedEvidenceIds, setExpandedEvidenceIds] = useState<Record<string, boolean>>({});
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([
     {
@@ -265,76 +317,96 @@ export const CopilotDrawer: React.FC = () => {
 
       const decoder = new TextDecoder();
       let buffer = '';
+      let eventType = 'message';
+
+      const processSseLine = (rawLine: string) => {
+        const line = rawLine.replace(/\r$/, '');
+        if (line === '') {
+          eventType = 'message';
+          return;
+        }
+        if (line.startsWith('event:')) {
+          eventType = line.slice(6).trim() || 'message';
+          return;
+        }
+        if (!line.startsWith('data:')) {
+          return;
+        }
+        const dataStr = line.slice(5).trim();
+        if (!dataStr) return;
+
+        try {
+          const payload = JSON.parse(dataStr);
+
+          if (eventType === 'status') {
+            setStatusMessage(payload.message || 'Processing...');
+            if (payload.step === 'tool_call') {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? {
+                        ...m,
+                        toolCalls: [...(m.toolCalls || []), { tool: payload.tool, args: payload.args }],
+                      }
+                    : m
+                )
+              );
+            }
+          } else if (eventType === 'chunk') {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId ? { ...m, content: payload.replace ? payload.text : m.content + payload.text } : m
+              )
+            );
+          } else if (eventType === 'done') {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      runId: payload.run_id,
+                      sourceStatus: payload.source_status || 'live',
+                      asOf: payload.as_of,
+                      fallback: payload.fallback,
+                      engine: payload.engine,
+                      modelId: payload.model_id,
+                      viewSpec: payload.view_spec,
+                      confidence: payload.confidence,
+                      abstained: payload.abstained,
+                      claims: payload.claims,
+                      gaps: payload.gaps,
+                      followUps: payload.follow_ups,
+                      evidencePack: payload.evidence_pack,
+                      timings: payload.timings,
+                    }
+                  : m
+              )
+            );
+            setStatusMessage(null);
+          }
+        } catch {
+          // Ignore partial or non-JSON lines in stream
+        }
+      };
 
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done) {
+          buffer += decoder.decode();
+          if (buffer.trim()) {
+            for (const tailLine of buffer.split('\n')) {
+              processSseLine(tailLine);
+            }
+          }
+          break;
+        }
 
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';
 
-        let eventType = 'message';
         for (const line of lines) {
-          if (line.startsWith('event:')) {
-            eventType = line.slice(6).trim();
-          } else if (line.startsWith('data:')) {
-            const dataStr = line.slice(5).trim();
-            if (!dataStr) continue;
-
-            try {
-              const payload = JSON.parse(dataStr);
-
-              if (eventType === 'status') {
-                setStatusMessage(payload.message || 'Processing...');
-                if (payload.step === 'tool_call') {
-                  setMessages((prev) =>
-                    prev.map((m) =>
-                      m.id === assistantMsgId
-                        ? {
-                            ...m,
-                            toolCalls: [...(m.toolCalls || []), { tool: payload.tool, args: payload.args }],
-                          }
-                        : m
-                    )
-                  );
-                }
-              } else if (eventType === 'chunk') {
-                setMessages((prev) =>
-                  prev.map((m) =>
-                    m.id === assistantMsgId ? { ...m, content: payload.replace ? payload.text : m.content + payload.text } : m
-                  )
-                );
-              } else if (eventType === 'done') {
-                setMessages((prev) =>
-                  prev.map((m) =>
-                    m.id === assistantMsgId
-                      ? {
-                          ...m,
-                          runId: payload.run_id,
-                          sourceStatus: payload.source_status || 'live',
-                          asOf: payload.as_of,
-                          fallback: payload.fallback,
-                          engine: payload.engine,
-                          modelId: payload.model_id,
-                          viewSpec: payload.view_spec,
-                          confidence: payload.confidence,
-                          abstained: payload.abstained,
-                          claims: payload.claims,
-                          gaps: payload.gaps,
-                          followUps: payload.follow_ups,
-                          evidencePack: payload.evidence_pack,
-                          timings: payload.timings,
-                        }
-                      : m
-                  )
-                );
-                setStatusMessage(null);
-              }
-            } catch {
-              // Ignore partial JSON parse errors in stream
-            }
-          }
+          processSseLine(line);
         }
       }
     } catch (err: any) {
@@ -413,7 +485,7 @@ export const CopilotDrawer: React.FC = () => {
 
     const onCite = (evId: string) => handleEvidenceClick(evId, msg);
 
-    const tagPattern = /<([A-Z][a-zA-Z0-9]+)(\s+[^>]*?)?(?:\/>|>([\s\S]*?)<\/\1>)/g;
+    const tagPattern = /<([A-Z][a-zA-Z0-9]+)((?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?)(?:\/>|>([\s\S]*?)<\/\1>)/g;
 
     if (tagPattern.test(text)) {
       tagPattern.lastIndex = 0;
@@ -435,6 +507,9 @@ export const CopilotDrawer: React.FC = () => {
         const attrStr = match[2] || '';
         const childrenText = match[3] || '';
         const attrs = parseMarkupAttributes(attrStr);
+        const renderedChildren = childrenText.trim()
+          ? renderFallbackMarkupOrText(childrenText, msg)
+          : null;
 
         if (tag === 'Callout') {
           elements.push(
@@ -448,18 +523,35 @@ export const CopilotDrawer: React.FC = () => {
           elements.push(
             <Text key={`tag-${idx++}`} content={attrs.content || childrenText} />
           );
-        } else if (tag === 'KpiCard') {
+        } else if (tag === 'KpiCard' || tag === 'Stat') {
           elements.push(
             <KpiCard
               key={`tag-${idx++}`}
-              title={attrs.title || ''}
+              title={attrs.title || attrs.label || ''}
               value={attrs.value ?? ''}
               unit={attrs.unit}
               delta={attrs.delta}
               status={attrs.status}
               caption={attrs.caption}
-              onExplain={() => setExplainedTool({ tool: 'KpiCard', data: attrs })}
+              onExplain={() => setExplainedTool({ tool: tag, data: attrs })}
             />
+          );
+        } else if (tag === 'Card') {
+          elements.push(
+            <div key={`tag-${idx++}`} className="p-3.5 rounded-xl border border-slate-200 bg-white shadow-sm space-y-2">
+              {attrs.title && (
+                <div className="text-xs font-bold text-slate-800 border-b border-slate-100 pb-1.5">
+                  {attrs.title}
+                </div>
+              )}
+              {renderedChildren}
+            </div>
+          );
+        } else if (tag === 'Stack') {
+          elements.push(
+            <Stack key={`tag-${idx++}`} direction={attrs.direction === 'horizontal' ? 'horizontal' : 'vertical'}>
+              {renderedChildren}
+            </Stack>
           );
         } else if (tag === 'PieChart') {
           elements.push(
@@ -471,7 +563,9 @@ export const CopilotDrawer: React.FC = () => {
               variant={attrs.variant || 'donut'}
               data={attrs.data}
               onExplain={() => setExplainedTool({ tool: 'PieChart', data: attrs })}
-            />
+            >
+              {renderedChildren}
+            </PieChart>
           );
         } else if (tag === 'BarChart') {
           elements.push(
@@ -485,7 +579,9 @@ export const CopilotDrawer: React.FC = () => {
               series={attrs.series}
               data={attrs.data}
               onExplain={() => setExplainedTool({ tool: 'BarChart', data: attrs })}
-            />
+            >
+              {renderedChildren}
+            </BarChart>
           );
         } else if (tag === 'LineChart') {
           elements.push(
@@ -499,7 +595,20 @@ export const CopilotDrawer: React.FC = () => {
               series={attrs.series}
               data={attrs.data}
               onExplain={() => setExplainedTool({ tool: 'LineChart', data: attrs })}
-            />
+            >
+              {renderedChildren}
+            </LineChart>
+          );
+        } else if (tag === 'GraphView') {
+          elements.push(
+            <GraphView
+              key={`tag-${idx++}`}
+              title={attrs.title || 'Graph Relationship View'}
+              nodes={attrs.nodes || []}
+              edges={attrs.edges || []}
+            >
+              {renderedChildren}
+            </GraphView>
           );
         } else if (tag === 'DataTable') {
           elements.push(
@@ -513,7 +622,7 @@ export const CopilotDrawer: React.FC = () => {
         } else {
           elements.push(
             <div key={`tag-${idx++}`} className="text-xs text-slate-600 bg-slate-100 p-2 rounded">
-              {match[0]}
+              {renderedChildren || match[0]}
             </div>
           );
         }
@@ -557,6 +666,94 @@ export const CopilotDrawer: React.FC = () => {
         })}
       </div>
     );
+  };
+
+  const renderViewSpecComponent = (c: any, idx: number): React.ReactNode => {
+    if (!c || !c.component) return null;
+    if (c.component === 'Heading') return <Heading key={idx} level={c.level} text={c.text} />;
+    if (c.component === 'Text') return <Text key={idx} content={c.content} />;
+    if (c.component === 'Callout') return <Callout key={idx} type={c.type} message={c.message} />;
+    if (c.component === 'KpiCard' || c.component === 'Stat') {
+      return (
+        <KpiCard
+          key={idx}
+          title={c.title || c.label || ''}
+          value={c.value ?? ''}
+          unit={c.unit}
+          delta={c.delta}
+          status={c.status}
+          caption={c.caption}
+          onExplain={() => setExplainedTool({ tool: c.component, data: c })}
+        />
+      );
+    }
+    if (c.component === 'DataTable') {
+      return <DataTable key={idx} columns={c.columns} rows={c.rows} caption={c.caption} />;
+    }
+    if (c.component === 'PieChart') {
+      return (
+        <PieChart
+          key={idx}
+          title={c.title}
+          categories={c.categories}
+          values={c.values}
+          variant={c.variant || 'donut'}
+          data={c.data}
+          onExplain={() => setExplainedTool({ tool: 'PieChart', data: c.data || c.values })}
+        >
+          {c.text_summary && <Text content={c.text_summary} />}
+        </PieChart>
+      );
+    }
+    if (c.component === 'BarChart') {
+      return (
+        <BarChart
+          key={idx}
+          title={c.title}
+          xKey={c.x_key || c.xKey}
+          yKey={c.y_key || c.yKey}
+          categories={c.categories}
+          values={c.values}
+          series={c.series}
+          data={c.data}
+          onExplain={() => setExplainedTool({ tool: 'BarChart', data: c.data })}
+        >
+          {c.text_summary && <Text content={c.text_summary} />}
+        </BarChart>
+      );
+    }
+    if (c.component === 'LineChart') {
+      return (
+        <LineChart
+          key={idx}
+          title={c.title}
+          xKey={c.x_key || c.xKey}
+          yKey={c.y_key || c.yKey}
+          categories={c.categories}
+          values={c.values}
+          series={c.series}
+          data={c.data}
+          onExplain={() => setExplainedTool({ tool: 'LineChart', data: c.data })}
+        >
+          {c.text_summary && <Text content={c.text_summary} />}
+        </LineChart>
+      );
+    }
+    if (c.component === 'GraphView') {
+      return (
+        <GraphView key={idx} title={c.title} nodes={c.nodes} edges={c.edges}>
+          {c.text_summary && <Text content={c.text_summary} />}
+        </GraphView>
+      );
+    }
+    if (c.component === 'Stack') {
+      return (
+        <Stack key={idx} direction={c.direction}>
+          {c.children?.map((sub: any, sIdx: number) => renderViewSpecComponent(sub, sIdx))}
+        </Stack>
+      );
+    }
+    return null;
   };
 
   // Render OpenUI ViewSpec or Markdown fallback
@@ -607,90 +804,41 @@ export const CopilotDrawer: React.FC = () => {
           )}
         </div>
 
-        {/* ViewSpec Render if Fallback, else Live OpenUI Lang markup parser */}
+        {/* Explicit Fallback Warning Banner when running without live FastAPI telemetry */}
+        {(msg.fallback || (msg.sourceStatus && msg.sourceStatus !== 'live')) && (
+          <div
+            role="alert"
+            className="rounded-lg border border-amber-300 bg-amber-50/90 px-3 py-2 text-[11px] text-amber-950 flex items-center gap-2"
+          >
+            <MaterialIcon name="warning" size="xs" className="text-amber-700 shrink-0" />
+            <span>
+              {msg.sourceStatus === 'unavailable'
+                ? 'Nirdeshak Copilot is disabled or forbidden on the connected FastAPI backend (HTTP 403). Live Copilot responses are unavailable.'
+                : 'Backend telemetry offline or unreachable. Displaying verified local fallback/demo data — not live FastAPI backend records.'}
+            </span>
+          </div>
+        )}
+
+        {/* ViewSpec Render if available, plus verified evidence claims; else OpenUI Lang markup parser */}
         {(msg.viewSpec && msg.viewSpec.components) ? (
           <div className="space-y-3">
-            {msg.viewSpec.components.map((c: any, idx: number) => {
-              if (c.component === 'Heading') return <Heading key={idx} level={c.level} text={c.text} />;
-              if (c.component === 'Text') return <Text key={idx} content={c.content} />;
-              if (c.component === 'Callout') return <Callout key={idx} type={c.type} message={c.message} />;
-              if (c.component === 'KpiCard')
-                return (
-                  <KpiCard
-                    key={idx}
-                    title={c.title}
-                    value={c.value}
-                    unit={c.unit}
-                    delta={c.delta}
-                    status={c.status}
-                    caption={c.caption}
-                    onExplain={() => setExplainedTool({ tool: 'KpiCard', data: c })}
-                  />
-                );
-              if (c.component === 'DataTable')
-                return <DataTable key={idx} columns={c.columns} rows={c.rows} caption={c.caption} />;
-              if (c.component === 'PieChart')
-                return (
-                  <PieChart
-                    key={idx}
-                    title={c.title}
-                    categories={c.categories}
-                    values={c.values}
-                    variant={c.variant || 'donut'}
-                    data={c.data}
-                    onExplain={() => setExplainedTool({ tool: 'PieChart', data: c.data || c.values })}
-                  >
-                    {c.text_summary && <Text content={c.text_summary} />}
-                  </PieChart>
-                );
-              if (c.component === 'BarChart')
-                return (
-                  <BarChart
-                    key={idx}
-                    title={c.title}
-                    xKey={c.x_key || c.xKey}
-                    yKey={c.y_key || c.yKey}
-                    categories={c.categories}
-                    values={c.values}
-                    series={c.series}
-                    data={c.data}
-                    onExplain={() => setExplainedTool({ tool: 'BarChart', data: c.data })}
-                  >
-                    {c.text_summary && <Text content={c.text_summary} />}
-                  </BarChart>
-                );
-              if (c.component === 'LineChart')
-                return (
-                  <LineChart
-                    key={idx}
-                    title={c.title}
-                    xKey={c.x_key || c.xKey}
-                    yKey={c.y_key || c.yKey}
-                    categories={c.categories}
-                    values={c.values}
-                    series={c.series}
-                    data={c.data}
-                    onExplain={() => setExplainedTool({ tool: 'LineChart', data: c.data })}
-                  >
-                    {c.text_summary && <Text content={c.text_summary} />}
-                  </LineChart>
-                );
-              if (c.component === 'GraphView')
-                return (
-                  <GraphView key={idx} title={c.title} nodes={c.nodes} edges={c.edges}>
-                    <Text content={c.text_summary} />
-                  </GraphView>
-                );
-              if (c.component === 'Stack')
-                return (
-                  <Stack key={idx} direction={c.direction}>
-                    {c.children?.map((sub: any, sIdx: number) => (
-                      <KpiCard key={sIdx} title={sub.title} value={sub.value} unit={sub.unit} status={sub.status} />
-                    ))}
-                  </Stack>
-                );
-              return null;
-            })}
+            {msg.claims && msg.claims.length > 0 && !msg.abstained && (
+              <div className="rounded-lg border border-blue-200/80 bg-blue-50/50 p-3 space-y-1 text-xs text-slate-800">
+                <div className="text-[11px] font-bold text-blue-900">Verified Governance Findings</div>
+                <ul className="list-disc list-inside space-y-1">
+                  {msg.claims.slice(0, 6).map((cl, cIdx) => {
+                    const hasInlineCite = /\[E\d+\]/.test(cl.text || '');
+                    const citeSuffix = !hasInlineCite && cl.evidence?.length ? ` ${cl.evidence.map((e) => `[${e}]`).join(' ')}` : '';
+                    return (
+                      <li key={cIdx} className="leading-relaxed">
+                        {renderFormattedInlineText(`${cl.text || ''}${citeSuffix}`, (evId) => handleEvidenceClick(evId, msg))}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+            {msg.viewSpec.components.map((c: any, idx: number) => renderViewSpecComponent(c, idx))}
           </div>
         ) : (
           renderFallbackMarkupOrText(msg.content, msg)
@@ -741,7 +889,13 @@ export const CopilotDrawer: React.FC = () => {
               </div>
               <div>
                 <span className="text-slate-400 font-medium">Timings: </span>
-                <span className="font-mono text-slate-800">{msg.timings?.total_ms ? `${msg.timings.total_ms}ms` : '< 1s'}</span>
+                <span className="font-mono text-slate-800">
+                  {(() => {
+                    const ms = msg.timings?.total_ms ?? msg.timings?.total_latency_ms;
+                    if (!ms) return '< 1s';
+                    return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`;
+                  })()}
+                </span>
               </div>
             </div>
 
@@ -762,26 +916,47 @@ export const CopilotDrawer: React.FC = () => {
               </div>
             )}
 
-            {/* Evidence IDs */}
-            {msg.evidencePack?.items && msg.evidencePack.items.length > 0 && (
-              <div className="text-[11px]">
-                <span className="text-slate-400 font-medium">Evidence Grounding: </span>
-                <div className="flex flex-wrap gap-1 mt-1">
-                  {msg.evidencePack.items.map((ev: any) => (
-                    <button
-                      key={ev.id}
-                      type="button"
-                      onClick={() => handleEvidenceClick(ev, msg)}
-                      className="inline-flex items-center gap-1 bg-amber-50 border border-amber-300 hover:bg-amber-100 text-amber-900 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold cursor-pointer transition-colors"
-                      title={`Inspect ${ev.source_table} [${ev.id}]`}
-                    >
-                      <span>[{ev.id}]</span>
-                      <span className="text-slate-500 font-normal">{ev.source_table}</span>
-                    </button>
-                  ))}
+            {/* Evidence IDs (Cited first, collapsible when large) */}
+            {msg.evidencePack?.items && msg.evidencePack.items.length > 0 && (() => {
+              const allItems: any[] = msg.evidencePack.items;
+              const citedSet = new Set<string>();
+              (msg.claims || []).forEach((cl) => (cl.evidence || []).forEach((id) => citedSet.add(id)));
+              const citedItems = citedSet.size > 0 ? allItems.filter((ev) => citedSet.has(ev.id)) : allItems.slice(0, 8);
+              const showAll = !!expandedEvidenceIds[msg.id];
+              const displayedItems = showAll ? allItems : citedItems.slice(0, 10);
+              return (
+                <div className="text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-400 font-medium">
+                      Evidence Grounding ({citedItems.length} cited of {allItems.length}):
+                    </span>
+                    {allItems.length > displayedItems.length || showAll ? (
+                      <button
+                        type="button"
+                        onClick={() => setExpandedEvidenceIds((prev) => ({ ...prev, [msg.id]: !showAll }))}
+                        className="text-[10px] font-semibold text-amber-700 hover:text-amber-900 cursor-pointer"
+                      >
+                        {showAll ? 'Show cited only' : `Show all ${allItems.length}`}
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap gap-1 mt-1">
+                    {displayedItems.map((ev: any) => (
+                      <button
+                        key={ev.id}
+                        type="button"
+                        onClick={() => handleEvidenceClick(ev, msg)}
+                        className="inline-flex items-center gap-1 bg-amber-50 border border-amber-300 hover:bg-amber-100 text-amber-900 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold cursor-pointer transition-colors"
+                        title={`Inspect ${ev.source_table} [${ev.id}]`}
+                      >
+                        <span>[{ev.id}]</span>
+                        <span className="text-slate-500 font-normal">{ev.source_table}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         )}
 
@@ -853,22 +1028,24 @@ export const CopilotDrawer: React.FC = () => {
 
   return (
     <>
-      {/* Floating Trigger Button in HUD */}
+      {/* Docked Edge Trigger Button in HUD (Never overlaps dashboard cards or bottom telemetry) */}
       <button
         onClick={() => setIsOpen(true)}
-        className="fixed bottom-6 right-6 z-40 bg-gradient-to-r from-amber-600 to-amber-700 text-white p-3.5 rounded-full shadow-xl hover:shadow-2xl hover:scale-105 transition-all flex items-center gap-2 cursor-pointer focus:outline-none focus:ring-4 focus:ring-amber-300"
+        className="fixed right-0 top-1/2 -translate-y-1/2 z-40 bg-gradient-to-l from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 text-white py-2 px-1.5 rounded-l-lg shadow-xl hover:pl-2.5 transition-all flex flex-col items-center gap-1 cursor-pointer focus:outline-none focus:ring-2 focus:ring-amber-300 group"
         aria-label="Open DGIPR Nirdeshak"
         title="DGIPR Nirdeshak"
       >
-        <MaterialIcon name="auto_awesome" size="md" />
-        <span className="text-xs font-bold tracking-wide pr-1 hidden sm:inline">Nirdeshak</span>
+        <MaterialIcon name="auto_awesome" size="xs" />
+        <span className="text-[10px] font-bold tracking-wider [writing-mode:vertical-rl] rotate-180 uppercase hidden sm:inline">
+          Nirdeshak
+        </span>
       </button>
 
       {/* Slide-out Copilot Drawer */}
       {isOpen && (
         <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/30 backdrop-blur-[2px] transition-all">
           <div
-            className="w-full max-w-lg bg-slate-50 h-full shadow-2xl flex flex-col border-l border-slate-200 animate-in slide-in-from-right duration-300"
+            className={`w-full ${isExpanded ? 'max-w-3xl' : 'max-w-lg'} bg-slate-50 h-full shadow-2xl flex flex-col border-l border-slate-200 animate-in slide-in-from-right duration-300 transition-[max-width]`}
             role="dialog"
             aria-label="DGIPR Open UI Copilot Interface"
           >
@@ -891,6 +1068,21 @@ export const CopilotDrawer: React.FC = () => {
                 </div>
               </div>
               <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setIsExpanded(!isExpanded)}
+                  className="p-1.5 rounded-md hover:bg-slate-800 text-slate-400 hover:text-white transition-colors"
+                  title={isExpanded ? 'Collapse Drawer Width' : 'Expand Drawer Width'}
+                  aria-label={isExpanded ? 'Collapse Drawer Width' : 'Expand Drawer Width'}
+                >
+                  <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                    {isExpanded ? (
+                      <path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z" />
+                    ) : (
+                      <path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z" />
+                    )}
+                  </svg>
+                </button>
                 <button
                   onClick={() => setShowPreferences(!showPreferences)}
                   className="p-1.5 rounded-md hover:bg-slate-800 text-slate-400 hover:text-white transition-colors"
@@ -960,19 +1152,19 @@ export const CopilotDrawer: React.FC = () => {
                 onClick={() => handleSendQuery('महाराष्ट्र राज्य क्रमवारी दाखवा (Show Leaderboard)')}
                 className="whitespace-nowrap px-2.5 py-1 rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors"
               >
-                📊 राज्य क्रमवारी (Leaderboard)
+                राज्य क्रमवारी (Leaderboard)
               </button>
               <button
                 onClick={() => handleSendQuery('पालघर जिल्ह्याचा स्कोअर ब्रेकडाऊन (Palghar Profile)')}
                 className="whitespace-nowrap px-2.5 py-1 rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors"
               >
-                📍 पालघर ब्रेकडाऊन
+                पालघर ब्रेकडाऊन
               </button>
               <button
                 onClick={() => handleSendQuery('Active 90-minute SLA crisis tickets and rumors')}
                 className="whitespace-nowrap px-2.5 py-1 rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors"
               >
-                ⚠️ Crisis SLA Rumors
+                Crisis SLA Rumors
               </button>
             </div>
 

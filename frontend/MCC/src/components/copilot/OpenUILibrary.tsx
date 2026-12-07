@@ -1,7 +1,84 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
+
+const ReactECharts = dynamic(() => import('echarts-for-react'), { ssr: false });
+
+function parseSeriesValues(values: string | number[]): number[] {
+  if (Array.isArray(values)) return values.map((v) => Number(v) || 0);
+  if (typeof values === 'string') {
+    try {
+      const parsed = JSON.parse(values);
+      if (Array.isArray(parsed)) return parsed.map((v) => Number(v) || 0);
+    } catch {
+      return values.split(',').map((v) => Number(v.trim()) || 0);
+    }
+  }
+  return [];
+}
+
+function parseCategoryLabels(categories: string | string[]): string[] {
+  if (Array.isArray(categories)) return categories.map(String);
+  if (typeof categories === 'string') {
+    try {
+      const parsed = JSON.parse(categories);
+      if (Array.isArray(parsed)) return parsed.map(String);
+    } catch {
+      return categories.split(',').map((c) => c.trim()).filter(Boolean);
+    }
+  }
+  return [];
+}
+
+function normalizeChartData(
+  xKey: string,
+  yKey: string,
+  categories?: string | string[],
+  values?: string | number[],
+  series?: Array<{ name: string; data: number[] }>,
+  data?: string | Array<Record<string, any>>
+): { rows: Array<Record<string, any>>; xCol: string; yCol: string } {
+  let rawRows: Array<Record<string, any>> = [];
+  if (categories && values) {
+    const catList = parseCategoryLabels(categories);
+    const valList = parseSeriesValues(values);
+    rawRows = catList.map((cat, i) => ({
+      [xKey]: cat,
+      [yKey]: valList[i] ?? 0,
+    }));
+  } else if (categories && series && series.length > 0) {
+    const catList = parseCategoryLabels(categories);
+    const s0 = series[0];
+    rawRows = catList.map((cat, i) => ({
+      [xKey]: cat,
+      [yKey]: s0.data?.[i] ?? 0,
+      seriesName: s0.name,
+    }));
+  } else if (Array.isArray(data)) {
+    rawRows = data;
+  } else if (typeof data === 'string') {
+    try {
+      const parsed = JSON.parse(data);
+      if (Array.isArray(parsed)) rawRows = parsed;
+    } catch {
+      rawRows = [];
+    }
+  }
+
+  if (rawRows.length === 0) {
+    return { rows: [], xCol: xKey, yCol: yKey };
+  }
+
+  const sample = rawRows[0] || {};
+  const xFallbacks = [xKey, 'district', 'division', 'pillar', 'day', 'date', 'name', 'label', 'category', 'source', 'urgency'];
+  const yFallbacks = [yKey, 'score', 'value', 'val', 'count', 'composite_index', 'avg_score', 'districts'];
+  const resolvedX = sample[xKey] !== undefined ? xKey : (xFallbacks.find((k) => sample[k] !== undefined) || Object.keys(sample)[0] || xKey);
+  const resolvedY = sample[yKey] !== undefined ? yKey : (yFallbacks.find((k) => sample[k] !== undefined && typeof sample[k] !== 'object') || Object.keys(sample)[1] || yKey);
+
+  return { rows: rawRows, xCol: resolvedX, yCol: resolvedY };
+}
 
 export interface ComponentProps {
   [key: string]: any;
@@ -81,6 +158,7 @@ export const DataTable: React.FC<{
   rows: string | Array<Record<string, any>>;
   caption?: string;
 }> = ({ columns, rows, caption }) => {
+  const [showAllRows, setShowAllRows] = useState(false);
   const colList = Array.isArray(columns) ? columns : typeof columns === 'string' ? columns.split(',').map((c) => c.trim()) : [];
   let rowList: Array<Record<string, any>> = [];
   if (Array.isArray(rows)) {
@@ -93,28 +171,40 @@ export const DataTable: React.FC<{
     }
   }
 
+  const MAX_INITIAL_ROWS = 8;
+  const visibleRows = showAllRows || rowList.length <= MAX_INITIAL_ROWS ? rowList : rowList.slice(0, MAX_INITIAL_ROWS);
+
   return (
     <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm my-2">
       {caption && (
-        <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-700">
-          {caption}
+        <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-700 flex items-center justify-between gap-2">
+          <span>{caption}</span>
+          {rowList.length > MAX_INITIAL_ROWS && (
+            <button
+              type="button"
+              onClick={() => setShowAllRows(!showAllRows)}
+              className="text-[11px] font-semibold text-amber-700 hover:text-amber-900 shrink-0 cursor-pointer"
+            >
+              {showAllRows ? `Show top ${MAX_INITIAL_ROWS}` : `Show all ${rowList.length} rows`}
+            </button>
+          )}
         </div>
       )}
-      <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+      <table className="min-w-full divide-y divide-slate-200 text-left text-[11px]">
         <thead className="bg-slate-100/75 text-slate-700 font-semibold uppercase tracking-wider">
           <tr>
             {colList.map((col, idx) => (
-              <th key={idx} scope="col" className="px-3 py-2.5">
+              <th key={idx} scope="col" className="px-2.5 py-2 whitespace-normal break-words">
                 {col}
               </th>
             ))}
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-          {rowList.map((row, rIdx) => (
+          {visibleRows.map((row, rIdx) => (
             <tr key={rIdx} className={rIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50 hover:bg-slate-50'}>
               {colList.map((col, cIdx) => (
-                <td key={cIdx} className="px-3 py-2 whitespace-nowrap">
+                <td key={cIdx} className="px-2.5 py-2 whitespace-normal break-words">
                   {row[col] !== undefined ? String(row[col]) : row[Object.keys(row)[cIdx]] !== undefined ? String(row[Object.keys(row)[cIdx]]) : '-'}
                 </td>
               ))}
@@ -122,11 +212,22 @@ export const DataTable: React.FC<{
           ))}
         </tbody>
       </table>
+      {!caption && rowList.length > MAX_INITIAL_ROWS && (
+        <div className="px-3 py-1.5 bg-slate-50 border-t border-slate-100 text-right">
+          <button
+            type="button"
+            onClick={() => setShowAllRows(!showAllRows)}
+            className="text-[11px] font-semibold text-amber-700 hover:text-amber-900 cursor-pointer"
+          >
+            {showAllRows ? `Show top ${MAX_INITIAL_ROWS}` : `Show all ${rowList.length} rows`}
+          </button>
+        </div>
+      )}
     </div>
   );
 };
 
-// 4. BarChart Component with "View as Table" toggle
+// 4. BarChart Component with ECharts visualization & "View as Table" toggle
 export const BarChart: React.FC<{
   title: string;
   xKey?: string;
@@ -140,44 +241,76 @@ export const BarChart: React.FC<{
 }> = ({ title, xKey = 'x', yKey = 'y', categories, values, series, data, children, onExplain }) => {
   const [viewAsTable, setViewAsTable] = useState(false);
 
-  let chartData: Array<Record<string, any>> = [];
+  const { rows: chartData, xCol, yCol } = normalizeChartData(xKey, yKey, categories, values, series, data);
 
-  // Parse categories & values or series if provided
-  if (categories && values) {
-    const catList = Array.isArray(categories) ? categories : typeof categories === 'string' ? categories.split(',').map((c) => c.trim()) : [];
-    let valList: number[] = [];
-    if (Array.isArray(values)) {
-      valList = values.map(Number);
-    } else if (typeof values === 'string') {
-      try {
-        valList = JSON.parse(values).map(Number);
-      } catch {
-        valList = values.split(',').map((v) => Number(v.trim()) || 0);
-      }
-    }
-    chartData = catList.map((cat, i) => ({
-      [xKey]: cat,
-      [yKey]: valList[i] ?? 0,
-    }));
-  } else if (categories && series && series.length > 0) {
-    const catList = Array.isArray(categories) ? categories : [];
-    const s0 = series[0];
-    chartData = catList.map((cat, i) => ({
-      [xKey]: cat,
-      [yKey]: s0.data?.[i] ?? 0,
-      seriesName: s0.name,
-    }));
-  } else if (Array.isArray(data)) {
-    chartData = data;
-  } else if (typeof data === 'string') {
-    try {
-      chartData = JSON.parse(data);
-    } catch {
-      chartData = [];
-    }
-  }
+  const chartOption = useMemo(() => {
+    const labels = chartData.map((d) => String(d[xCol] || ''));
+    const vals = chartData.map((d) => Number(d[yCol]) || 0);
+    const isHorizontal = chartData.length > 6;
+    const rawMax = vals.length > 0 ? Math.max(0, ...vals) : 100;
+    const axisMax = rawMax <= 0 ? 100 : rawMax <= 10 ? Math.ceil(rawMax * 1.15) : rawMax <= 35 ? 35 : Math.max(100, Math.ceil(rawMax));
 
-  const maxVal = Math.max(...chartData.map((d) => Number(d[yKey]) || 0), 100);
+    if (isHorizontal) {
+      return {
+        grid: { top: 10, right: 36, bottom: 20, left: 10, containLabel: true },
+        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+        xAxis: {
+          type: 'value',
+          min: 0,
+          max: axisMax,
+          splitLine: { lineStyle: { color: '#f1f5f9', type: 'dashed' } },
+          axisLabel: { color: '#64748b', fontSize: 10 },
+        },
+        yAxis: {
+          type: 'category',
+          inverse: true,
+          data: labels,
+          axisLine: { lineStyle: { color: '#e2e8f0' } },
+          axisLabel: { color: '#334155', fontSize: 10, width: 110, overflow: 'truncate' },
+        },
+        series: [
+          {
+            name: yCol,
+            type: 'bar',
+            barMaxWidth: 14,
+            data: vals,
+            itemStyle: { color: '#d97706', borderRadius: [0, 4, 4, 0] },
+            label: { show: true, position: 'right', fontSize: 10, fontWeight: 600, color: '#0f172a' },
+          },
+        ],
+      };
+    }
+
+    return {
+      grid: { top: 22, right: 14, bottom: 26, left: 14, containLabel: true },
+      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      xAxis: {
+        type: 'category',
+        data: labels,
+        axisLine: { lineStyle: { color: '#e2e8f0' } },
+        axisLabel: { color: '#334155', fontSize: 10, interval: 0, width: 85, overflow: 'truncate' },
+      },
+      yAxis: {
+        type: 'value',
+        min: 0,
+        max: axisMax,
+        splitLine: { lineStyle: { color: '#f1f5f9', type: 'dashed' } },
+        axisLabel: { color: '#64748b', fontSize: 10 },
+      },
+      series: [
+        {
+          name: yCol,
+          type: 'bar',
+          barMaxWidth: 36,
+          data: vals,
+          itemStyle: { color: '#d97706', borderRadius: [6, 6, 0, 0] },
+          label: { show: true, position: 'top', fontSize: 10, fontWeight: 700, color: '#0f172a' },
+        },
+      ],
+    };
+  }, [chartData, xCol, yCol]);
+
+  const chartHeight = chartData.length > 6 ? Math.min(400, Math.max(220, chartData.length * 24)) : 210;
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm my-2">
@@ -207,30 +340,15 @@ export const BarChart: React.FC<{
 
       {viewAsTable ? (
         <DataTable
-          columns={[xKey, yKey]}
+          columns={[xCol, yCol]}
           rows={chartData}
           caption={`${title} (Table View)`}
         />
+      ) : chartData.length === 0 ? (
+        <div className="py-4 text-center text-xs text-slate-400 italic">No chart series data available.</div>
       ) : (
-        <div className="space-y-2 py-2">
-          {chartData.map((d, idx) => {
-            const val = Number(d[yKey]) || 0;
-            const pct = Math.min(100, Math.round((val / maxVal) * 100));
-            return (
-              <div key={idx} className="space-y-0.5 text-xs">
-                <div className="flex justify-between font-medium text-slate-700">
-                  <span>{String(d[xKey] || '')}</span>
-                  <span className="font-bold text-slate-900">{val}</span>
-                </div>
-                <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-amber-500 to-amber-600 rounded-full transition-all duration-500"
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-              </div>
-            );
-          })}
+        <div className="w-full">
+          <ReactECharts option={chartOption} style={{ height: `${chartHeight}px`, width: '100%' }} opts={{ renderer: 'svg' }} />
         </div>
       )}
 
@@ -239,7 +357,7 @@ export const BarChart: React.FC<{
   );
 };
 
-// 5. LineChart Component with "View as Table" toggle & SVG curve
+// 5. LineChart Component with ECharts visualization & "View as Table" toggle
 export const LineChart: React.FC<{
   title: string;
   xKey?: string;
@@ -252,70 +370,61 @@ export const LineChart: React.FC<{
   onExplain?: () => void;
 }> = ({ title, xKey = 'day', yKey = 'value', categories, values, series, data, children, onExplain }) => {
   const [viewAsTable, setViewAsTable] = useState(false);
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
-  let chartData: Array<Record<string, any>> = [];
+  const { rows: chartData, xCol, yCol } = normalizeChartData(xKey, yKey, categories, values, series, data);
 
-  if (categories && values) {
-    const catList = Array.isArray(categories) ? categories : typeof categories === 'string' ? categories.split(',').map((c) => c.trim()) : [];
-    let valList: number[] = [];
-    if (Array.isArray(values)) {
-      valList = values.map(Number);
-    } else if (typeof values === 'string') {
-      try {
-        valList = JSON.parse(values).map(Number);
-      } catch {
-        valList = values.split(',').map((v) => Number(v.trim()) || 0);
-      }
-    }
-    chartData = catList.map((cat, i) => ({
-      [xKey]: cat,
-      [yKey]: valList[i] ?? 0,
-    }));
-  } else if (categories && series && series.length > 0) {
-    const catList = Array.isArray(categories) ? categories : [];
-    const s0 = series[0];
-    chartData = catList.map((cat, i) => ({
-      [xKey]: cat,
-      [yKey]: s0.data?.[i] ?? 0,
-      seriesName: s0.name,
-    }));
-  } else if (Array.isArray(data)) {
-    chartData = data;
-  } else if (typeof data === 'string') {
-    try {
-      chartData = JSON.parse(data);
-    } catch {
-      chartData = [];
-    }
-  }
+  const chartOption = useMemo(() => {
+    const labels = chartData.map((d) => String(d[xCol] || ''));
+    const vals = chartData.map((d) => Number(d[yCol]) || 0);
+    const rawMin = vals.length > 0 ? Math.min(...vals) : 0;
+    const rawMax = vals.length > 0 ? Math.max(...vals) : 100;
+    const minVal = rawMin > 30 && rawMax - rawMin < 30 ? Math.max(0, Math.floor(rawMin - 3)) : Math.min(0, rawMin);
+    const maxVal = rawMax > 30 && rawMax - rawMin < 30 ? Math.min(100, Math.ceil(rawMax + 2)) : Math.max(10, rawMax);
 
-  const valuesArr = chartData.map((d) => Number(d[yKey]) || 0);
-  const minVal = Math.min(0, ...valuesArr);
-  const maxVal = Math.max(10, ...valuesArr);
-  const range = maxVal - minVal || 1;
-
-  const svgWidth = 360;
-  const svgHeight = 120;
-  const paddingX = 24;
-  const paddingY = 16;
-  const usableWidth = svgWidth - paddingX * 2;
-  const usableHeight = svgHeight - paddingY * 2;
-
-  const points = chartData.map((d, idx) => {
-    const x = paddingX + (chartData.length > 1 ? (idx / (chartData.length - 1)) * usableWidth : usableWidth / 2);
-    const val = Number(d[yKey]) || 0;
-    const y = paddingY + usableHeight - ((val - minVal) / range) * usableHeight;
-    return { x, y, val, label: String(d[xKey] || '') };
-  });
-
-  const pathD = points.length > 0
-    ? points.reduce((acc, p, idx) => `${acc} ${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`, '')
-    : '';
-
-  const areaD = points.length > 0
-    ? `${pathD} L ${points[points.length - 1].x.toFixed(1)} ${(svgHeight - paddingY).toFixed(1)} L ${points[0].x.toFixed(1)} ${(svgHeight - paddingY).toFixed(1)} Z`
-    : '';
+    return {
+      grid: { top: 20, right: 16, bottom: 26, left: 12, containLabel: true },
+      tooltip: { trigger: 'axis' },
+      xAxis: {
+        type: 'category',
+        boundaryGap: false,
+        data: labels,
+        axisLine: { lineStyle: { color: '#e2e8f0' } },
+        axisLabel: { color: '#64748b', fontSize: 10 },
+      },
+      yAxis: {
+        type: 'value',
+        min: minVal,
+        max: maxVal,
+        splitLine: { lineStyle: { color: '#f1f5f9', type: 'dashed' } },
+        axisLabel: { color: '#64748b', fontSize: 10 },
+      },
+      series: [
+        {
+          name: yCol,
+          type: 'line',
+          smooth: true,
+          symbol: 'circle',
+          symbolSize: 6,
+          lineStyle: { width: 2.5, color: '#2563eb' },
+          itemStyle: { color: '#2563eb', borderColor: '#ffffff', borderWidth: 1.5 },
+          areaStyle: {
+            color: {
+              type: 'linear',
+              x: 0,
+              y: 0,
+              x2: 0,
+              y2: 1,
+              colorStops: [
+                { offset: 0, color: 'rgba(59, 130, 246, 0.25)' },
+                { offset: 1, color: 'rgba(59, 130, 246, 0.02)' },
+              ],
+            },
+          },
+          data: vals,
+        },
+      ],
+    };
+  }, [chartData, xCol, yCol]);
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm my-2">
@@ -344,92 +453,12 @@ export const LineChart: React.FC<{
       </div>
 
       {viewAsTable ? (
-        <DataTable columns={[xKey, yKey]} rows={chartData} caption={`${title} (Historical Data)`} />
+        <DataTable columns={[xCol, yCol]} rows={chartData} caption={`${title} (Historical Data)`} />
+      ) : chartData.length === 0 ? (
+        <div className="py-4 text-center text-xs text-slate-400 italic">No trend points available.</div>
       ) : (
-        <div className="py-2">
-          <div className="w-full overflow-hidden flex flex-col items-center">
-            <svg
-              viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-              className="w-full h-32 overflow-visible select-none"
-            >
-              <defs>
-                <linearGradient id="lineGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.25" />
-                  <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.0" />
-                </linearGradient>
-              </defs>
-
-              <line x1={paddingX} y1={paddingY} x2={svgWidth - paddingX} y2={paddingY} stroke="#f1f5f9" strokeWidth="1" strokeDasharray="3 3" />
-              <line x1={paddingX} y1={paddingY + usableHeight / 2} x2={svgWidth - paddingX} y2={paddingY + usableHeight / 2} stroke="#f1f5f9" strokeWidth="1" strokeDasharray="3 3" />
-              <line x1={paddingX} y1={svgHeight - paddingY} x2={svgWidth - paddingX} y2={svgHeight - paddingY} stroke="#e2e8f0" strokeWidth="1" />
-
-              {areaD && <path d={areaD} fill="url(#lineGrad)" />}
-
-              {pathD && (
-                <path
-                  d={pathD}
-                  fill="none"
-                  stroke="#2563eb"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              )}
-
-              {points.map((p, idx) => {
-                const isHovered = hoveredIdx === idx;
-                return (
-                  <g key={idx} onMouseEnter={() => setHoveredIdx(idx)} onMouseLeave={() => setHoveredIdx(null)}>
-                    <circle
-                      cx={p.x}
-                      cy={p.y}
-                      r={isHovered ? 5 : 3.5}
-                      fill={isHovered ? '#1d4ed8' : '#3b82f6'}
-                      stroke="#ffffff"
-                      strokeWidth={isHovered ? 2 : 1.5}
-                      className="transition-all cursor-pointer"
-                    />
-                    {isHovered && (
-                      <g>
-                        <rect
-                          x={Math.max(4, Math.min(svgWidth - 64, p.x - 30))}
-                          y={Math.max(4, p.y - 24)}
-                          width="60"
-                          height="18"
-                          rx="4"
-                          fill="#0f172a"
-                          opacity="0.9"
-                        />
-                        <text
-                          x={Math.max(4, Math.min(svgWidth - 64, p.x - 30)) + 30}
-                          y={Math.max(4, p.y - 24) + 12}
-                          textAnchor="middle"
-                          fill="#ffffff"
-                          fontSize="9"
-                          fontWeight="bold"
-                        >
-                          {p.val}
-                        </text>
-                      </g>
-                    )}
-                  </g>
-                );
-              })}
-            </svg>
-
-            <div className="w-full flex justify-between px-3 text-[10px] text-slate-400 font-mono pt-1 border-t border-slate-100">
-              {chartData.map((d, idx) => (
-                <span
-                  key={idx}
-                  className={`cursor-pointer transition-colors ${hoveredIdx === idx ? 'text-blue-600 font-bold' : ''}`}
-                  onMouseEnter={() => setHoveredIdx(idx)}
-                  onMouseLeave={() => setHoveredIdx(null)}
-                >
-                  {String(d[xKey] || '')}
-                </span>
-              ))}
-            </div>
-          </div>
+        <div className="w-full">
+          <ReactECharts option={chartOption} style={{ height: '210px', width: '100%' }} opts={{ renderer: 'svg' }} />
         </div>
       )}
 
@@ -461,7 +490,6 @@ export const PieChart: React.FC<{
   onExplain,
 }) => {
   const [viewAsTable, setViewAsTable] = useState(false);
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
   const SLICE_COLORS = [
     '#f59e0b',
@@ -477,22 +505,8 @@ export const PieChart: React.FC<{
   let parsedItems: Array<{ label: string; value: number; color: string }> = [];
 
   if (categories && values) {
-    const catList = Array.isArray(categories)
-      ? categories
-      : typeof categories === 'string'
-      ? categories.split(',').map((c) => c.trim())
-      : [];
-
-    let valList: number[] = [];
-    if (Array.isArray(values)) {
-      valList = values.map(Number);
-    } else if (typeof values === 'string') {
-      try {
-        valList = JSON.parse(values).map(Number);
-      } catch {
-        valList = values.split(',').map((v) => Number(v.trim()) || 0);
-      }
-    }
+    const catList = parseCategoryLabels(categories);
+    const valList = parseSeriesValues(values);
 
     parsedItems = catList.map((cat, i) => ({
       label: cat,
@@ -528,55 +542,47 @@ export const PieChart: React.FC<{
     }
   }
 
+  if (parsedItems.length === 0) {
+    return (
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm my-2">
+        <div className="text-xs font-bold text-slate-800 border-b border-slate-100 pb-2 mb-2">{title}</div>
+        <div className="py-4 text-center text-xs text-slate-400 italic">No distribution slices available.</div>
+      </div>
+    );
+  }
+
   const total = parsedItems.reduce((acc, item) => acc + (item.value || 0), 0);
-
-  const size = 200;
-  const center = size / 2;
-  const radius = 80;
-  const innerRadius = variant === 'donut' ? 48 : 0;
-
-  let cumulativeAngle = -Math.PI / 2;
   const slices = parsedItems.map((item, idx) => {
     const fraction = total > 0 ? item.value / total : 0;
-    const sweepAngle = fraction * 2 * Math.PI;
-    const startAngle = cumulativeAngle;
-    const endAngle = cumulativeAngle + sweepAngle;
-    cumulativeAngle = endAngle;
-
-    const x1 = center + radius * Math.cos(startAngle);
-    const y1 = center + radius * Math.sin(startAngle);
-    const x2 = center + radius * Math.cos(endAngle);
-    const y2 = center + radius * Math.sin(endAngle);
-
-    const largeArc = sweepAngle > Math.PI ? 1 : 0;
-
-    let pathD = '';
-    if (variant === 'donut' && innerRadius > 0) {
-      const ix1 = center + innerRadius * Math.cos(endAngle);
-      const iy1 = center + innerRadius * Math.sin(endAngle);
-      const ix2 = center + innerRadius * Math.cos(startAngle);
-      const iy2 = center + innerRadius * Math.sin(startAngle);
-      pathD = [
-        `M ${x1} ${y1}`,
-        `A ${radius} ${radius} 0 ${largeArc} 1 ${x2} ${y2}`,
-        `L ${ix1} ${iy1}`,
-        `A ${innerRadius} ${innerRadius} 0 ${largeArc} 0 ${ix2} ${iy2}`,
-        'Z',
-      ].join(' ');
-    } else {
-      pathD = [
-        `M ${center} ${center}`,
-        `L ${x1} ${y1}`,
-        `A ${radius} ${radius} 0 ${largeArc} 1 ${x2} ${y2}`,
-        'Z',
-      ].join(' ');
-    }
-
     const percentage = total > 0 ? Math.round(fraction * 100) : 0;
-    return { ...item, pathD, percentage, idx };
+    return { ...item, percentage, idx };
   });
 
-  const activeItem = hoveredIndex !== null ? slices[hoveredIndex] : null;
+  const pieOption = {
+    tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+    legend: {
+      bottom: 0,
+      left: 'center',
+      itemWidth: 10,
+      itemHeight: 10,
+      textStyle: { fontSize: 10, color: '#334155' },
+    },
+    series: [
+      {
+        name: title,
+        type: 'pie',
+        radius: variant === 'donut' ? ['44%', '72%'] : '70%',
+        center: ['50%', '43%'],
+        itemStyle: { borderRadius: 4, borderColor: '#ffffff', borderWidth: 2 },
+        label: { show: false },
+        data: parsedItems.map((it) => ({
+          name: it.label,
+          value: it.value,
+          itemStyle: { color: it.color },
+        })),
+      },
+    ],
+  };
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm my-2">
@@ -617,77 +623,8 @@ export const PieChart: React.FC<{
           caption={`${title} (Distribution Table)`}
         />
       ) : (
-        <div className="py-2 flex flex-col items-center">
-          <div className="relative w-48 h-48 flex items-center justify-center">
-            <svg viewBox={`0 0 ${size} ${size}`} className="w-full h-full transform -rotate-90">
-              {slices.map((s, idx) => {
-                const isHovered = hoveredIndex === idx;
-                return (
-                  <path
-                    key={idx}
-                    d={s.pathD}
-                    fill={s.color}
-                    stroke="#ffffff"
-                    strokeWidth={isHovered ? '2.5' : '1.5'}
-                    opacity={hoveredIndex === null || isHovered ? 1 : 0.6}
-                    className="transition-all duration-200 cursor-pointer"
-                    onMouseEnter={() => setHoveredIndex(idx)}
-                    onMouseLeave={() => setHoveredIndex(null)}
-                  />
-                );
-              })}
-            </svg>
-
-            {variant === 'donut' && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
-                {activeItem ? (
-                  <>
-                    <span className="text-base font-black text-slate-900 leading-tight">
-                      {activeItem.percentage}%
-                    </span>
-                    <span className="text-[10px] font-semibold text-slate-500 max-w-[80px] truncate">
-                      {activeItem.label}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span className="text-base font-black text-slate-900 leading-tight">
-                      {total}
-                    </span>
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Total
-                    </span>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div className="mt-4 flex flex-wrap justify-center gap-2 max-w-sm">
-            {slices.map((s, idx) => {
-              const isHovered = hoveredIndex === idx;
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  onMouseEnter={() => setHoveredIndex(idx)}
-                  onMouseLeave={() => setHoveredIndex(null)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-all ${
-                    isHovered
-                      ? 'border-slate-400 bg-slate-100 shadow-sm'
-                      : 'border-slate-200 bg-slate-50 text-slate-700'
-                  }`}
-                >
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: s.color }}
-                  />
-                  <span className="truncate max-w-[120px]">{s.label}</span>
-                  <span className="font-bold text-slate-900">({s.percentage}%)</span>
-                </button>
-              );
-            })}
-          </div>
+        <div className="w-full">
+          <ReactECharts option={pieOption} style={{ height: '245px', width: '100%' }} opts={{ renderer: 'svg' }} />
         </div>
       )}
 
@@ -696,7 +633,7 @@ export const PieChart: React.FC<{
   );
 };
 
-// 6. GraphView Component (Capped at 200 nodes) with "View as Table"
+// 6. GraphView Component (Capped at 200 nodes) with Interactive SVG Network & "View as Table"
 export const GraphView: React.FC<{
   title: string;
   nodes?: string | Array<Record<string, any>>;
@@ -704,6 +641,7 @@ export const GraphView: React.FC<{
   children?: React.ReactNode;
 }> = ({ title, nodes, edges, children }) => {
   const [viewAsTable, setViewAsTable] = useState(false);
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
 
   let nodeList: Array<Record<string, any>> = [];
   if (Array.isArray(nodes)) nodeList = nodes.slice(0, 200);
@@ -724,6 +662,44 @@ export const GraphView: React.FC<{
       edgeList = [];
     }
   }
+
+  const visibleNodes = nodeList.slice(0, 24);
+  const width = 380;
+  const height = 220;
+  const cx = width / 2;
+  const cy = height / 2;
+
+  const targetNode = visibleNodes.find((n) => n.type === 'target') || visibleNodes[0];
+  const hop1Nodes = visibleNodes.filter((n) => n !== targetNode && n.type !== 'neighbor_2');
+  const hop2Nodes = visibleNodes.filter((n) => n !== targetNode && n.type === 'neighbor_2');
+
+  const positions: Record<string, { x: number; y: number; label: string; type: string }> = {};
+  if (targetNode) {
+    const tId = String(targetNode.id);
+    positions[tId] = { x: cx, y: cy, label: String(targetNode.label || tId), type: String(targetNode.type || 'target') };
+  }
+  hop1Nodes.forEach((n, idx) => {
+    const angle = (idx / Math.max(1, hop1Nodes.length)) * 2 * Math.PI - Math.PI / 2;
+    const r = hop2Nodes.length > 0 ? 64 : 78;
+    const id = String(n.id);
+    positions[id] = {
+      x: cx + r * Math.cos(angle),
+      y: cy + r * Math.sin(angle),
+      label: String(n.label || id),
+      type: String(n.type || 'neighbor_1'),
+    };
+  });
+  hop2Nodes.forEach((n, idx) => {
+    const angle = (idx / Math.max(1, hop2Nodes.length)) * 2 * Math.PI - Math.PI / 4;
+    const r = 98;
+    const id = String(n.id);
+    positions[id] = {
+      x: cx + r * Math.cos(angle),
+      y: cy + r * Math.sin(angle),
+      label: String(n.label || id),
+      type: 'neighbor_2',
+    };
+  });
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm my-2">
@@ -752,17 +728,98 @@ export const GraphView: React.FC<{
           caption={`${title} (Edge List)`}
         />
       ) : (
-        <div className="p-3 bg-slate-50/50 rounded-lg border border-slate-100">
-          <div className="text-[11px] font-semibold text-slate-500 mb-2">
-            Network Topology ({nodeList.length} Nodes, {edgeList.length} Adjacencies):
+        <div className="p-3 bg-slate-50/70 rounded-lg border border-slate-100 space-y-2.5">
+          <div className="text-[11px] font-semibold text-slate-500 flex items-center justify-between">
+            <span>Network Topology ({nodeList.length} Nodes, {edgeList.length} Links)</span>
+            {nodeList.length > 24 && <span className="text-[10px] text-slate-400">Showing top 24 nodes</span>}
           </div>
+
+          {visibleNodes.length > 0 ? (
+            <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-52 bg-white rounded-lg border border-slate-200/70">
+              {edgeList.map((e, idx) => {
+                const p1 = positions[String(e.from)];
+                const p2 = positions[String(e.to)];
+                if (!p1 || !p2) return null;
+                const isLit = hoveredNodeId === String(e.from) || hoveredNodeId === String(e.to);
+                const mx = (p1.x + p2.x) / 2;
+                const my = (p1.y + p2.y) / 2;
+                return (
+                  <g key={idx}>
+                    <line
+                      x1={p1.x}
+                      y1={p1.y}
+                      x2={p2.x}
+                      y2={p2.y}
+                      stroke={isLit ? '#7c3aed' : '#cbd5e1'}
+                      strokeWidth={isLit ? 2.2 : 1.4}
+                      strokeDasharray={e.relation === 'RISK_SPREAD' ? '4 3' : undefined}
+                    />
+                    {isLit && e.relation && (
+                      <text x={mx} y={my - 3} textAnchor="middle" fontSize="7.5" fill="#6d28d9" fontWeight="bold">
+                        {String(e.relation)}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+
+              {visibleNodes.map((n) => {
+                const id = String(n.id);
+                const pos = positions[id];
+                if (!pos) return null;
+                const isTarget = pos.type === 'target';
+                const isHop2 = pos.type === 'neighbor_2';
+                const isHovered = hoveredNodeId === id;
+                const fill = isTarget ? '#f59e0b' : isHop2 ? '#3b82f6' : '#8b5cf6';
+                const radius = isTarget ? 15 : isHop2 ? 10 : 12;
+                return (
+                  <g
+                    key={id}
+                    className="cursor-pointer"
+                    onMouseEnter={() => setHoveredNodeId(id)}
+                    onMouseLeave={() => setHoveredNodeId(null)}
+                  >
+                    <circle
+                      cx={pos.x}
+                      cy={pos.y}
+                      r={isHovered ? radius + 2 : radius}
+                      fill={fill}
+                      stroke="#ffffff"
+                      strokeWidth="2"
+                    />
+                    <text
+                      x={pos.x}
+                      y={pos.y + radius + 11}
+                      textAnchor="middle"
+                      fontSize="8.5"
+                      fontWeight={isTarget || isHovered ? 'bold' : '600'}
+                      fill="#1e293b"
+                    >
+                      {pos.label.length > 16 ? `${pos.label.slice(0, 14)}…` : pos.label}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+          ) : (
+            <div className="py-4 text-center text-xs text-slate-400 italic">No graph nodes available.</div>
+          )}
+
           <div className="flex flex-wrap gap-1.5">
             {nodeList.map((n, idx) => (
               <span
                 key={idx}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold border bg-purple-50 text-purple-900 border-purple-200"
+                onMouseEnter={() => setHoveredNodeId(String(n.id))}
+                onMouseLeave={() => setHoveredNodeId(null)}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer transition-colors ${
+                  hoveredNodeId === String(n.id)
+                    ? 'bg-purple-200 text-purple-950 border-purple-400'
+                    : n.type === 'target'
+                    ? 'bg-amber-50 text-amber-900 border-amber-300'
+                    : 'bg-purple-50 text-purple-900 border-purple-200'
+                }`}
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-purple-600" />
+                <span className={`w-1.5 h-1.5 rounded-full ${n.type === 'target' ? 'bg-amber-600' : 'bg-purple-600'}`} />
                 {n.label || n.id}
               </span>
             ))}
