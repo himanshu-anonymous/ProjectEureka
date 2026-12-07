@@ -25,7 +25,87 @@ from eureka.copilot.tools import (
     ForecastArgs,
     tool_neighbors,
     NeighborsArgs,
+    tool_trend,
+    TrendArgs,
+    tool_division_rollup,
+    DivisionRollupArgs,
 )
+
+
+_DIVISION_ALIASES: Dict[str, str] = {
+    "mumbai": "Mumbai",
+    "मुंबई": "Mumbai",
+    "konkan": "Konkan",
+    "कोकण": "Konkan",
+    "pune": "Pune",
+    "पुणे": "Pune",
+    "kolhapur": "Kolhapur",
+    "कोल्हापूर": "Kolhapur",
+    "कोल्हापुर": "Kolhapur",
+    "latur": "Latur",
+    "लातूर": "Latur",
+    "लातुर": "Latur",
+    "nashik": "Nashik",
+    "नाशिक": "Nashik",
+    "नासिक": "Nashik",
+    "chhatrapati sambhajinagar": "Chhatrapati Sambhajinagar",
+    "sambhajinagar": "Chhatrapati Sambhajinagar",
+    "aurangabad": "Chhatrapati Sambhajinagar",
+    "छत्रपती संभाजीनगर": "Chhatrapati Sambhajinagar",
+    "औरंगाबाद": "Chhatrapati Sambhajinagar",
+    "amravati": "Amravati",
+    "अमरावती": "Amravati",
+    "nagpur": "Nagpur",
+    "नागपूर": "Nagpur",
+    "नागपुर": "Nagpur",
+}
+
+
+def detect_chart_view(query: str) -> str:
+    """Detect requested chart/visualization type from English, Marathi, or Hindi query."""
+    q = normalize_numerals(query or "").lower()
+    if (
+        re.search(r'\b(donut|doughnut)\b', q)
+        or any(w in q for w in ["donut", "doughnut"])
+    ):
+        return "donut"
+    if (
+        re.search(r'\b(pie|breakdown|share|distribution)\b', q)
+        or any(w in q for w in ["वाटा", "विभागणी", "टक्केवारी", "हिस्सा"])
+    ):
+        return "pie"
+    if (
+        re.search(r'\b(line|trend|trajectory|over time|time series|history|historical)\b', q)
+        or any(w in q for w in ["कल", "इतिहास", "प्रगती", "रुझान"])
+    ):
+        return "line"
+    if (
+        re.search(r'\b(graph|network|topology|connections|adjacen\w*)\b', q)
+        or any(w in q for w in ["जाळे", "नेटवर्क"])
+    ):
+        return "graph"
+    if (
+        re.search(r'\b(bar|compare|ranking|top \d+)\b', q)
+        or any(w in q for w in ["तुलना", "मुकाबला", "क्रमवारी"])
+    ):
+        return "bar"
+    if (
+        re.search(r'\b(table|tabular|list|rows)\b', q)
+        or any(w in q for w in ["तक्ता", "तालिका"])
+    ):
+        return "table"
+    return "auto"
+
+
+def _extract_division_name(query: str) -> Optional[str]:
+    q_lower = (query or "").lower()
+    for alias in sorted(_DIVISION_ALIASES.keys(), key=len, reverse=True):
+        if re.search(r'[a-z]', alias):
+            if re.search(r'\b' + re.escape(alias) + r'\b', q_lower):
+                return _DIVISION_ALIASES[alias]
+        elif alias in query:
+            return _DIVISION_ALIASES[alias]
+    return None
 
 
 def match_fast_path(
@@ -40,6 +120,7 @@ def match_fast_path(
 
     norm_query = normalize_numerals(query)
     q_lower = norm_query.strip().lower()
+    preferred_view = detect_chart_view(query)
 
     # 0. ABSTENTION / RESTRICTION PRE-CHECKS
     # Out-of-scope, ungrounded, or distant future queries must NOT take fast path shortcuts.
@@ -54,10 +135,9 @@ def match_fast_path(
     compare_triggers = ["compare", "versus", " vs ", "तुलना", "मुकाबला"]
     if any(t in q_lower for t in compare_triggers) or " and " in q_lower or " व " in q_lower:
         # Extract multiple district codes
-        # Find all mentions of districts
         from eureka.copilot.tools import ALIAS_TO_DISTRICT_CODE
         found_codes: List[str] = []
-        
+
         # Check explicit MH-XX
         for m in re.finditer(r'\b(MH-?\d{1,2})\b', query, re.IGNORECASE):
             c = normalize_district_code(m.group(1))
@@ -81,6 +161,7 @@ def match_fast_path(
         if len(found_codes) >= 2:
             args = CompareDistrictsArgs(district_codes=found_codes[:5])
             res = tool_compare_districts(principal, args)
+            res["view"] = preferred_view if preferred_view != "auto" else "bar"
             return "compare_districts", args.model_dump(), res
 
     # 2. ACTIVE RUMORS / FACT CHECK / CRISIS (e.g. "active rumors", "अफवा", "फॅक्ट चेक")
@@ -92,6 +173,7 @@ def match_fast_path(
         d_code = extract_district_from_query(query, principal)
         args_r = ActiveRumorsArgs(district_code=d_code)
         res_r = tool_active_rumors(principal, args_r)
+        res_r["view"] = preferred_view
         return "active_rumors", args_r.model_dump(), res_r
 
     # 3. FORECAST / SPREAD / STGNN (e.g. "forecast", "diffusion", "अंदाज", "प्रसार")
@@ -102,38 +184,70 @@ def match_fast_path(
         d_code = extract_district_from_query(query, principal) or principal.district_code or "MH-04"
         args_f = ForecastArgs(district_code=d_code)
         res_f = tool_forecast(principal, args_f)
+        res_f["view"] = preferred_view
         return "forecast", args_f.model_dump(), res_f
 
-    # 4. NEIGHBORS / ADJACENCY / BORDERS (e.g. "neighbors", "borders", "शेजारील जिल्हे")
+    # 4. NEIGHBORS / ADJACENCY / BORDERS / GRAPH TOPOLOGY (e.g. "neighbors", "borders", "शेजारील जिल्हे")
     neighbor_triggers = [
-        "neighbor", "neighbour", "border", "adjacent", "शेजारी", "सीमा", "पड़ोसी"
+        "neighbor", "neighbour", "border", "adjacent", "adjacency", "topology", "network graph",
+        "शेजारी", "सीमा", "पड़ोसी", "जाळे"
     ]
-    if any(t in q_lower for t in neighbor_triggers):
+    if any(t in q_lower for t in neighbor_triggers) or (
+        preferred_view == "graph" and extract_district_from_query(query, principal)
+    ):
         d_code = extract_district_from_query(query, principal) or principal.district_code or "MH-04"
-        args_n = NeighborsArgs(district_code=d_code)
+        max_hops = 2 if any(w in q_lower for w in ["2 hop", "2-hop", "two hop", "extended"]) else 1
+        args_n = NeighborsArgs(district_code=d_code, max_hops=max_hops)
         res_n = tool_neighbors(principal, args_n)
+        res_n["view"] = "graph"
         return "neighbors", args_n.model_dump(), res_n
 
-    # 5. DISTRICT PROFILE (e.g. "how many news are there about thane", "ठाणे माहिती", "profile of Nashik")
+    # 5. TREND / HISTORICAL TRAJECTORY (must run BEFORE district_profile so district trends use LineChart)
+    if preferred_view == "line":
+        d_code = extract_district_from_query(query, principal) or principal.district_code or "MH-04"
+        days = 7 if any(w in q_lower for w in ["7 day", "7-day", "week", "७ दिवस"]) else 14
+        metric = "sentiment" if "sentiment" in q_lower else ("volume" if "volume" in q_lower else ("crisis_sla" if "sla" in q_lower or "crisis" in q_lower else "composite_index"))
+        args_t = TrendArgs(district_code=d_code, metric=metric, days=days)
+        res_t = tool_trend(principal, args_t)
+        res_t["view"] = "line"
+        return "trend", args_t.model_dump(), res_t
+
+    # 6. DIVISION ROLLUP (explicit division + division keyword, or statewide division distribution)
+    is_division_query = any(w in q_lower for w in ["division", "विभाग", "प्रशासकीय", "zone"])
+    if is_division_query:
+        div_name = _extract_division_name(query)
+        if div_name:
+            args_div = DivisionRollupArgs(division=div_name)
+            res_div = tool_division_rollup(principal, args_div)
+            res_div["view"] = preferred_view if preferred_view != "auto" else "bar"
+            return "division_rollup", args_div.model_dump(), res_div
+        else:
+            effective_view = preferred_view if preferred_view != "auto" else "pie"
+            args_l = LeagueTableArgs(view=effective_view)
+            res_l = tool_league_table(principal, args_l)
+            res_l["view"] = effective_view
+            res_l["group_by"] = "division"
+            return "league_table", args_l.model_dump(), res_l
+
+    # 7. DISTRICT PROFILE (e.g. "how many news are there about thane", "ठाणे माहिती", "profile of Nashik")
     d_code = extract_district_from_query(query, principal)
     if d_code:
-        # Check if query is about a specific district rather than the whole state
         args_p = DistrictProfileArgs(district_code=d_code)
         res_p = tool_district_profile(principal, args_p)
+        res_p["view"] = preferred_view if preferred_view != "auto" else "bar"
         return "district_profile", args_p.model_dump(), res_p
 
-    # 6. LEADERBOARD / LEAGUE TABLE (e.g. "top 5 districts", "rankings", "leaderboard", "सर्वोत्तम जिल्हे")
+    # 8. LEADERBOARD / LEAGUE TABLE & GENERAL VISUAL CHARTS
     table_triggers = [
         "leaderboard", "league", "rank", "top", "bottom", "score", "index", "performance",
+        "chart", "graph", "plot", "visual", "bar", "pie", "donut",
         "गुणवत्ता", "क्रमवारी", "सर्वोत्तम", "रँकिंग", "तालिका"
     ]
-    if any(t in q_lower for t in table_triggers) or "district" in q_lower or "जिल्ह" in query or "division" in q_lower or "विभाग" in query:
-        preferred_view = "bar"
-        if any(w in q_lower for w in ["pie", "donut", "breakdown", "share", "distribution", "वाटा", "विभागणी", "टक्केवारी"]):
-            preferred_view = "donut" if "donut" in q_lower else "pie"
-        args_l = LeagueTableArgs(view=preferred_view)
+    if any(t in q_lower for t in table_triggers) or "district" in q_lower or "जिल्ह" in query:
+        effective_view = preferred_view if preferred_view != "auto" else "bar"
+        args_l = LeagueTableArgs(view=effective_view)
         res_l = tool_league_table(principal, args_l)
-        res_l["view"] = preferred_view
+        res_l["view"] = effective_view
         return "league_table", args_l.model_dump(), res_l
 
     return None

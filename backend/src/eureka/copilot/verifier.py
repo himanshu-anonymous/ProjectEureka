@@ -22,8 +22,15 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from pydantic import BaseModel, Field
 
 from eureka.copilot.evidence import EvidenceItem, EvidencePack
+from eureka.core.reference_data import DISTRICTS
 
 logger = logging.getLogger("eureka.copilot.verifier")
+
+_KNOWN_DISTRICTS: Dict[str, str] = {}
+for _code, _div, _name_en, _name_mr, _former_en in DISTRICTS:
+    _KNOWN_DISTRICTS[_name_en.strip().lower()] = _code
+    if _former_en:
+        _KNOWN_DISTRICTS[_former_en.strip().lower()] = _code
 
 DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 ARABIC_INDIC_DIGITS = str.maketrans("٠١٢३٤٥٦٧٨٩", "0123456789")
@@ -284,19 +291,17 @@ class ClaimVerifier:
             # (c) Entity and Date verification
             entity_mismatch = False
             # Check if claim mentions another district not in the cited evidence
-            all_known_districts = {
-                "thane": "MH-04", "nashik": "MH-21", "pune": "MH-07", "palghar": "MH-03",
-                "nagpur": "MH-31", "satara": "MH-08", "ahilyanagar": "MH-25", "kolhapur": "MH-10",
-                "solapur": "MH-09", "beed": "MH-23", "chhatrapati sambhajinagar": "MH-17",
-            }
             claim_lower = text.lower()
             cited_entities_lower = " ".join([
-                f"{available_ids[cid].entity} {str(available_ids[cid].value or '')} {json.dumps(available_ids[cid].raw_data, default=str)}".lower()
+                f"{available_ids[cid].entity} {available_ids[cid].source_id} {str(available_ids[cid].value or '')} {json.dumps(available_ids[cid].raw_data, default=str)}".lower()
                 for cid in valid_cited_ids
             ])
 
-            for d_name, d_code in all_known_districts.items():
-                if (d_name in claim_lower or d_code.lower() in claim_lower) and (d_name not in cited_entities_lower and d_code.lower() not in cited_entities_lower):
+            for d_name, d_code in _KNOWN_DISTRICTS.items():
+                if (
+                    re.search(r'\b' + re.escape(d_name) + r'\b', claim_lower)
+                    or re.search(r'\b' + re.escape(d_code.lower()) + r'\b', claim_lower)
+                ) and (d_name not in cited_entities_lower and d_code.lower() not in cited_entities_lower):
                     entity_mismatch = True
                     unsupported_count += 1
                     verified_claims.append(

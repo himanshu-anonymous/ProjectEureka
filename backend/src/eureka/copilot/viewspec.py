@@ -223,6 +223,60 @@ def render_component_to_openui(comp: AnyComponentSpec) -> str:
     return ""
 
 
+_DIV_CODE_TO_NAME: Dict[str, str] = {
+    "DIV-MUM": "Mumbai",
+    "DIV-KON": "Konkan",
+    "DIV-PUN": "Pune",
+    "DIV-KOL": "Kolhapur",
+    "DIV-LAT": "Latur",
+    "DIV-CSN": "Chhatrapati Sambhajinagar",
+    "DIV-NSK": "Nashik",
+    "DIV-AMT": "Amravati",
+    "DIV-NGP": "Nagpur",
+}
+
+
+def _build_categorical_chart(
+    view_mode: str,
+    title: str,
+    x_key: str,
+    y_key: str,
+    items: List[Dict[str, Any]],
+    summary: str,
+    table_spec: DataTableSpec,
+) -> Union[BarChartSpec, LineChartSpec, PieChartSpec]:
+    """Select BarChart, LineChart, or PieChart/Donut uniformly based on view_mode."""
+    if view_mode in ("pie", "donut"):
+        cats = [str(it.get(x_key, "")) for it in items]
+        vals = [float(it.get(y_key, 0) or 0) for it in items]
+        return PieChartSpec(
+            title=title,
+            categories=cats,
+            values=vals,
+            variant="donut" if view_mode == "donut" else "pie",
+            data=[{"name": c, "value": v} for c, v in zip(cats, vals)],
+            text_summary=summary,
+            table_alternative=table_spec,
+        )
+    if view_mode == "line":
+        return LineChartSpec(
+            title=title,
+            x_key=x_key,
+            y_key=y_key,
+            data=items,
+            text_summary=summary,
+            table_alternative=table_spec,
+        )
+    return BarChartSpec(
+        title=title,
+        x_key=x_key,
+        y_key=y_key,
+        data=items,
+        text_summary=summary,
+        table_alternative=table_spec,
+    )
+
+
 class ViewSpecBuilder:
     """Builds authoritative, evidence-grounded ViewSpecs directly from governed tool data."""
 
@@ -231,6 +285,8 @@ class ViewSpecBuilder:
         as_of = tool_result.get("as_of", "2026-10-19T00:00:00Z")
         status = tool_result.get("source_status", "live")
         data = tool_result.get("data", {})
+        view_mode = tool_result.get("view") or (data.get("view") if isinstance(data, dict) else None) or "auto"
+        group_by = tool_result.get("group_by") or (data.get("group_by") if isinstance(data, dict) else None)
 
         # Handle permission denied or errors
         if "error" in tool_result or (isinstance(data, dict) and "error" in data):
@@ -248,6 +304,48 @@ class ViewSpecBuilder:
 
         if tool_name == "league_table":
             districts = data.get("districts", []) if isinstance(data, dict) else data
+            if group_by == "division" and districts:
+                div_buckets: Dict[str, List[float]] = {}
+                for d in districts:
+                    div_code = d.get("division_code", "UNKNOWN")
+                    div_name = _DIV_CODE_TO_NAME.get(div_code, div_code)
+                    div_buckets.setdefault(div_name, []).append(float(d.get("composite_index", 0.0) or 0.0))
+                div_rows = []
+                chart_items = []
+                for div_name, scores in div_buckets.items():
+                    avg_sc = round(sum(scores) / len(scores), 2) if scores else 0.0
+                    div_rows.append({"Division": div_name, "Districts": len(scores), "Avg Score": avg_sc})
+                    chart_items.append({"division": div_name, "districts": len(scores), "avg_score": avg_sc})
+                div_rows.sort(key=lambda r: r["Avg Score"], reverse=True)
+                chart_items.sort(key=lambda r: r["avg_score"], reverse=True)
+                table_spec = DataTableSpec(
+                    columns=["Division", "Districts", "Avg Score"],
+                    rows=div_rows,
+                    caption="Administrative Division Summary",
+                )
+                eff_view = view_mode if view_mode != "auto" else "pie"
+                metric_key = "districts" if eff_view in ("pie", "donut") else "avg_score"
+                chart_spec = _build_categorical_chart(
+                    eff_view,
+                    "Division Share (District Count)" if metric_key == "districts" else "Division Average Composite Score",
+                    "division",
+                    metric_key,
+                    chart_items,
+                    f"Breakdown across {len(chart_items)} DGIPR administrative divisions totaling {len(districts)} districts.",
+                    table_spec,
+                )
+                return ViewSpec(
+                    title="Administrative Division Breakdown",
+                    as_of=as_of,
+                    source_status=status,
+                    fallback=fallback,
+                    components=[
+                        HeadingSpec(level=2, text="Maharashtra Administrative Divisions Overview"),
+                        chart_spec,
+                        table_spec,
+                    ],
+                )
+
             top_kpis = []
             if districts:
                 top_1 = districts[0]
@@ -260,7 +358,7 @@ class ViewSpecBuilder:
                         caption="Rank #1 Maharashtra",
                     )
                 )
-            
+
             table_rows = []
             chart_data = []
             for d in districts:
@@ -283,34 +381,26 @@ class ViewSpecBuilder:
                 caption="100-Point Composite Governance Index Leaderboard",
             )
 
-            view_mode = tool_result.get("view") or (data.get("view") if isinstance(data, dict) else "bar")
-            if view_mode in ("pie", "donut"):
-                top_slice = districts[:6]
-                chart_spec = PieChartSpec(
-                    title="Leading Districts Share of Score",
-                    categories=[d.get("name_en") for d in top_slice],
-                    values=[d.get("composite_index") for d in top_slice],
-                    variant="donut" if view_mode == "donut" else "pie",
-                    data=[{"name": d.get("name_en"), "value": d.get("composite_index")} for d in top_slice],
-                    text_summary=f"Distribution of composite index among leading {len(top_slice)} districts.",
-                    table_alternative=table_spec,
-                )
-            else:
-                chart_spec = BarChartSpec(
-                    title="District Performance Comparison",
-                    x_key="district",
-                    y_key="score",
-                    data=chart_data[:15],
-                    text_summary=f"Leaderboard comparing {len(districts)} districts. Top rank is {districts[0].get('name_en') if districts else 'N/A'}.",
-                    table_alternative=table_spec,
-                )
+            eff_view = view_mode if view_mode != "auto" else "bar"
+            slice_limit = 6 if eff_view in ("pie", "donut") else 15
+            chart_spec = _build_categorical_chart(
+                eff_view,
+                "Leading Districts Share of Score" if eff_view in ("pie", "donut") else "District Performance Comparison",
+                "district",
+                "score",
+                chart_data[:slice_limit],
+                f"Leaderboard comparing {len(districts)} districts. Top rank is {districts[0].get('name_en') if districts else 'N/A'}.",
+                table_spec,
+            )
 
             components: List[AnyComponentSpec] = [
                 HeadingSpec(level=2, text="Maharashtra District Governance Leaderboard"),
             ]
             if top_kpis:
                 components.append(top_kpis[0])
-            components.extend([chart_spec, table_spec])
+            if eff_view != "table":
+                components.append(chart_spec)
+            components.append(table_spec)
 
             return ViewSpec(
                 title="District Governance Leaderboard",
@@ -346,30 +436,111 @@ class ViewSpecBuilder:
                 caption=f"3-Pillar Breakdown for {d_name} ({d_code})",
             )
 
+            pillar_chart_data = [
+                {"pillar": "Volume (/35)", "score": float(pillars.get("volume", 0) or 0)},
+                {"pillar": "Sentiment (/35)", "score": float(pillars.get("sentiment", 0) or 0)},
+                {"pillar": "Crisis SLA (/30)", "score": float(pillars.get("crisis_sla", 0) or 0)},
+            ]
+            eff_view = view_mode if view_mode in ("pie", "donut", "bar", "line") else "bar"
+            pillar_chart = _build_categorical_chart(
+                eff_view,
+                f"{d_name} 3-Pillar Score Profile",
+                "pillar",
+                "score",
+                pillar_chart_data,
+                f"{d_name} ({d_code}) Composite Index {score}/100 across Volume, Sentiment, and Crisis SLA pillars.",
+                table_spec,
+            )
+
+            comps: List[AnyComponentSpec] = [
+                HeadingSpec(level=2, text=f"{d_name} ({data.get('name_mr', '')}) — Performance Dossier"),
+                StackSpec(direction="horizontal", children=kpis[:3]),
+                StackSpec(direction="horizontal", children=kpis[3:]),
+            ]
+            if view_mode != "table":
+                comps.append(pillar_chart)
+            comps.append(table_spec)
+
             return ViewSpec(
                 title=f"District Profile: {d_name} ({d_code})",
                 as_of=as_of,
                 source_status=status,
                 district_code=d_code,
                 fallback=fallback,
-                components=[
-                    HeadingSpec(level=2, text=f"{d_name} ({data.get('name_mr', '')}) — Performance Dossier"),
-                    StackSpec(direction="horizontal", children=kpis[:3]),
-                    StackSpec(direction="horizontal", children=kpis[3:]),
-                    table_spec,
-                ],
+                components=comps,
+            )
+
+        if tool_name == "compare_districts":
+            districts = data.get("districts", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
+            kpis = [
+                KpiCardSpec(
+                    title=f"{d.get('name_en', d.get('district_code'))} ({d.get('district_code', '')})",
+                    value=d.get("composite_index", 0.0),
+                    unit="/100",
+                    status="positive" if (d.get("composite_index", 0) or 0) >= 80 else "neutral",
+                    caption=f"Rank #{d.get('rank', '-')}",
+                )
+                for d in districts[:5]
+            ]
+            table_rows = [
+                {
+                    "District": f"{d.get('name_en', '')} ({d.get('district_code', '')})",
+                    "Rank": d.get("rank", "-"),
+                    "Composite": d.get("composite_index", 0.0),
+                    "Volume": d.get("pillars", {}).get("volume", 0.0),
+                    "Sentiment": d.get("pillars", {}).get("sentiment", 0.0),
+                    "Crisis SLA": d.get("pillars", {}).get("crisis_sla", 0.0),
+                }
+                for d in districts
+            ]
+            table_spec = DataTableSpec(
+                columns=["District", "Rank", "Composite", "Volume", "Sentiment", "Crisis SLA"],
+                rows=table_rows,
+                caption="Side-by-Side 3-Pillar District Comparison",
+            )
+            chart_items = [
+                {"district": d.get("name_en", d.get("district_code", "")), "score": float(d.get("composite_index", 0.0) or 0.0)}
+                for d in districts
+            ]
+            eff_view = view_mode if view_mode in ("pie", "donut", "bar", "line") else "bar"
+            chart_spec = _build_categorical_chart(
+                eff_view,
+                "Composite Governance Score Comparison",
+                "district",
+                "score",
+                chart_items,
+                "Comparing composite governance scores across " + ", ".join(it["district"] for it in chart_items) + ".",
+                table_spec,
+            )
+            comps: List[AnyComponentSpec] = [
+                HeadingSpec(level=2, text="District Governance Comparison"),
+            ]
+            if kpis:
+                comps.append(StackSpec(direction="horizontal", children=kpis))
+            if view_mode != "table" and chart_items:
+                comps.append(chart_spec)
+            comps.append(table_spec)
+            return ViewSpec(
+                title="District Governance Comparison",
+                as_of=as_of,
+                source_status=status,
+                fallback=fallback,
+                components=comps,
             )
 
         if tool_name == "active_rumors":
             tickets = data.get("tickets", []) if isinstance(data, dict) else data
             rows = []
+            urgency_counts: Dict[str, int] = {}
             for t in tickets:
+                urg = str(t.get("urgency_level", "NORMAL"))
+                urgency_counts[urg] = urgency_counts.get(urg, 0) + 1
                 rows.append({
                     "Ticket ID": t.get("ticket_id"),
                     "Claim": t.get("claim_text", "")[:60],
                     "District": t.get("district_code"),
                     "SLA Remaining": t.get("sla_remaining_formatted", "N/A"),
-                    "Urgency": t.get("urgency_level", "NORMAL"),
+                    "Urgency": urg,
                 })
 
             table_spec = DataTableSpec(
@@ -384,32 +555,106 @@ class ViewSpecBuilder:
                 message=f"{len(tickets)} pending fact-check tickets active ({urgent_count} critical SLA breaches pending).",
             )
 
+            comps: List[AnyComponentSpec] = [
+                HeadingSpec(level=2, text="90-Minute Crisis SLA Incident Queue"),
+                callout,
+            ]
+            if urgency_counts:
+                urg_items = [{"urgency": k, "count": v} for k, v in urgency_counts.items()]
+                eff_view = view_mode if view_mode in ("bar", "pie", "donut") else "donut"
+                comps.append(
+                    _build_categorical_chart(
+                        eff_view,
+                        "Active Crisis Tickets by Urgency",
+                        "urgency",
+                        "count",
+                        urg_items,
+                        f"{len(tickets)} active rumor tickets grouped by SLA urgency.",
+                        table_spec,
+                    )
+                )
+            comps.append(table_spec)
+
             return ViewSpec(
                 title="Active Rumors & Crisis Queue",
                 as_of=as_of,
                 source_status=status,
                 fallback=fallback,
-                components=[
-                    HeadingSpec(level=2, text="90-Minute Crisis SLA Incident Queue"),
-                    callout,
-                    table_spec,
-                ],
+                components=comps,
             )
 
         if tool_name == "division_rollup":
+            districts_in_div = data.get("districts", []) if isinstance(data, dict) else []
             divisions_data = data.get("divisions", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
+
+            if districts_in_div:
+                div_label = data.get("division", "Revenue Division")
+                avg_idx = data.get("average_composite_index", 0.0)
+                d_count = data.get("district_count", len(districts_in_div))
+                chart_items = [
+                    {"district": d.get("name_en", d.get("district_code", "")), "score": float(d.get("composite_index", 0.0) or 0.0)}
+                    for d in districts_in_div
+                ]
+                tbl_rows = [
+                    {
+                        "Rank": d.get("rank", i + 1),
+                        "District": f"{d.get('name_en', '')} ({d.get('district_code', '')})",
+                        "Score": d.get("composite_index", 0.0),
+                        "Volume": d.get("pillars", {}).get("volume", 0.0),
+                        "Sentiment": d.get("pillars", {}).get("sentiment", 0.0),
+                        "Crisis SLA": d.get("pillars", {}).get("crisis_sla", 0.0),
+                    }
+                    for i, d in enumerate(districts_in_div)
+                ]
+                tbl_spec = DataTableSpec(
+                    columns=["Rank", "District", "Score", "Volume", "Sentiment", "Crisis SLA"],
+                    rows=tbl_rows,
+                    caption=f"{div_label} Division District Performance",
+                )
+                eff_view = view_mode if view_mode != "auto" else "bar"
+                chart_spec = _build_categorical_chart(
+                    eff_view,
+                    f"{div_label} Division — District Composite Scores",
+                    "district",
+                    "score",
+                    chart_items,
+                    f"{div_label} division encompasses {d_count} districts with average composite index {avg_idx}/100.",
+                    tbl_spec,
+                )
+                comps: List[AnyComponentSpec] = [
+                    HeadingSpec(level=2, text=f"{div_label} Revenue Division Rollup"),
+                    StackSpec(
+                        direction="horizontal",
+                        children=[
+                            KpiCardSpec(title=f"{div_label} Average", value=avg_idx, unit="/100", status="positive" if avg_idx >= 75 else "neutral"),
+                            KpiCardSpec(title="Districts Covered", value=d_count, unit="Districts", status="neutral"),
+                        ],
+                    ),
+                ]
+                if eff_view != "table":
+                    comps.append(chart_spec)
+                comps.append(tbl_spec)
+                return ViewSpec(
+                    title=f"{div_label} Division Rollup",
+                    as_of=as_of,
+                    source_status=status,
+                    fallback=fallback,
+                    components=comps,
+                )
+
             cats = [d.get("division", f"Division {i+1}") for i, d in enumerate(divisions_data)]
             vals = [d.get("composite_index", d.get("district_count", 0.0)) for d in divisions_data]
             tbl_rows = [{"Division": c, "Value": v} for c, v in zip(cats, vals)]
             tbl_spec = DataTableSpec(columns=["Division", "Value"], rows=tbl_rows, caption="Division Breakdown")
-            chart_spec = PieChartSpec(
-                title="Revenue Division Distribution",
-                categories=cats,
-                values=vals,
-                variant="donut",
-                data=[{"name": c, "value": v} for c, v in zip(cats, vals)],
-                text_summary=f"Division distribution across {len(cats)} administrative divisions.",
-                table_alternative=tbl_spec,
+            eff_view = view_mode if view_mode != "auto" else "donut"
+            chart_spec = _build_categorical_chart(
+                eff_view,
+                "Revenue Division Distribution",
+                "division",
+                "value",
+                [{"division": c, "value": v} for c, v in zip(cats, vals)],
+                f"Division distribution across {len(cats)} administrative divisions.",
+                tbl_spec,
             )
             return ViewSpec(
                 title="Division Rollup Overview",
@@ -425,24 +670,172 @@ class ViewSpecBuilder:
 
         if tool_name == "trend":
             trend_points = data.get("points", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
-            tbl_rows = [{"Date": p.get("date", f"Day {i+1}"), "Score": p.get("score", 0.0)} for i, p in enumerate(trend_points)]
-            tbl_spec = DataTableSpec(columns=["Date", "Score"], rows=tbl_rows, caption="Historical Trend")
-            chart_spec = LineChartSpec(
-                title="Historical Governance Trajectory",
-                x_key="day",
-                y_key="score",
-                data=[{"day": p.get("date", f"Day {i+1}"), "score": p.get("score", 0.0)} for i, p in enumerate(trend_points)],
-                text_summary=f"Temporal trend over {len(trend_points)} points.",
-                table_alternative=tbl_spec,
+            d_code = data.get("district_code", "") if isinstance(data, dict) else ""
+            metric_label = str(data.get("metric", "composite_index")).replace("_", " ").title() if isinstance(data, dict) else "Composite Index"
+            curr_val = data.get("current_value") if isinstance(data, dict) else None
+
+            normalized_points = []
+            tbl_rows = []
+            for i, p in enumerate(trend_points):
+                day_lbl = str(p.get("day") or p.get("date") or f"Day {i+1}")
+                val = p.get("value") if p.get("value") is not None else p.get("score", 0.0)
+                val_num = round(float(val or 0.0), 2)
+                normalized_points.append({"day": day_lbl, "score": val_num})
+                tbl_rows.append({"Day": day_lbl, "Score": val_num})
+
+            tbl_spec = DataTableSpec(columns=["Day", "Score"], rows=tbl_rows, caption=f"Historical Trend ({d_code or 'Statewide'})")
+            eff_view = "bar" if view_mode == "bar" else "line"
+            chart_spec = _build_categorical_chart(
+                eff_view,
+                f"{d_code} {metric_label} Trajectory".strip(),
+                "day",
+                "score",
+                normalized_points,
+                f"Temporal trend for {d_code or 'selected scope'} across {len(normalized_points)} periods.",
+                tbl_spec,
             )
+            comps: List[AnyComponentSpec] = [
+                HeadingSpec(level=2, text=f"{d_code} {metric_label} Trend".strip()),
+            ]
+            if curr_val is not None:
+                comps.append(KpiCardSpec(title=f"Current {metric_label}", value=curr_val, unit="/100", status="positive" if float(curr_val) >= 75 else "neutral"))
+            if view_mode != "table":
+                comps.append(chart_spec)
+            comps.append(tbl_spec)
             return ViewSpec(
                 title="Governance Trajectory Trend",
                 as_of=as_of,
                 source_status=status,
+                district_code=d_code or None,
+                fallback=fallback,
+                components=comps,
+            )
+
+        if tool_name == "neighbors":
+            d_code = data.get("district_code", "District") if isinstance(data, dict) else "District"
+            nodes = data.get("nodes", []) if isinstance(data, dict) else []
+            edges = data.get("edges", []) if isinstance(data, dict) else []
+            hops = data.get("max_hops", 1) if isinstance(data, dict) else 1
+            node_labels = {str(n.get("id")): str(n.get("label") or n.get("id")) for n in nodes}
+            edge_rows = [
+                {
+                    "From": node_labels.get(str(e.get("from")), str(e.get("from"))),
+                    "Relation": e.get("relation", "BORDERS"),
+                    "To": node_labels.get(str(e.get("to")), str(e.get("to"))),
+                }
+                for e in edges
+            ]
+            tbl_spec = DataTableSpec(
+                columns=["From", "Relation", "To"],
+                rows=edge_rows,
+                caption=f"Geographic Border Adjacency ({d_code}, {hops}-hop)",
+            )
+            gv_spec = GraphViewSpec(
+                title=f"Geographic Border Network — {node_labels.get(d_code, d_code)} ({d_code})",
+                nodes=nodes[:200],
+                edges=edges[:300],
+                text_summary=f"{len(nodes)} connected districts and {len(edges)} land border links within {hops} hop(s) of {d_code}.",
+                table_alternative=tbl_spec,
+            )
+            return ViewSpec(
+                title=f"District Adjacency Graph: {d_code}",
+                as_of=as_of,
+                source_status=status,
+                district_code=d_code,
                 fallback=fallback,
                 components=[
-                    HeadingSpec(level=2, text="Governance Performance Trend"),
-                    chart_spec,
+                    HeadingSpec(level=2, text=f"Border Topology Network — {node_labels.get(d_code, d_code)}"),
+                    KpiCardSpec(title="Connected Border Districts", value=max(0, len(nodes) - 1), unit="Districts", status="neutral", caption=f"{hops}-hop radius"),
+                    gv_spec,
+                    tbl_spec,
+                ],
+            )
+
+        if tool_name == "forecast":
+            d_code = data.get("district_code", "District") if isinstance(data, dict) else "District"
+            risk_idx = float(data.get("diffusion_risk_index", 0.0) or 0.0) if isinstance(data, dict) else 0.0
+            velocity = str(data.get("spread_velocity", "LOW")) if isinstance(data, dict) else "LOW"
+            horizon = str(data.get("forecast_window", "6-Hour Predictive Horizon")) if isinstance(data, dict) else "6-Hour Predictive Horizon"
+            contagion = data.get("predicted_contagion_districts", []) if isinstance(data, dict) else []
+            nodes = [{"id": d_code, "label": f"{d_code} (Source)", "type": "target"}] + [
+                {"id": str(c), "label": str(c), "type": "neighbor_1"} for c in contagion
+            ]
+            edges = [{"from": d_code, "to": str(c), "relation": "RISK_SPREAD"} for c in contagion]
+            tbl_spec = DataTableSpec(
+                columns=["Source", "Relation", "Target District"],
+                rows=[{"Source": d_code, "Relation": "RISK_SPREAD", "Target District": str(c)} for c in contagion],
+                caption=f"6-Hour Contagion Diffusion Projection ({d_code})",
+            )
+            comps: List[AnyComponentSpec] = [
+                HeadingSpec(level=2, text=f"Spatio-Temporal Diffusion Forecast — {d_code}"),
+                StackSpec(
+                    direction="horizontal",
+                    children=[
+                        KpiCardSpec(title="Diffusion Risk Index", value=risk_idx, status="critical" if risk_idx >= 0.6 else ("negative" if risk_idx >= 0.4 else "positive"), caption=horizon),
+                        KpiCardSpec(title="Spread Velocity", value=velocity, status="neutral", caption=str(data.get("model", "STGNN"))),
+                    ],
+                ),
+            ]
+            if edges:
+                comps.append(
+                    GraphViewSpec(
+                        title=f"Predicted Contagion Graph ({d_code})",
+                        nodes=nodes,
+                        edges=edges,
+                        text_summary=f"Projected contagion paths from {d_code} to {', '.join(str(c) for c in contagion)}.",
+                        table_alternative=tbl_spec,
+                    )
+                )
+            comps.append(tbl_spec)
+            return ViewSpec(
+                title=f"Diffusion Forecast: {d_code}",
+                as_of=as_of,
+                source_status=status,
+                district_code=d_code,
+                fallback=fallback,
+                components=comps,
+            )
+
+        if tool_name == "dossier_summary":
+            d_code = data.get("district_code", "District") if isinstance(data, dict) else "District"
+            profile = data.get("profile", {}) if isinstance(data, dict) else {}
+            rumors = data.get("rumors", {}) if isinstance(data, dict) else {}
+            diff_fc = data.get("diffusion_forecast", {}) if isinstance(data, dict) else {}
+            d_name = profile.get("name_en", d_code)
+            score = profile.get("composite_index", 0.0)
+            pillars = profile.get("pillars", {})
+            tickets = rumors.get("tickets", [])
+            pillar_rows = [
+                {"Pillar": "Volume (/35)", "Score": pillars.get("volume", 0)},
+                {"Pillar": "Sentiment (/35)", "Score": pillars.get("sentiment", 0)},
+                {"Pillar": "Crisis SLA (/30)", "Score": pillars.get("crisis_sla", 0)},
+            ]
+            tbl_spec = DataTableSpec(columns=["Pillar", "Score"], rows=pillar_rows, caption=f"{d_name} Pillar Summary")
+            bar_spec = BarChartSpec(
+                title=f"{d_name} Executive Pillar Breakdown",
+                x_key="pillar",
+                y_key="score",
+                data=[{"pillar": r["Pillar"], "score": float(r["Score"] or 0)} for r in pillar_rows],
+                text_summary=f"{d_name} composite index is {score}/100 with {len(tickets)} active crisis tickets.",
+                table_alternative=tbl_spec,
+            )
+            return ViewSpec(
+                title=f"Executive Dossier: {d_name} ({d_code})",
+                as_of=as_of,
+                source_status=status,
+                district_code=d_code,
+                fallback=fallback,
+                components=[
+                    HeadingSpec(level=2, text=f"{d_name} ({d_code}) — Executive Intelligence Dossier"),
+                    StackSpec(
+                        direction="horizontal",
+                        children=[
+                            KpiCardSpec(title="Composite Index", value=score, unit="/100", status="positive" if float(score or 0) >= 75 else "neutral"),
+                            KpiCardSpec(title="Active Crisis Tickets", value=len(tickets), status="critical" if tickets else "positive"),
+                            KpiCardSpec(title="Diffusion Risk", value=diff_fc.get("diffusion_risk_index", 0.0), caption=str(diff_fc.get("spread_velocity", "N/A"))),
+                        ],
+                    ),
+                    bar_spec,
                     tbl_spec,
                 ],
             )
@@ -464,16 +857,33 @@ class ViewSpecBuilder:
                 rows=rows,
                 caption="Ranked text and media snippets matching query.",
             )
+            source_counts: Dict[str, int] = {}
+            for s in snippets:
+                src = str(s.get("source_table", "text"))
+                source_counts[src] = source_counts.get(src, 0) + 1
+            comps: List[AnyComponentSpec] = [
+                HeadingSpec(level=2, text="Text & Media Search Results"),
+                CalloutSpec(type="info", message=f"Found {len(snippets)} relevant excerpts across media, clippings, claims, and reports."),
+            ]
+            if source_counts:
+                comps.append(
+                    _build_categorical_chart(
+                        "bar",
+                        "Matched Excerpts by Source",
+                        "source",
+                        "count",
+                        [{"source": k, "count": v} for k, v in source_counts.items()],
+                        f"Distribution of {len(snippets)} search hits by source dataset.",
+                        tbl_spec,
+                    )
+                )
+            comps.append(tbl_spec)
             return ViewSpec(
                 title=f"Text & Media Intelligence: {str(data.get('query', ''))[:40]}",
                 as_of=as_of,
                 source_status=status,
                 fallback=fallback,
-                components=[
-                    HeadingSpec(level=2, text="Text & Media Search Results"),
-                    CalloutSpec(type="info", message=f"Found {len(snippets)} relevant excerpts across media, clippings, claims, and reports."),
-                    tbl_spec,
-                ],
+                components=comps,
             )
 
         # Default fallback view for any other tool
