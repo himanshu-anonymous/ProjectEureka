@@ -283,14 +283,17 @@ def test_hermes_router_dm_pipelines_and_rbac(client):
     palghar_token = create_access_token(
         username="collector_palghar",
         role=UserRole.DISTRICT_COLLECTOR,
-        district_code="MH-04",
+        district_code="MH-03",
     )
     headers = {"Authorization": f"Bearer {palghar_token}"}
 
     res = client.get("/api/v1/hermes/dm-pipelines", headers=headers)
     assert res.status_code == 200
     pipelines = res.json()
-    assert all(p["districtCode"] == "MH-04" for p in pipelines)
+    assert len(pipelines) >= 1
+    assert any(p["id"] == "TKT-PALGHAR-001" for p in pipelines)
+    assert all(p["districtCode"] == "MH-03" for p in pipelines)
+    assert all(p["id"] not in {"TKT-BEED-002", "TKT-NASHIK-003"} for p in pipelines)
 
     admin_token = create_access_token(username="dg_admin", role=UserRole.DG_STATE_ADMIN)
     admin_headers = {"Authorization": f"Bearer {admin_token}"}
@@ -303,7 +306,7 @@ def test_hermes_router_collector_signoff_action(client):
     palghar_token = create_access_token(
         username="collector_palghar",
         role=UserRole.DISTRICT_COLLECTOR,
-        district_code="MH-04",
+        district_code="MH-03",
     )
     headers = {"Authorization": f"Bearer {palghar_token}"}
 
@@ -328,10 +331,10 @@ def test_hermes_router_collector_signoff_action(client):
 
 def test_hermes_router_dm_queue_endpoint(client):
     """Test GET /api/v1/hermes/dm-queue/{district_code}."""
-    res = client.get("/api/v1/hermes/dm-queue/MH-04")
+    res = client.get("/api/v1/hermes/dm-queue/MH-03")
     assert res.status_code == 200
     data = res.json()
-    assert data["district_code"] == "MH-04"
+    assert data["district_code"] == "MH-03"
     assert "tickets" in data
     assert isinstance(data["tickets"], list)
 

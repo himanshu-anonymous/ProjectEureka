@@ -54,7 +54,7 @@ _ACTIVE_PIPELINES = [
     {
         "id": "TKT-PALGHAR-001",
         "district": "Palghar",
-        "districtCode": "MH-04",
+        "districtCode": "MH-03",
         "claim_text": "मनोर ग्रामीण रुग्णालयात ऑक्सिजन तुटवडा असल्याचा समाज माध्यमांवर व्हायरल दावा",
         "event_timestamp": datetime.now(timezone.utc).isoformat(),
         "status": "open",
