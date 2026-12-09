@@ -48,7 +48,7 @@ class Neo4jOutboxProjector:
             elif aggregate_type == AggregateType.EVENT_SOURCE_LINK or aggregate_type == "EventSourceLink":
                 self._project_event_source_link(aggregate_id, payload)
             else:
-                logger.warning("Unrecognized aggregate type in outbox: %s", aggregate_type)
+                raise ValueError(f"Unrecognized aggregate type in outbox: {aggregate_type}")
             return True
         except Exception as exc:
             logger.error(

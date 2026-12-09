@@ -1,5 +1,6 @@
 """Standalone CLI runner for Phase 3 StGNN training and risk diffusion forecasting."""
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -11,15 +12,33 @@ if str(eureka_src) not in sys.path:
 from eureka.processor.stgnn_dataset import EurekaTemporalDatasetBuilder
 from eureka.processor.stgnn_model import EurekaA3TGCN
 from eureka.processor.stgnn_trainer import StGNNTrainer, infer_risk_diffusion
+from eureka.processor.stgnn_prep import StGNNDataPreparation
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Run StGNN forecasting.")
+    parser.add_argument(
+        "--demo",
+        action="store_true",
+        help="Run the explicitly synthetic demonstration forecast instead of the live-data path.",
+    )
+    args = parser.parse_args()
+
     print("=" * 72)
     print(" PROJECT EUREKA: PHASE 3 STGNN RUMOR DIFFUSION ENGINE")
     print("=" * 72)
 
-    # 1. Dataset Generation
-    print("\n[1] Constructing Maharashtra 36-District Spatio-Temporal Dataset...")
+    if not args.demo:
+        graph_data = StGNNDataPreparation.extract_time_window_graph(window_hours=24)
+        districts = graph_data.get("nodes", {}).get("districts", [])
+        if not districts:
+            raise RuntimeError("Live Neo4j StGNN inputs are unavailable; refusing a synthetic production forecast.")
+        raise RuntimeError(
+            "Live Neo4j graph data is present, but historical temporal tensors are not available to the trainer; "
+            "refusing to substitute synthetic inputs. Use --demo for an explicitly synthetic demonstration."
+        )
+
+    print("\n[DEMO ONLY] Constructing a synthetic 36-district demonstration dataset...")
     builder = EurekaTemporalDatasetBuilder(periods=12, forecast_horizon_hours=6)
     dataset = builder.generate_synthetic_historical_signal(num_snapshots=30, seed=42)
     print(f"    - Snapshots Generated:    {dataset.snapshot_count}")
@@ -60,7 +79,7 @@ def main():
         print(f"  {d['district_code']:<7} {d['district_name']:<26} {d['division']:<18} {d['risk_score']:<8.4f} {d['risk_level']:<10}")
 
     print("\n" + "=" * 72)
-    print(" [OK] StGNN Predictive Rumor Diffusion Engine is Production Ready")
+    print(" [DEMO ONLY] Synthetic StGNN demonstration completed; results are not production forecasts.")
     print("=" * 72 + "\n")
 
 

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from eureka.api.auth import TokenData, require_roles
+from eureka.api.auth import TokenData, enforce_district_scope, require_roles
 from eureka.core.database import get_async_db
 from eureka.core.exceptions import DataValidationError
 from eureka.models.entities import PillarScoreSnapshot
@@ -21,6 +21,11 @@ async def get_district_leaderboard(
 ):
     """Fetch ranked three-pillar performance leaderboard across all 36 Maharashtra districts."""
     leaderboard = CompositeScoringEngine.compute_district_scores_from_csv()
+    if user.role in (UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK):
+        if not user.district_code:
+            raise HTTPException(status_code=403, detail="District-scoped role is missing its district claim.")
+        district_code = enforce_district_scope(user, user.district_code)
+        leaderboard = [row for row in leaderboard if row["district_code"] == district_code]
     return {
         "status": "success",
         "total_districts": len(leaderboard),
@@ -40,13 +45,17 @@ async def get_district_score_breakdown(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if not district_score:
         raise HTTPException(status_code=404, detail=f"District {district_id} not found")
+    if user.role in (UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK):
+        if not district_score.get("district_code"):
+            raise HTTPException(status_code=404, detail=f"District {district_id} not found")
+        enforce_district_scope(user, district_score["district_code"])
     return district_score
 
 
 @router.get("/latest")
 async def get_latest_scores(
+    user: TokenData = Depends(require_roles([UserRole.DG_STATE_ADMIN])),
     db: AsyncSession = Depends(get_async_db),
-    user: TokenData = Depends(require_roles([UserRole.DG_STATE_ADMIN, UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK])),
 ):
     """Fetch the most recent three-pillar Composite Index snapshot."""
     stmt = select(PillarScoreSnapshot).order_by(PillarScoreSnapshot.created_at.desc()).limit(1)

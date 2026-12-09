@@ -1,6 +1,7 @@
 """FastAPI router for Hermes DM Pipeline Management, Executive Dossiers & Autonomous Tools."""
 
 import uuid
+import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -9,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from eureka.api.auth import TokenData, get_current_user, require_roles
+from eureka.core.config import get_settings
 from eureka.core.database import sync_db_context
 from eureka.hermes.agent_tools import (
     tool_execute_dm_signoff,
@@ -28,6 +30,8 @@ from eureka.models.entities import CanonicalEvent, FactCheckTicket
 from eureka.models.enums import UserRole
 
 router = APIRouter(prefix="/api/v1/hermes", tags=["Hermes: DM Crisis Pipelines & Autonomous Tools"])
+settings = get_settings()
+logger = logging.getLogger(__name__)
 
 
 # --- Pydantic Request Schemas ---
@@ -119,33 +123,45 @@ async def execute_hermes_task(
 
 
 @router.get("/dm-queue/{district_code}", summary="Get Collector's 90-Minute Crisis War Room Queue")
-async def get_collector_dm_queue(district_code: str):
+def get_collector_dm_queue(
+    district_code: str,
+    current_user: TokenData = Depends(
+        require_roles([UserRole.DG_STATE_ADMIN, UserRole.DISTRICT_COLLECTOR])
+    ),
+):
     """Returns all pending fact_check_tickets for the Collector's 90-minute War Room desk."""
     d_code = district_code.upper()
+    include_all = d_code in {"ALL", "STATE"}
+    if include_all:
+        if current_user.role != UserRole.DG_STATE_ADMIN:
+            raise HTTPException(status_code=403, detail="Only the state administrator can request a statewide queue.")
+    else:
+        from eureka.api.auth import enforce_district_scope
+
+        d_code = enforce_district_scope(current_user, d_code)
+
     queue = []
 
     try:
         with sync_db_context() as session:
-            # Query PostgreSQL fact_check_tickets
             stmt = (
                 select(FactCheckTicket)
                 .join(CanonicalEvent)
-                .where(
-                    (CanonicalEvent.district_code == d_code)
-                    | (FactCheckTicket.assigned_to.ilike(f"%{d_code}%"))
-                )
                 .where(FactCheckTicket.status.in_(["OPEN", "IN_PROGRESS", "open", "in_progress", "pending_review"]))
                 .order_by(FactCheckTicket.event_timestamp.asc())
                 .limit(20)
             )
+            if not include_all:
+                stmt = stmt.where(CanonicalEvent.district_code == d_code)
             tickets = session.execute(stmt).scalars().all()
 
             for t in tickets:
+                ticket_district = t.canonical_event.district_code
                 sla = HermesDMPipelineManager.calculate_sla_status(t.event_timestamp)
                 queue.append({
                     "ticket_id": str(t.id),
                     "claim_text": t.claim_text,
-                    "district_code": d_code,
+                    "district_code": ticket_district,
                     "status": str(t.status),
                     "is_rumor": t.is_rumor,
                     "event_timestamp": t.event_timestamp.isoformat(),
@@ -157,12 +173,15 @@ async def get_collector_dm_queue(district_code: str):
                     "assigned_to": t.assigned_to,
                 })
     except Exception as exc:
-        pass
+        environment = (settings.ENVIRONMENT or "").strip().lower()
+        if environment not in {"development", "dev", "test", "local"}:
+            raise HTTPException(status_code=503, detail="District crisis queue is unavailable.") from exc
+        logger.warning("District crisis queue database unavailable; using isolated development fixtures: %s", exc)
 
-    # If DB has no active tickets for this district, return fallback pipeline items matching district
-    if not queue:
+    # Keep seeded pipeline examples confined to isolated development/test instances.
+    if not queue and (settings.ENVIRONMENT or "").strip().lower() in {"development", "dev", "test", "local"}:
         for p in _ACTIVE_PIPELINES:
-            if p["districtCode"].upper() == d_code or d_code in ["ALL", "STATE"]:
+            if p["districtCode"].upper() == d_code or include_all:
                 ts = datetime.fromisoformat(p["event_timestamp"])
                 sla = HermesDMPipelineManager.calculate_sla_status(ts)
                 queue.append({
@@ -190,7 +209,7 @@ async def get_collector_dm_queue(district_code: str):
 
 
 @router.post("/translate", summary="Direct Indic Translation & Normalization via Gemini Flash")
-async def translate_indic_content(payload: TranslateRequest):
+def translate_indic_content(payload: TranslateRequest):
     """Direct translation endpoint utilizing Google AI Studio (gemini-flash-latest)."""
     result = translate_and_normalize_indic(payload.text, source_hint=payload.source_hint or "auto")
     return result

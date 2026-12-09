@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from eureka.api.auth import TokenData, require_roles
+from eureka.api.auth import TokenData, enforce_district_scope, require_roles
 from eureka.core.database import get_async_db
 from eureka.models.entities import CanonicalEvent, HumanReviewAction, OutboxEvent
 from eureka.models.enums import (
@@ -54,7 +54,13 @@ async def list_conclusions(
     user: TokenData = Depends(require_roles([UserRole.DG_STATE_ADMIN, UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK])),
 ):
     """Retrieve canonical events with state machine and sentiment indicators."""
-    stmt = select(CanonicalEvent).order_by(CanonicalEvent.last_updated_at.desc()).limit(limit)
+    stmt = select(CanonicalEvent)
+    if user.role in (UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK):
+        if not user.district_code:
+            raise HTTPException(status_code=403, detail="District-scoped role is missing its district claim.")
+        district_code = enforce_district_scope(user, user.district_code)
+        stmt = stmt.where(CanonicalEvent.district_code == district_code)
+    stmt = stmt.order_by(CanonicalEvent.last_updated_at.desc()).limit(limit)
     if status_filter:
         stmt = stmt.where(CanonicalEvent.status == status_filter)
 
@@ -89,17 +95,16 @@ async def execute_review_action(
     user: TokenData = Depends(require_roles([UserRole.DG_STATE_ADMIN, UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK])),
 ):
     """Execute state machine transition on a canonical conclusion with RBAC authorization."""
-    event = await db.get(CanonicalEvent, event_id)
+    stmt = select(CanonicalEvent).where(CanonicalEvent.id == event_id)
+    if user.role in (UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK):
+        if not user.district_code:
+            raise HTTPException(status_code=403, detail="District-scoped role is missing its district claim.")
+        district_code = enforce_district_scope(user, user.district_code)
+        stmt = stmt.where(CanonicalEvent.district_code == district_code)
+    result = await db.execute(stmt)
+    event = result.scalar_one_or_none()
     if not event:
         raise HTTPException(status_code=404, detail="Canonical event conclusion not found")
-
-    # If user is District Collector, restrict to their assigned district
-    if user.role == UserRole.DISTRICT_COLLECTOR and user.district_code:
-        if event.district_code and event.district_code != user.district_code:
-            raise HTTPException(
-                status_code=403,
-                detail=f"District Collector scope restricted to district '{user.district_code}'",
-            )
 
     current_state = event.status
     allowed_states = VALID_TRANSITIONS.get(current_state, [])

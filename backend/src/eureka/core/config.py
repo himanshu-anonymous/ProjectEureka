@@ -61,6 +61,20 @@ class Settings(BaseSettings):
                 f"ALLOW_SQLITE_FALLBACK is strictly prohibited in '{self.ENVIRONMENT}' environment. "
                 "Production and staging configurations must fail fast if PostgreSQL is unavailable."
             )
+
+        if is_prod_or_staging:
+            secret = self.JWT_SECRET_KEY.strip()
+            if (
+                len(secret) < 32
+                or len(set(secret)) < 12
+                or secret == "dgipr_maha_command_center_secret_2026_key"
+            ):
+                raise ValueError(
+                    "JWT_SECRET_KEY must be a non-default secret of at least 32 characters in production or staging."
+                )
+            self.JWT_SECRET_KEY = secret
+        elif not self.JWT_SECRET_KEY:
+            self.JWT_SECRET_KEY = "development-only-eureka-jwt-secret-not-for-production"
         return self
 
     # PostgreSQL 16
@@ -87,9 +101,13 @@ class Settings(BaseSettings):
     CELERY_TASK_ALWAYS_EAGER: bool = Field(default=False)
 
     # Security & RBAC (JWT)
-    JWT_SECRET_KEY: str = Field(default="dgipr_maha_command_center_secret_2026_key")
+    JWT_SECRET_KEY: str = Field(default="")
     JWT_ALGORITHM: str = Field(default="HS256")
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=480)  # 8 hours
+    ENABLE_DEV_TOKEN_ENDPOINT: bool = Field(
+        default=False,
+        description="Explicit opt-in for local/test-only request-controlled token issuance.",
+    )
 
     # WebAuthn (Face Lock / Biometrics - Zero biometric server storage)
     WEBAUTHN_RP_ID: str = Field(default="localhost", description="WebAuthn Relying Party ID")

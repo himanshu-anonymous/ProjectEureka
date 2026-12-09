@@ -331,12 +331,27 @@ def test_hermes_router_collector_signoff_action(client):
 
 def test_hermes_router_dm_queue_endpoint(client):
     """Test GET /api/v1/hermes/dm-queue/{district_code}."""
-    res = client.get("/api/v1/hermes/dm-queue/MH-03")
+    assert client.get("/api/v1/hermes/dm-queue/MH-03").status_code == 401
+
+    token = create_access_token(
+        username="collector_palghar",
+        role=UserRole.DISTRICT_COLLECTOR,
+        district_code="MH-03",
+    )
+    headers = {"Authorization": f"Bearer {token}"}
+    res = client.get("/api/v1/hermes/dm-queue/MH-03", headers=headers)
     assert res.status_code == 200
     data = res.json()
     assert data["district_code"] == "MH-03"
     assert "tickets" in data
     assert isinstance(data["tickets"], list)
+    assert client.get("/api/v1/hermes/dm-queue/MH-23", headers=headers).status_code == 403
+
+    no_scope_token = create_access_token(username="collector_no_scope", role=UserRole.DISTRICT_COLLECTOR)
+    assert client.get(
+        "/api/v1/hermes/dm-queue/MH-03",
+        headers={"Authorization": f"Bearer {no_scope_token}"},
+    ).status_code == 403
 
 
 def test_hermes_router_translate_endpoint(client):

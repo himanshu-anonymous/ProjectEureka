@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import create_engine, select, desc
 from sqlalchemy.orm import Session, sessionmaker
 
-from eureka.api.auth import TokenData, get_current_user
+from eureka.api.auth import TokenData, enforce_district_scope as enforce_user_district_scope, get_current_user
 from eureka.core.config import get_settings
 from eureka.core.exceptions import DataValidationError
 from eureka.core.reference_data import DISTRICTS, validate_district_code
@@ -49,12 +49,19 @@ def get_engine():
     if _target_engine is not None:
         return _target_engine, _SessionLocal
 
+    primary_engine = None
     try:
         from eureka.core.database import sync_engine
+        primary_engine = sync_engine
+        engine = sync_engine
         with sync_engine.connect() as conn:
             conn.execute(select(1))
-        _target_engine = sync_engine
-    except Exception:
+    except Exception as exc:
+        if (settings.ENVIRONMENT or "").strip().lower() in {"production", "prod", "staging"}:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Primary database is unavailable; local demo data is disabled.",
+            ) from exc
         # Fallback to local SQLite datastore
         current_dir = Path(__file__).resolve().parent
         root_dir = current_dir.parents[3]
@@ -69,30 +76,33 @@ def get_engine():
                 target_path = p
                 break
         if not target_path:
-            target_path = root_dir / "backend" / "eureka.db"
+            target_path = root_dir / "eureka.db"
 
         sqlite_url = f"sqlite:///{target_path.as_posix()}"
-        _target_engine = create_engine(sqlite_url, connect_args={"check_same_thread": False})
+        engine = create_engine(sqlite_url, connect_args={"check_same_thread": False})
 
-    # Ensure tables exist
-    Base.metadata.create_all(bind=_target_engine, checkfirst=True)
-    _SessionLocal = sessionmaker(bind=_target_engine, autocommit=False, autoflush=False)
+    try:
+        Base.metadata.create_all(bind=engine, checkfirst=True)
+        session_local = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 
-    # Check if empty; if so, trigger seeder automatically
-    backend_dir = Path(__file__).resolve().parents[4]
-    if str(backend_dir) not in sys.path:
-        sys.path.insert(0, str(backend_dir))
+        backend_dir = Path(__file__).resolve().parents[4]
+        if str(backend_dir) not in sys.path:
+            sys.path.insert(0, str(backend_dir))
 
-    with _SessionLocal() as session:
-        try:
-            cnt = session.query(DistrictPosition).count()
-            if cnt == 0:
-                from scripts.seed_demo_dashboard import seed_demo_data
-                seed_demo_data(engine=_target_engine)
-        except Exception:
-            pass
+        if (settings.ENVIRONMENT or "").strip().lower() not in {"production", "prod", "staging"}:
+            with session_local() as session:
+                cnt = session.query(DistrictPosition).count()
+                if cnt == 0:
+                    from scripts.seed_demo_dashboard import seed_demo_data
+                    seed_demo_data(engine=engine)
+    except Exception:
+        if engine is not primary_engine:
+            engine.dispose()
+        raise
 
-    return _target_engine, _SessionLocal
+    _target_engine = engine
+    _SessionLocal = session_local
+    return engine, session_local
 
 
 def get_db():
@@ -107,13 +117,14 @@ def get_db():
 def enforce_district_scope(requested_code: str, current_user: TokenData):
     """Enforces that district-level roles can only access their assigned district."""
     req_upper = requested_code.strip().upper()
-    if current_user.role in [UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK] and current_user.district_code:
-        user_dist = current_user.district_code.strip().upper()
-        if req_upper != user_dist:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"RBAC Scope Violation: {current_user.role.value} assigned to {user_dist} cannot access {req_upper}.",
-            )
+    if current_user.role != UserRole.DG_STATE_ADMIN:
+        if current_user.role not in (UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK):
+            raise HTTPException(status_code=403, detail="Role is not authorized to access district data.")
+        if not current_user.district_code:
+            raise HTTPException(status_code=403, detail="District-scoped role is missing its district claim.")
+        assigned = enforce_user_district_scope(current_user, req_upper)
+        if req_upper != assigned:
+            raise HTTPException(status_code=403, detail=f"RBAC Scope Violation: assigned to {assigned}.")
 
 
 def normalize_district_code(code: str) -> str:
@@ -256,11 +267,18 @@ def get_statewide_hoardings(
     current_user: TokenData = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
+    if current_user.role not in (UserRole.DG_STATE_ADMIN, UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK):
+        raise HTTPException(status_code=403, detail="Role is not authorized to access hoarding data.")
     query = db.query(SchemeHoarding)
 
-    # Scoping for district-level roles
-    if current_user.role in [UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK] and current_user.district_code:
-        query = query.filter(SchemeHoarding.district_code == current_user.district_code.strip().upper())
+    if current_user.role in (UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK):
+        if not current_user.district_code:
+            raise HTTPException(status_code=403, detail="District-scoped role is missing its district claim.")
+        scope_code = enforce_user_district_scope(current_user, current_user.district_code)
+        if district_code:
+            requested_code = normalize_district_code(district_code)
+            enforce_district_scope(requested_code, current_user)
+        query = query.filter(SchemeHoarding.district_code == scope_code)
     elif district_code:
         norm_code = normalize_district_code(district_code)
         query = query.filter(SchemeHoarding.district_code == norm_code)
@@ -467,13 +485,24 @@ def get_live_ticker_items(
 def get_source_detail(
     source_type: str,
     source_id: str,
+    current_user: TokenData = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     st = source_type.strip().lower()
     sid = source_id.strip()
+    scope_code = None
+    if current_user.role != UserRole.DG_STATE_ADMIN:
+        if current_user.role not in (UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK):
+            raise HTTPException(status_code=403, detail="Role is not authorized to access source data.")
+        if not current_user.district_code:
+            raise HTTPException(status_code=403, detail="District-scoped role is missing its district claim.")
+        scope_code = enforce_user_district_scope(current_user, current_user.district_code)
 
     if st in ["clipping", "clippings"]:
-        item = db.query(Clipping).filter(Clipping.id == sid).first()
+        query = db.query(Clipping).filter(Clipping.id == sid)
+        if scope_code:
+            query = query.filter(Clipping.district_code == scope_code)
+        item = query.first()
         if not item:
             raise HTTPException(status_code=404, detail=f"Clipping '{sid}' not found")
         return {
@@ -492,7 +521,10 @@ def get_source_detail(
         }
 
     elif st in ["social", "social_post", "social_posts"]:
-        item = db.query(SocialPost).filter(SocialPost.id == sid).first()
+        query = db.query(SocialPost).filter(SocialPost.id == sid)
+        if scope_code:
+            query = query.filter(SocialPost.district_code == scope_code)
+        item = query.first()
         if not item:
             raise HTTPException(status_code=404, detail=f"Social post '{sid}' not found")
         return {
@@ -510,7 +542,10 @@ def get_source_detail(
         }
 
     elif st in ["tv", "tv_clip", "tv_clips"]:
-        item = db.query(TvClip).filter(TvClip.id == sid).first()
+        query = db.query(TvClip).filter(TvClip.id == sid)
+        if scope_code:
+            query = query.filter(TvClip.district_code == scope_code)
+        item = query.first()
         if not item:
             raise HTTPException(status_code=404, detail=f"TV clip '{sid}' not found")
         return {
@@ -528,7 +563,10 @@ def get_source_detail(
         }
 
     elif st in ["hoarding", "hoardings", "scheme"]:
-        item = db.query(SchemeHoarding).filter(SchemeHoarding.id == sid).first()
+        query = db.query(SchemeHoarding).filter(SchemeHoarding.id == sid)
+        if scope_code:
+            query = query.filter(SchemeHoarding.district_code == scope_code)
+        item = query.first()
         if not item:
             raise HTTPException(status_code=404, detail=f"Hoarding '{sid}' not found")
         return {

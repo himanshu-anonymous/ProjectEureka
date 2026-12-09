@@ -386,6 +386,31 @@ def test_retrieval_tool_dio_desk_own_district():
     assert "data" in res
 
 
+def test_retrieval_tool_rejects_district_roles_without_scope():
+    collector = CopilotPrincipal(
+        username="unscoped_collector",
+        role=UserRole.DISTRICT_COLLECTOR.value,
+    )
+    res = tool_search_media_and_text(
+        collector,
+        SearchMediaAndTextArgs(query="water crisis"),
+    )
+    assert res.get("error") == "PERMISSION_DENIED"
+
+
+def test_retrieval_demo_fallback_is_marked_as_demo():
+    admin = CopilotPrincipal(username="dg_admin", role=UserRole.DG_STATE_ADMIN.value)
+    with patch("eureka.copilot.retrieval_tool.sync_db_context", side_effect=RuntimeError("offline")):
+        res = tool_search_media_and_text(
+            admin,
+            SearchMediaAndTextArgs(query="Ladki Bahin Yojana"),
+        )
+
+    assert res["source_status"] == "demo"
+    assert res["data"]["source_status"] == "demo"
+    assert all(item["source_status"] == "demo" for item in res["data"]["snippets"])
+
+
 # ============================================================================
 # 7. EVIDENCE PACK MERGING & CONFIDENCE CALIBRATION
 # ============================================================================

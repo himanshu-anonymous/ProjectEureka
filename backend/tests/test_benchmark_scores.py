@@ -142,6 +142,7 @@ def test_scoring_api_single_district_endpoint(api_client, dg_admin_token):
 
     dist = response.json()
     assert dist["district"] == "Thane"
+    assert dist["district_code"] == "MH-04"
     expected_total = round(
         0.35 * dist["p1_response_velocity_sla"]
         + 0.35 * dist["p2_evidence_grounding"]

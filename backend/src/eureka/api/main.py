@@ -56,6 +56,12 @@ class DevTokenRequest(BaseModel):
 @app.post("/api/v1/auth/token", tags=["Auth & RBAC"])
 async def generate_dev_token(payload: DevTokenRequest):
     """Generate signed JWT token for command center roles (Testing & Operator login)."""
+    if (
+        (settings.ENVIRONMENT or "").strip().lower() not in {"development", "dev", "test", "local"}
+        or not settings.ENABLE_DEV_TOKEN_ENDPOINT
+    ):
+        raise HTTPException(status_code=404, detail="Development token issuance is disabled.")
+
     token = create_access_token(
         username=payload.username,
         role=payload.role,

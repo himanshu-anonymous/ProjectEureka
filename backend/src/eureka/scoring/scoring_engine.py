@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from eureka.core.exceptions import DataValidationError
 from eureka.core.reference_data import (
+    DISTRICTS,
     EXPECTED_DISTRICT_COUNT,
     validate_district_code,
     validate_district_collection,
@@ -406,6 +407,12 @@ class CompositeScoringEngine:
             districts = list(csv.DictReader(f))
 
         validate_district_collection(districts, require_complete_state=True)
+        canonical_codes_by_name = {
+            district_name.strip().casefold(): code
+            for code, _division, district_name, _name_mr, former_name in DISTRICTS
+            for district_name in (district_name, former_name)
+            if district_name
+        }
 
         prs_by_district: Dict[str, List[Dict[str, str]]] = defaultdict(list)
         with open(resolved_dir / "press_releases.csv", mode="r", encoding="utf-8-sig") as f:
@@ -435,6 +442,11 @@ class CompositeScoringEngine:
             if not name_en or not division:
                 raise DataValidationError(
                     f"Missing district name or division for district_id={did}."
+                )
+            district_code = canonical_codes_by_name.get(name_en.strip().casefold())
+            if district_code is None:
+                raise DataValidationError(
+                    f"District '{name_en}' (ID {did}) is not present in canonical reference data."
                 )
 
             p_list = prs_by_district.get(did_key, [])
@@ -517,7 +529,7 @@ class CompositeScoringEngine:
 
             results.append({
                 "district_id": did,
-                "district_code": f"MH-{did:02d}",
+                "district_code": district_code,
                 "district": name_en,
                 "division": division,
                 "releases": n_rel,

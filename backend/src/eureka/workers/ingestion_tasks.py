@@ -21,6 +21,7 @@ def process_ingestion_chunk(self, records: List[Dict[str, Any]]) -> Dict[str, An
         records: List of record dictionaries to be written to media_events.
     """
     logger.info("Processing ingestion chunk of %s records...", len(records))
+    engine = None
     try:
         engine = create_engine(normalize_db_url(DATABASE_URL))
         Base.metadata.create_all(bind=engine)
@@ -40,6 +41,9 @@ def process_ingestion_chunk(self, records: List[Dict[str, Any]]) -> Dict[str, An
     except Exception as exc:
         logger.error("Chunk ingestion failed: %s", exc, exc_info=True)
         raise self.retry(exc=exc, countdown=5, max_retries=3)
+    finally:
+        if engine is not None:
+            engine.dispose()
 
 
 @celery_app.task(bind=True, name="eureka.workers.ingest_synthetic_dataset_task")
