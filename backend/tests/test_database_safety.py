@@ -89,6 +89,28 @@ def test_development_fallback_explicitly_enabled(monkeypatch, tmp_path):
                 assert session.bind.dialect.name == "sqlite"
 
 
+def test_sync_fallback_engine_is_disposed(monkeypatch, tmp_path):
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    monkeypatch.setenv("ALLOW_SQLITE_FALLBACK", "true")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://invalid:invalid@127.0.0.1:54399/test")
+    get_settings.cache_clear()
+
+    primary_session = MagicMock()
+    primary_session.execute.side_effect = OperationalError("connection refused", {}, None)
+    fallback_session = MagicMock()
+    fallback_engine = MagicMock()
+    fallback_engine.dialect.name = "sqlite"
+
+    with patch("eureka.core.database.SyncSessionLocal", return_value=primary_session):
+        with patch("eureka.core.database._get_sqlite_fallback_path", return_value=tmp_path / "fallback.db"):
+            with patch("eureka.core.database.create_engine", return_value=fallback_engine):
+                with patch("eureka.core.database.sessionmaker", return_value=lambda: fallback_session):
+                    with sync_db_context() as session:
+                        assert session is fallback_session
+
+    fallback_engine.dispose.assert_called_once()
+
+
 # --- 3. Production with fallback disabled ---
 
 def test_production_fallback_disabled(monkeypatch):
@@ -96,6 +118,7 @@ def test_production_fallback_disabled(monkeypatch):
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.setenv("ALLOW_SQLITE_FALLBACK", "false")
     monkeypatch.setenv("DATABASE_URL", "postgresql://prod_user:prod_pass@10.0.0.1:5432/prod_db")
+    monkeypatch.setenv("JWT_SECRET_KEY", "a-production-secret-with-at-least-32-chars")
     get_settings.cache_clear()
 
     settings = get_settings()
@@ -144,6 +167,7 @@ def test_postgresql_outage_does_not_redirect_production_writes(monkeypatch, tmp_
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.setenv("ALLOW_SQLITE_FALLBACK", "false")
     monkeypatch.setenv("DATABASE_URL", "postgresql://prod_user:prod_pass@10.0.0.1:5432/prod_db")
+    monkeypatch.setenv("JWT_SECRET_KEY", "a-production-secret-with-at-least-32-chars")
     get_settings.cache_clear()
 
     # Pre-create an empty SQLite file to ensure it is NOT written to
@@ -175,6 +199,7 @@ def test_postgresql_recovery_does_not_expose_divergent_sqlite_data(monkeypatch, 
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.setenv("ALLOW_SQLITE_FALLBACK", "false")
     monkeypatch.setenv("DATABASE_URL", "postgresql://prod_user:prod_pass@10.0.0.1:5432/prod_db")
+    monkeypatch.setenv("JWT_SECRET_KEY", "a-production-secret-with-at-least-32-chars")
     get_settings.cache_clear()
 
     # Mock healthy recovered PostgreSQL session
@@ -253,8 +278,22 @@ def test_production_accepts_valid_postgresql_database_url():
         "postgresql+asyncpg://prod_user:prod_pass@10.0.0.1:5432/eureka_db",
         "postgresql+psycopg2://prod_user:prod_pass@10.0.0.1:5432/eureka_db",
     ):
-        s = Settings(ENVIRONMENT="production", DATABASE_URL=pg_url)
+        s = Settings(
+            ENVIRONMENT="production",
+            DATABASE_URL=pg_url,
+            JWT_SECRET_KEY="a-production-secret-with-at-least-32-chars",
+        )
         assert s.ENVIRONMENT == "production"
+
+
+def test_production_requires_a_strong_nondefault_jwt_secret():
+    for secret in ("", "short-secret", "a" * 40, "dgipr_maha_command_center_secret_2026_key"):
+        with pytest.raises(ValidationError, match="JWT_SECRET_KEY"):
+            Settings(ENVIRONMENT="production", JWT_SECRET_KEY=secret)
+    assert Settings(
+        ENVIRONMENT="production",
+        JWT_SECRET_KEY="a-production-secret-with-at-least-32-chars",
+    ).JWT_SECRET_KEY == "a-production-secret-with-at-least-32-chars"
 
 
 # --- 10. Database URL Driver Translation ---

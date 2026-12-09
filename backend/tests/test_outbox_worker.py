@@ -64,6 +64,17 @@ def test_project_canonical_event():
     assert mock_service.queries[2][1]["dept_code"] == "RELIEF_REHAB"
 
 
+def test_projector_rejects_unknown_aggregate_type():
+    event = MagicMock()
+    event.aggregate_type = "UnrecognizedAggregate"
+    event.aggregate_id = "aggregate-1"
+    event.payload = {}
+    event.id = "outbox-1"
+
+    with pytest.raises(ValueError, match="Unrecognized aggregate type"):
+        Neo4jOutboxProjector().project_event(event)
+
+
 def test_project_release():
     mock_service = MockNeo4jDriverService()
     projector = Neo4jOutboxProjector(driver_service=mock_service)

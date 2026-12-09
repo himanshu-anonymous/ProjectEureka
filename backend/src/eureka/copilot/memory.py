@@ -62,6 +62,9 @@ def is_allowed_preference(text: str) -> bool:
     if EMAIL_PATTERN.search(text) or PHONE_PATTERN.search(text):
         logger.info("Dropping memory containing contact info: %s", text[:30])
         return False
+    if NUMERIC_STAT_PATTERN.search(text):
+        logger.info("Dropping memory containing numerical data: %s", text[:30])
+        return False
 
     # Disallow raw incident reports or rumor statements
     disallowed_incident_words = ["killed", "protest", "riot", "fire", "accident", "bribe", "arrest", "scam", "rumor"]
@@ -77,6 +80,40 @@ def is_allowed_preference(text: str) -> bool:
         return False
 
     return True
+
+
+def _extract_validated_preferences(text: str) -> List[str]:
+    """Reduce a query to fixed, non-sensitive interface preference values."""
+    lowered = text.lower()
+    if not re.search(
+        r"\b(?:prefer(?:red)?|please use|use|respond in|answer in|show in|display in|keep it|make it)\b",
+        lowered,
+    ):
+        return []
+
+    preferences = []
+    for language in ("marathi", "hindi", "english"):
+        if language in lowered:
+            preferences.append(f"Preferred response language: {language}")
+            break
+
+    if "bar chart" in lowered:
+        preferences.append("Preferred chart type: bar chart")
+    elif "line chart" in lowered:
+        preferences.append("Preferred chart type: line chart")
+    elif "chart" in lowered:
+        preferences.append("Preferred visualization: chart")
+
+    if "table" in lowered:
+        preferences.append("Preferred format: table")
+    if "concise" in lowered:
+        preferences.append("Preferred summary style: concise")
+    elif "detailed" in lowered:
+        preferences.append("Preferred summary style: detailed")
+    if "bilingual" in lowered:
+        preferences.append("Preferred language format: bilingual")
+
+    return preferences
 
 
 class CopilotMemoryManager:
@@ -191,8 +228,8 @@ class CopilotMemoryManager:
 
         pseudo_id = pseudonymize_user_id(username)
 
-        # Pre-filter text to avoid sending sensitive/numerical queries to memory extraction
-        if not is_allowed_preference(text) and not any(k in text.lower() for k in ["marathi", "hindi", "chart", "table", "prefer"]):
+        validated_preferences = _extract_validated_preferences(text)
+        if not validated_preferences:
             return
 
         async def _do_add():
@@ -204,7 +241,10 @@ class CopilotMemoryManager:
                 await loop.run_in_executor(
                     None,
                     lambda: mem.add(
-                        messages=[{"role": "user", "content": text}],
+                        messages=[{
+                            "role": "user",
+                            "content": "Validated interface preferences: " + "; ".join(validated_preferences),
+                        }],
                         user_id=pseudo_id,
                         agent_id="open-ui-copilot",
                         metadata={"role_class": role, "language": language},
@@ -255,6 +295,14 @@ class CopilotMemoryManager:
 
         try:
             loop = asyncio.get_running_loop()
+            owned_memories = await loop.run_in_executor(
+                None,
+                lambda: mem.get_all(user_id=pseudo_id, agent_id="open-ui-copilot"),
+            )
+            if isinstance(owned_memories, dict):
+                owned_memories = owned_memories.get("results", [])
+            if not any(str(item.get("id")) == str(memory_id) for item in owned_memories):
+                return False
             await loop.run_in_executor(
                 None,
                 lambda: mem.delete(memory_id=memory_id),

@@ -10,12 +10,14 @@ import logging
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+from urllib.parse import urljoin
 import httpx
 from sqlalchemy.orm import Session
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
 
 from eureka.models.entities import RawEvent, SourceRegistry
 from eureka.models.enums import SourceLane
+from eureka.quad_ingestion.url_safety import validate_public_http_url
 
 logger = logging.getLogger(__name__)
 
@@ -48,10 +50,21 @@ class BaseApiConnector:
         if headers:
             request_headers.update(headers)
 
-        with httpx.Client(timeout=self.timeout_sec, follow_redirects=True) as client:
-            response = client.get(url, headers=request_headers, params=params)
-            response.raise_for_status()
-            return response.json()
+        with httpx.Client(timeout=self.timeout_sec, follow_redirects=False) as client:
+            current_url = url
+            for _ in range(6):
+                current_url = validate_public_http_url(current_url)
+                response = client.get(current_url, headers=request_headers, params=params)
+                if response.is_redirect:
+                    location = response.headers.get("location")
+                    if not location:
+                        raise ValueError("Redirect response omitted its destination.")
+                    current_url = urljoin(current_url, location)
+                    params = None
+                    continue
+                response.raise_for_status()
+                return response.json()
+            raise ValueError("API URL exceeded the redirect limit.")
 
     def persist_raw_event(
         self,

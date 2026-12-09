@@ -124,6 +124,14 @@ def tool_search_media_and_text(
     if any(k in role for k in ["collector", "dio_desk", "dio"]):
         # Must only see their assigned district
         target_district = principal.district_code
+        if not target_district:
+            return {
+                "error": "PERMISSION_DENIED",
+                "message": "District-scoped officer is missing an assigned district.",
+                "as_of": as_of,
+                "source_status": "unavailable",
+            }
+        target_district = normalize_district_code(target_district)
         if args.district_code:
             norm_req = normalize_district_code(args.district_code)
             if norm_req != target_district:
@@ -131,7 +139,7 @@ def tool_search_media_and_text(
                     "error": "PERMISSION_DENIED",
                     "message": f"Officer in district '{target_district}' cannot search content in '{norm_req}'.",
                     "as_of": as_of,
-                    "source_status": "live",
+                    "source_status": "unavailable",
                 }
         target_districts = [target_district] if target_district else []
 
@@ -145,7 +153,7 @@ def tool_search_media_and_text(
                     "error": "PERMISSION_DENIED",
                     "message": f"Division Head for '{user_div}' cannot search district '{norm_req}'.",
                     "as_of": as_of,
-                    "source_status": "live",
+                    "source_status": "unavailable",
                 }
             target_districts = [norm_req]
         else:
@@ -172,12 +180,13 @@ def tool_search_media_and_text(
 
     # 3. Query Across Multiple Tables
     candidate_snippets: List[Dict[str, Any]] = []
+    used_demo_fallback = False
 
     try:
         with sync_db_context() as session:
             # (A) Clippings
             stmt_clip = select(Clipping).where(Clipping.created_at >= start_date)
-            if target_districts:
+            if target_districts is not None:
                 stmt_clip = stmt_clip.where(Clipping.district_code.in_(target_districts))
             stmt_clip = stmt_clip.order_by(Clipping.created_at.desc()).limit(100)
 
@@ -199,7 +208,7 @@ def tool_search_media_and_text(
 
             # (B) Fact Check Tickets (Claims)
             stmt_claim = select(FactCheckTicket).where(FactCheckTicket.created_at >= start_date)
-            if target_districts:
+            if target_districts is not None:
                 stmt_claim = stmt_claim.where(FactCheckTicket.district_code.in_(target_districts))
             stmt_claim = stmt_claim.order_by(FactCheckTicket.created_at.desc()).limit(100)
 
@@ -221,6 +230,8 @@ def tool_search_media_and_text(
 
             # (C) Normalized Records
             stmt_norm = select(NormalizedRecord).where(NormalizedRecord.created_at >= start_date)
+            if target_districts is not None:
+                stmt_norm = stmt_norm.where(NormalizedRecord.district_code.in_(target_districts))
             stmt_norm = stmt_norm.order_by(NormalizedRecord.created_at.desc()).limit(100)
 
             for item in session.execute(stmt_norm).scalars().all():
@@ -241,7 +252,7 @@ def tool_search_media_and_text(
 
             # (D) Media Events
             stmt_me = select(MediaEvent).where(MediaEvent.event_timestamp >= start_date)
-            if target_districts:
+            if target_districts is not None:
                 stmt_me = stmt_me.where(MediaEvent.district.in_(target_districts))
             stmt_me = stmt_me.order_by(MediaEvent.event_timestamp.desc()).limit(100)
 
@@ -291,12 +302,16 @@ def tool_search_media_and_text(
         ]
         for itm in demo_items:
             # Respect role scoping on demo items
-            if target_districts and itm["district_code"] not in target_districts:
+            if target_districts is not None and itm["district_code"] not in target_districts:
                 continue
             sc = _compute_lexical_score(itm["snippet"], keywords, 1.0)
             if sc > 0:
                 itm["score"] = sc
                 candidate_snippets.append(itm)
+                used_demo_fallback = True
+
+    if used_demo_fallback:
+        status = "demo"
 
     # Sort candidates by score descending
     candidate_snippets.sort(key=lambda s: s["score"], reverse=True)
@@ -309,7 +324,7 @@ def tool_search_media_and_text(
     for i, snip in enumerate(selected, 1):
         snip["id"] = f"SNIP_{i}"
         snip["evidence_id"] = f"E_snip_{i}"
-        snip["source_status"] = status
+        snip["source_status"] = "demo" if used_demo_fallback else status
         snip["as_of"] = as_of
 
     return build_tool_response({

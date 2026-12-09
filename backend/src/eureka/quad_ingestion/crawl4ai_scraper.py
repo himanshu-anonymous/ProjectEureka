@@ -8,11 +8,13 @@ import asyncio
 import hashlib
 import logging
 import uuid
+from urllib.parse import urljoin
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 import httpx
 from sqlalchemy.orm import Session
 
+from eureka.quad_ingestion.url_safety import validate_public_http_url
 from eureka.models.entities import RawEvent, SourceRegistry
 from eureka.models.enums import SourceLane
 
@@ -37,6 +39,8 @@ class Crawl4AIScraperService:
         js_code: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Asynchronously crawl a target URL using Crawl4AI."""
+        safe_url = await asyncio.to_thread(validate_public_http_url, url)
+        blocked_requests = []
         try:
             from crawl4ai import AsyncWebCrawler, CrawlerRunConfig
 
@@ -48,10 +52,32 @@ class Crawl4AIScraperService:
             )
 
             async with AsyncWebCrawler(verbose=False) as crawler:
-                result = await crawler.arun(url=url, config=config)
+                async def guard_page_requests(page, _context=None, **_kwargs):
+                    async def validate_request(route):
+                        try:
+                            await asyncio.to_thread(validate_public_http_url, route.request.url)
+                            await route.continue_()
+                        except (ValueError, OSError):
+                            blocked_requests.append(route.request.url)
+                            await route.abort()
+
+                    await page.route("**/*", validate_request)
+
+                strategy = getattr(crawler, "crawler_strategy", None)
+                set_hook = getattr(strategy, "set_hook", None)
+                if not callable(set_hook):
+                    raise RuntimeError("Crawl4AI request interception is unavailable; refusing an unguarded crawl.")
+                set_hook("on_page_context_created", guard_page_requests)
+                result = await crawler.arun(url=safe_url, config=config)
+                if blocked_requests:
+                    raise ValueError(
+                        f"Crawl4AI attempted a request to a non-public destination: {blocked_requests[0]}"
+                    )
                 if result and result.success:
+                    final_url = getattr(result, "redirected_url", None) or getattr(result, "url", None) or safe_url
+                    validated_final_url = await asyncio.to_thread(validate_public_http_url, final_url)
                     return {
-                        "url": url,
+                        "url": validated_final_url,
                         "success": True,
                         "markdown": result.markdown or "",
                         "cleaned_html": result.cleaned_html or "",
@@ -65,11 +91,17 @@ class Crawl4AIScraperService:
                     logger.warning("Crawl4AI arun returned non-success: %s", error_msg)
         except ImportError:
             logger.info("crawl4ai not installed or browser context unavailable; using resilient fallback")
+        except ValueError:
+            raise
         except Exception as exc:
-            logger.warning("Crawl4AI exception for %s: %s; falling back to httpx engine", url, exc)
+            if blocked_requests:
+                raise ValueError(
+                    f"Crawl4AI attempted a request to a non-public destination: {blocked_requests[0]}"
+                ) from exc
+            logger.warning("Crawl4AI exception for %s: %s; falling back to httpx engine", safe_url, exc)
 
         # Resilient fallback using httpx
-        return await self._fallback_scrape_async(url)
+        return await self._fallback_scrape_async(safe_url)
 
     async def _fallback_scrape_async(self, url: str) -> Dict[str, Any]:
         """High-resilience HTTP fallback client extracting text and title."""
@@ -80,9 +112,21 @@ class Crawl4AIScraperService:
             ),
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         }
-        async with httpx.AsyncClient(timeout=self.timeout_sec, follow_redirects=True) as client:
-            resp = await client.get(url, headers=headers)
-            resp.raise_for_status()
+        current_url = url
+        async with httpx.AsyncClient(timeout=self.timeout_sec, follow_redirects=False) as client:
+            for _ in range(6):
+                current_url = await asyncio.to_thread(validate_public_http_url, current_url)
+                resp = await client.get(current_url, headers=headers)
+                if resp.is_redirect:
+                    location = resp.headers.get("location")
+                    if not location:
+                        raise ValueError("Scrape redirect omitted its destination.")
+                    current_url = urljoin(current_url, location)
+                    continue
+                resp.raise_for_status()
+                break
+            else:
+                raise ValueError("Scrape URL exceeded the redirect limit.")
             text = resp.text
 
             # Simple title extraction
@@ -91,7 +135,7 @@ class Crawl4AIScraperService:
                 title = text.split("<title>")[1].split("</title>")[0].strip()
 
             return {
-                "url": url,
+                "url": str(resp.url),
                 "success": True,
                 "markdown": text,
                 "cleaned_html": text,

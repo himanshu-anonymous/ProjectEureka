@@ -15,6 +15,7 @@ from passlib.context import CryptContext
 from pydantic import BaseModel
 
 from eureka.core.config import get_settings
+from eureka.core.reference_data import validate_district_code
 from eureka.models.enums import UserRole
 
 settings = get_settings()
@@ -102,3 +103,38 @@ def require_roles(allowed_roles: List[UserRole]):
         return current_user
 
     return role_checker
+
+
+def enforce_district_scope(user: TokenData, district_code: str) -> str:
+    """Return a canonical district code or reject users outside their explicit scope."""
+    assigned = None
+    if user.role in (UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK):
+        if not user.district_code:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="District-scoped role is missing its district claim.",
+            )
+        try:
+            assigned = validate_district_code(user.district_code)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="District-scoped role has an invalid district claim.",
+            ) from exc
+
+    try:
+        requested = validate_district_code(district_code)
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+
+    if user.role == UserRole.DG_STATE_ADMIN:
+        return requested
+
+    if user.role not in (UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Role has no district access.")
+    if requested != assigned:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"RBAC Scope Violation: District access is restricted to '{assigned}'.",
+        )
+    return requested

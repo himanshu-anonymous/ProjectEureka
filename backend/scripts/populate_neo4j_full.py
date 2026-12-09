@@ -24,24 +24,44 @@ from eureka.core.database import sync_db_context
 from eureka.core.neo4j_driver import Neo4jGraphService
 from eureka.models import OutboxEvent
 from eureka.db.models import MediaEvent
-from eureka.workers.neo4j_tasks import CYPHER_BATCH_INGEST_QUERY
+from eureka.workers.neo4j_tasks import CYPHER_BATCH_INGEST_QUERY, _canonicalize_event_district
 
 
 def project_all_outbox_events():
     logger.info("--> [1/2] Projecting Transactional Outbox Events to Neo4j...")
     projector = Neo4jOutboxProjector()
     with sync_db_context() as session:
-        events = session.query(OutboxEvent).all()
-        logger.info("  Found %d outbox events in PostgreSQL. Starting projection...", len(events))
+        total_events = session.query(OutboxEvent).count()
+        logger.info("  Found %d outbox events in PostgreSQL. Starting projection...", total_events)
         total_processed = 0
-        for ev in events:
-            try:
-                projector.project_event(ev)
-                total_processed += 1
-                if total_processed % 250 == 0:
-                    logger.info("  Projected %d / %d outbox events...", total_processed, len(events))
-            except Exception as exc:
-                logger.warning("  Failed projecting event %s: %s", ev.id, exc)
+        failed = []
+        offset = 0
+        batch_size = 250
+        while offset < total_events:
+            batch = (
+                session.query(OutboxEvent)
+                .order_by(OutboxEvent.id)
+                .offset(offset)
+                .limit(batch_size)
+                .all()
+            )
+            if not batch:
+                break
+            for event in batch:
+                try:
+                    if not projector.project_event(event):
+                        raise RuntimeError("Outbox projector reported an unsuccessful projection.")
+                    total_processed += 1
+                except Exception as exc:
+                    failed.append((event.id, exc))
+                    logger.error("  Failed projecting event %s: %s", event.id, exc)
+            offset += len(batch)
+            logger.info("  Projected %d / %d outbox events...", offset, total_events)
+        if failed:
+            raise RuntimeError(
+                f"Outbox projection incomplete: {total_processed}/{total_events} succeeded; "
+                f"{len(failed)} failed."
+            )
     logger.info("  [OK] Successfully projected %d total outbox events to Neo4j.", total_processed)
 
 
@@ -59,7 +79,7 @@ def project_media_events(batch_size=2000):
                 break
 
             event_dicts = [
-                {
+                _canonicalize_event_district({
                     "record_id": e.record_id,
                     "district": e.district,
                     "event_type": e.event_type,
@@ -67,12 +87,16 @@ def project_media_events(batch_size=2000):
                     "sentiment_score": e.sentiment_score or 0.0,
                     "crisis_resolved": e.crisis_resolved if e.crisis_resolved is not None else True,
                     "event_timestamp": e.event_timestamp.isoformat() if e.event_timestamp else datetime.utcnow().isoformat(),
-                }
+                })
                 for e in events
             ]
 
             results = Neo4jGraphService.run_query(CYPHER_BATCH_INGEST_QUERY, {"events": event_dicts})
             linked = results[0]["events_ingested"] if results else 0
+            if linked != len(events):
+                raise RuntimeError(
+                    f"Neo4j linked {linked} of {len(events)} media events in the current batch."
+                )
             total_linked += linked
             offset += len(events)
             logger.info("  Linked %d / %d media events to Neo4j graph...", offset, total_media)

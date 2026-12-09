@@ -13,6 +13,7 @@ from eureka.models.orm import IngestionRun, RawEvent, SourceRegistry
 from eureka.models.enums import IngestionRunStatus, SourceLane
 from eureka.quad_ingestion.api_connectors import GovApiConnector, PortalApiConnector
 from eureka.quad_ingestion.crawl4ai_scraper import Crawl4AIScraperService
+from eureka.quad_ingestion.url_safety import validate_public_http_url
 from eureka.quad_ingestion.csv_adapter import CSVAdapter
 
 logger = logging.getLogger(__name__)
@@ -236,6 +237,7 @@ def scrape_url_task(
 ) -> Dict[str, Any]:
     """Ad-hoc single URL scraping task using Crawl4AI."""
     try:
+        url = validate_public_http_url(url)
         scraper = Crawl4AIScraperService()
         result = scraper.scrape_url_sync(url)
         return {
@@ -247,5 +249,7 @@ def scrape_url_task(
             "engine": result.get("engine", "crawl4ai"),
         }
     except Exception as exc:
+        if isinstance(exc, ValueError):
+            raise
         logger.error("scrape_url_task error for %s: %s", url, exc)
         raise self.retry(exc=exc)

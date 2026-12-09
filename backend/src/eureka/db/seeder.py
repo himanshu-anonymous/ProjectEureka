@@ -49,48 +49,59 @@ def normalize_db_url(url: str) -> str:
     return url
 
 
-def seed_database(limit_rows: int = None, chunk_size: int = 10000):
+def seed_database(
+    limit_rows: int = None,
+    chunk_size: int = 10000,
+    clear_existing: bool = False,
+):
     """Seed the database from the extreme-scale dataset.
 
     Args:
         limit_rows: Optional row ceiling for fast testing.
         chunk_size: Size of pandas chunks to stream into database.
+        clear_existing: Explicitly replace rows; permitted only in test/demo environments.
     """
     target_info = DATABASE_URL.split("@")[-1] if "@" in DATABASE_URL else DATABASE_URL
     print(f"Connecting to database at: {target_info}")
+    environment = os.getenv("ENVIRONMENT", "development").strip().lower()
+    if clear_existing and environment not in {"test", "demo"}:
+        raise RuntimeError("Destructive seeding is permitted only in test/demo environments.")
     engine = create_engine(normalize_db_url(DATABASE_URL))
 
-    print("Initializing tables via SQLAlchemy Base metadata...")
-    Base.metadata.create_all(bind=engine)
+    try:
+        print("Initializing tables via SQLAlchemy Base metadata...")
+        Base.metadata.create_all(bind=engine)
 
-    if not SEED_CSV or not os.path.exists(SEED_CSV):
-        raise FileNotFoundError(f"Seed file not found. Checked: {SEED_CSV}")
+        if not SEED_CSV or not os.path.exists(SEED_CSV):
+            raise FileNotFoundError(f"Seed file not found. Checked: {SEED_CSV}")
 
-    print(f"Starting chunked stream ingestion from {SEED_CSV} (chunk_size={chunk_size})...")
+        print(f"Starting chunked stream ingestion from {SEED_CSV} (chunk_size={chunk_size})...")
 
-    # Clear table if re-seeding to prevent duplicate primary key violations
-    with engine.begin() as conn:
-        conn.exec_driver_sql("DELETE FROM media_events")
+        if clear_existing:
+            with engine.begin() as conn:
+                conn.exec_driver_sql("DELETE FROM media_events")
 
-    total_inserted = 0
-    valid_cols = [c.name for c in MediaEvent.__table__.columns]
+        total_inserted = 0
+        valid_cols = [c.name for c in MediaEvent.__table__.columns]
 
-    for idx, chunk in enumerate(pd.read_csv(SEED_CSV, chunksize=chunk_size)):
-        if limit_rows and total_inserted >= limit_rows:
-            break
+        for idx, chunk in enumerate(pd.read_csv(SEED_CSV, chunksize=chunk_size)):
+            if limit_rows and total_inserted >= limit_rows:
+                break
 
-        if limit_rows and (total_inserted + len(chunk)) > limit_rows:
-            chunk = chunk.iloc[: limit_rows - total_inserted]
+            if limit_rows and (total_inserted + len(chunk)) > limit_rows:
+                chunk = chunk.iloc[: limit_rows - total_inserted]
 
-        chunk["event_timestamp"] = pd.to_datetime(chunk["event_timestamp"])
-        filtered_cols = [col for col in valid_cols if col in chunk.columns]
-        chunk[filtered_cols].to_sql("media_events", engine, if_exists="append", index=False)
+            chunk["event_timestamp"] = pd.to_datetime(chunk["event_timestamp"])
+            filtered_cols = [col for col in valid_cols if col in chunk.columns]
+            chunk[filtered_cols].to_sql("media_events", engine, if_exists="append", index=False)
 
-        total_inserted += len(chunk)
-        print(f"Inserted chunk {idx + 1} | Cumulative Rows: {total_inserted}")
+            total_inserted += len(chunk)
+            print(f"Inserted chunk {idx + 1} | Cumulative Rows: {total_inserted}")
 
-    print(f"Ingestion successful: {total_inserted} records committed to database ({target_info}).")
-    return total_inserted
+        print(f"Ingestion successful: {total_inserted} records committed to database ({target_info}).")
+        return total_inserted
+    finally:
+        engine.dispose()
 
 
 if __name__ == "__main__":

@@ -34,7 +34,11 @@ def test_ipcs_endpoint_returns_not_configured(client):
     assert response.json() == {"status": "not_configured"}
 
 
-def test_auth_token_generation_and_rbac(client):
+def test_auth_token_generation_and_rbac(client, monkeypatch):
+    from eureka.api import main as api_main
+
+    monkeypatch.setattr(api_main.settings, "ENVIRONMENT", "test")
+    monkeypatch.setattr(api_main.settings, "ENABLE_DEV_TOKEN_ENDPOINT", True)
     # 1. Generate dev token for DIO Desk
     resp = client.post(
         "/api/v1/auth/token",
@@ -54,6 +58,66 @@ def test_auth_token_generation_and_rbac(client):
     # 3. Unauthenticated access rejected with 403/401
     unauth_resp = client.get("/api/v1/ipcs/status")
     assert unauth_resp.status_code in (401, 403)
+
+
+def test_dev_token_endpoint_disabled_in_production(client, monkeypatch):
+    from eureka.api import main as api_main
+
+    monkeypatch.setattr(api_main.settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(api_main.settings, "ENABLE_DEV_TOKEN_ENDPOINT", True)
+    response = client.post(
+        "/api/v1/auth/token",
+        json={"username": "attacker", "role": "DG State Admin"},
+    )
+    assert response.status_code == 404
+
+
+def test_scoring_routes_enforce_district_scope(client):
+    collector = create_access_token(
+        username="scoped_collector",
+        role=UserRole.DISTRICT_COLLECTOR,
+        district_code="MH-04",
+    )
+    headers = {"Authorization": f"Bearer {collector}"}
+    leaderboard = client.get("/api/v1/scoring/leaderboard", headers=headers)
+    assert leaderboard.status_code == 200
+    assert leaderboard.json()["total_districts"] == 1
+    assert leaderboard.json()["leaderboard"][0]["district_code"] == "MH-04"
+
+    # Legacy district ID 4 is Palghar, not Thane (MH-04).
+    assert client.get("/api/v1/scoring/district/4", headers=headers).status_code == 403
+    assert client.get("/api/v1/scoring/latest", headers=headers).status_code == 403
+
+    unscoped = create_access_token(username="unscoped", role=UserRole.DIO_DESK)
+    unscoped_headers = {"Authorization": f"Bearer {unscoped}"}
+    assert client.get("/api/v1/scoring/leaderboard", headers=unscoped_headers).status_code == 403
+
+
+def test_hermes_dm_queue_auth_and_sql_district_scope(client):
+    from contextlib import contextmanager
+    from unittest.mock import MagicMock, patch
+
+    session = MagicMock()
+    session.execute.return_value.scalars.return_value.all.return_value = []
+
+    @contextmanager
+    def fake_db_context():
+        yield session
+
+    collector = create_access_token(
+        username="queue_collector",
+        role=UserRole.DISTRICT_COLLECTOR,
+        district_code="MH-03",
+    )
+    headers = {"Authorization": f"Bearer {collector}"}
+    with patch("eureka.api.routers.hermes_router.sync_db_context", fake_db_context):
+        assert client.get("/api/v1/hermes/dm-queue/MH-03").status_code in (401, 403)
+        assert client.get("/api/v1/hermes/dm-queue/MH-23", headers=headers).status_code == 403
+        assert client.get("/api/v1/hermes/dm-queue/MH-03", headers=headers).status_code == 200
+
+    statement = session.execute.call_args.args[0]
+    assert "canonical_events.district_code" in str(statement)
+    assert "MH-03" in str(statement.compile().params.values())
 
 
 def test_stgnn_data_preparation_query_structure():
@@ -134,7 +198,16 @@ def test_spatio_temporal_graph_endpoint_rbac(client, monkeypatch):
         "/api/v1/graph/spatio-temporal",
         headers={"Authorization": f"Bearer {collector_token}"},
     )
-    assert collector_resp.status_code == 200
+    assert collector_resp.status_code == 403
+
+    unscoped_collector = create_access_token(
+        username="collector_without_scope", role=UserRole.DISTRICT_COLLECTOR
+    )
+    unscoped_resp = client.get(
+        "/api/v1/graph/spatio-temporal",
+        headers={"Authorization": f"Bearer {unscoped_collector}"},
+    )
+    assert unscoped_resp.status_code == 403
 
     # 3. Unauthenticated access rejected
     unauth = client.get("/api/v1/graph/spatio-temporal")
