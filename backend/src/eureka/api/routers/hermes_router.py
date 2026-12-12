@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from eureka.api.auth import TokenData, get_current_user, require_roles
@@ -173,13 +173,19 @@ def get_collector_dm_queue(
                     "assigned_to": t.assigned_to,
                 })
     except Exception as exc:
-        environment = (settings.ENVIRONMENT or "").strip().lower()
-        if environment not in {"development", "dev", "test", "local"}:
+        if (
+            settings.is_production_or_staging
+            or settings.effective_environment not in {"development", "dev", "test", "local"}
+        ):
             raise HTTPException(status_code=503, detail="District crisis queue is unavailable.") from exc
         logger.warning("District crisis queue database unavailable; using isolated development fixtures: %s", exc)
 
     # Keep seeded pipeline examples confined to isolated development/test instances.
-    if not queue and (settings.ENVIRONMENT or "").strip().lower() in {"development", "dev", "test", "local"}:
+    if (
+        not queue
+        and not settings.is_production_or_staging
+        and settings.effective_environment in {"development", "dev", "test", "local"}
+    ):
         for p in _ACTIVE_PIPELINES:
             if p["districtCode"].upper() == d_code or include_all:
                 ts = datetime.fromisoformat(p["event_timestamp"])
@@ -317,14 +323,54 @@ async def get_executive_dossier(
 
 
 @router.get("/stats")
-async def get_hermes_stats():
-    """Returns real-time 90-minute SLA adherence statistics across Maharashtra."""
+def get_hermes_stats():
+    """Return live ticket counts and recorded 90-minute SLA outcomes."""
+    with sync_db_context() as session:
+        active_rumor_tickets = (
+            session.query(FactCheckTicket.id)
+            .filter(
+                FactCheckTicket.is_rumor.is_(True),
+                func.lower(FactCheckTicket.status).in_(("open", "in_progress", "pending_review")),
+            )
+            .count()
+        )
+        sla_rows = (
+            session.query(
+                FactCheckTicket.event_timestamp,
+                FactCheckTicket.refuted_at,
+                FactCheckTicket.refuted_within_sla_90m,
+            )
+            .filter(FactCheckTicket.refuted_at.is_not(None))
+            .all()
+        )
+
+    resolved_count = len(sla_rows)
+    if resolved_count:
+        resolved_within_90m = sum(bool(row.refuted_within_sla_90m) for row in sla_rows)
+        sla_breaches = resolved_count - resolved_within_90m
+        compliance_rate = round(resolved_within_90m / resolved_count * 100, 2)
+        turnaround_minutes = []
+        for row in sla_rows:
+            event_time = row.event_timestamp
+            refuted_at = row.refuted_at
+            if event_time.tzinfo is None:
+                event_time = event_time.replace(tzinfo=timezone.utc)
+            if refuted_at.tzinfo is None:
+                refuted_at = refuted_at.replace(tzinfo=timezone.utc)
+            turnaround_minutes.append((refuted_at - event_time).total_seconds() / 60)
+        average_turnaround = round(sum(turnaround_minutes) / resolved_count, 1)
+    else:
+        resolved_within_90m = None
+        sla_breaches = None
+        compliance_rate = None
+        average_turnaround = None
+
     return {
-        "active_rumor_tickets": len([p for p in _ACTIVE_PIPELINES if p["status"] == "open"]),
-        "total_resolved_within_90m": 41,
-        "total_sla_breaches": 2,
-        "statewide_sla_compliance_rate": 95.35,
-        "average_dm_turnaround_minutes": 42.5,
+        "active_rumor_tickets": active_rumor_tickets,
+        "total_resolved_within_90m": resolved_within_90m,
+        "total_sla_breaches": sla_breaches,
+        "statewide_sla_compliance_rate": compliance_rate,
+        "average_dm_turnaround_minutes": average_turnaround,
         "authority": "DGIPR Maha-Command Center, Mantralaya",
     }
 

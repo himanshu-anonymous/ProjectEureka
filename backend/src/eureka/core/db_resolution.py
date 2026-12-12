@@ -253,6 +253,16 @@ def resolve_target_engine(
 
     env_allow = os.environ.get("EUREKA_ALLOW_SQLITE", "").strip().lower() in ("1", "true", "yes")
     is_sqlite_authorized = bool(allow_sqlite or env_allow or cli_sqlite)
+    environments = {
+        (os.environ.get(name) or "").strip().lower()
+        for name in ("APP_ENV", "ENVIRONMENT")
+    }
+    protected_environment = next(
+        (environment for environment in environments if environment in ("production", "prod", "staging")),
+        None,
+    )
+    if protected_environment and is_sqlite_authorized:
+        raise RuntimeError(f"SQLite initialization is prohibited in the '{protected_environment}' environment.")
 
     target_url = db_url if db_url is not None else os.environ.get("DATABASE_URL")
 

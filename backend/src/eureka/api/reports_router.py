@@ -7,6 +7,8 @@ from fastapi import APIRouter, HTTPException
 import pandas as pd
 from sqlalchemy import create_engine
 
+from eureka.core.database import is_sqlite_fallback_allowed
+
 router = APIRouter(prefix="/api/v1/reports", tags=["System Reports"])
 
 
@@ -50,6 +52,11 @@ def get_district_performance_report() -> Dict[str, Any]:
             datastore_name = "SQLite embedded (eureka_db.db)"
     except Exception as pg_err:
         # Fallback to local SQLite if PostgreSQL connection or table is unavailable
+        if not is_sqlite_fallback_allowed():
+            raise HTTPException(
+                status_code=503,
+                detail="Primary database is unavailable and SQLite fallback is disabled.",
+            ) from pg_err
         db_path = resolve_db_path()
         if os.path.exists(db_path):
             sqlite_url = f"sqlite:///{Path(db_path).as_posix()}"

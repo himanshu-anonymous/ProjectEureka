@@ -57,8 +57,9 @@ class DevTokenRequest(BaseModel):
 async def generate_dev_token(payload: DevTokenRequest):
     """Generate signed JWT token for command center roles (Testing & Operator login)."""
     if (
-        (settings.ENVIRONMENT or "").strip().lower() not in {"development", "dev", "test", "local"}
-        or not settings.ENABLE_DEV_TOKEN_ENDPOINT
+        settings.is_production_or_staging
+        or settings.effective_environment not in {"development", "dev", "test", "local"}
+        or not settings.ALLOW_DEV_TOKEN_MINT
     ):
         raise HTTPException(status_code=404, detail="Development token issuance is disabled.")
 

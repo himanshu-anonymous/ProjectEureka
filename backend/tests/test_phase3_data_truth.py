@@ -9,6 +9,8 @@ from eureka.copilot.tools import (
     CopilotPrincipal,
 )
 from eureka.hermes.agent_tools import _query_36_districts_from_csv
+from eureka.core.reference_data import DISTRICTS
+from eureka.processor.stgnn_dataset import MAHARASHTRA_DISTRICTS
 
 
 def test_query_36_districts_official_codes():
@@ -32,6 +34,15 @@ def test_query_36_districts_official_codes():
     
     assert "Dharashiv" in districts
     assert districts["Dharashiv"]["district_code"] == "MH-14"
+    assert districts["Latur"]["district_code"] == "MH-13"
+    assert districts["Sindhudurg"]["district_code"] == "MH-12"
+    assert districts["Gadchiroli"]["district_code"] == "MH-35"
+
+
+def test_stgnn_registry_uses_canonical_district_codes():
+    expected = {name: code for code, _, name, *_ in DISTRICTS}
+    actual = {district["name"]: district["code"] for district in MAHARASHTRA_DISTRICTS}
+    assert actual == expected
 
 
 def test_alias_table_resolution():

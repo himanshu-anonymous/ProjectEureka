@@ -135,6 +135,7 @@ async def copilot_query(
         username=current_user.username,
         role=current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role),
         district_code=current_user.district_code,
+        division=current_user.division_code,
     )
 
     async def event_generator() -> AsyncGenerator[str, None]:

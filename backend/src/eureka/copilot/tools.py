@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field, ConfigDict
 
 from eureka.hermes.agent_tools import tool_query_all_36_districts
+from eureka.models.enums import UserRole
 from eureka.scoring.scoring_engine import CompositeScoringEngine
 
 
@@ -25,6 +26,13 @@ class CopilotPrincipal(BaseModel):
     role: str
     district_code: Optional[str] = None
     division: Optional[str] = None
+
+
+def _principal_role(principal: CopilotPrincipal) -> Optional[UserRole]:
+    try:
+        return UserRole(principal.role)
+    except ValueError:
+        return None
 
 
 # Division to district codes mapping for RBAC enforcement
@@ -197,28 +205,28 @@ def verify_district_authorization(principal: CopilotPrincipal, district_code: st
     
     Returns None if authorized; returns an error refusal string if unauthorized.
     """
-    role = principal.role.lower()
-
-    # State Admin, State Director, & Cabinet Observer have statewide access
-    if any(k in role for k in ["admin", "observer", "dg_admin", "director general", "state_director", "state director"]):
+    role = _principal_role(principal)
+    if role in (UserRole.DG_STATE_ADMIN, UserRole.CABINET_OBSERVER):
         return None
 
-    # District Collector & DIO Desk are strictly bound to their assigned district
-    if any(k in role for k in ["collector", "dio_desk", "dio"]):
+    if role in (UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK):
         user_dist = (principal.district_code or "").upper()
         if not user_dist or user_dist != district_code.upper():
             return f"Access Denied: Officer '{principal.username}' ({principal.role}) is assigned to district '{user_dist}', and cannot inspect '{district_code}'."
         return None
 
-    # Division Head / Director Konkan is strictly bound to districts within their division
-    if "director_konkan" in role or "division" in role or principal.division:
-        user_div = principal.division or "Konkan"
+    if role == UserRole.DIVISION_HEAD:
+        user_div = principal.division
+        if not user_div and principal.role.strip().lower() == "director_konkan":
+            user_div = "Konkan"
+        if not user_div:
+            return f"Access Denied: Division Head '{principal.username}' is missing an assigned division."
         allowed_districts = DIVISION_DISTRICT_MAP.get(user_div, [])
         if district_code.upper() not in [d.upper() for d in allowed_districts]:
             return f"Access Denied: Officer '{principal.username}' ({principal.role}) is assigned to division '{user_div}', which does not include '{district_code}'."
         return None
 
-    return "Access Denied: Unrecognized role clearance."
+    return f"Access Denied: Role '{principal.role}' has no district-read clearance."
 
 
 def get_source_status() -> str:
@@ -255,13 +263,15 @@ class LeagueTableArgs(BaseModel):
 
 def tool_league_table(principal: CopilotPrincipal, args: LeagueTableArgs) -> Dict[str, Any]:
     """Fetch ranked leaderboard across Maharashtra districts scoped by caller permissions."""
-    role = principal.role.lower()
+    role = _principal_role(principal)
     as_of = datetime.now(timezone.utc).isoformat()
     status = get_source_status()
     
     # Restrict Collector/DIO Desk to their own district
-    if any(k in role for k in ["collector", "dio_desk", "dio"]):
+    if role in (UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK):
         d_code = (principal.district_code or "").upper()
+        if not d_code:
+            return {"error": "PERMISSION_DENIED", "message": "District-scoped role is missing its district claim.", "as_of": as_of, "source_status": status}
         res = tool_query_all_36_districts(include_metrics=True)
         districts = [d for d in res.get("districts", []) if d["district_code"] == d_code]
         for d in districts:
@@ -280,8 +290,14 @@ def tool_league_table(principal: CopilotPrincipal, args: LeagueTableArgs) -> Dic
 
     # Restrict Division Head to their division
     division = args.division
-    if "director_konkan" in role or principal.division:
-        division = principal.division or "Konkan"
+    if role == UserRole.DIVISION_HEAD:
+        division = principal.division
+        if not division and principal.role.strip().lower() == "director_konkan":
+            division = "Konkan"
+        if not division:
+            return {"error": "PERMISSION_DENIED", "message": "Division Head is missing its division claim.", "as_of": as_of, "source_status": status}
+    elif role not in (UserRole.DG_STATE_ADMIN, UserRole.CABINET_OBSERVER):
+        return {"error": "PERMISSION_DENIED", "message": f"Role '{principal.role}' has no statewide leaderboard clearance.", "as_of": as_of, "source_status": status}
 
     res = tool_query_all_36_districts(division=division, include_metrics=True, sort_by=args.sort_by or "composite_index")
     districts = res.get("districts", [])
@@ -471,22 +487,37 @@ def tool_active_rumors(principal: CopilotPrincipal, args: ActiveRumorsArgs) -> D
     target_code = args.district_code
     as_of = datetime.now(timezone.utc).isoformat()
     status = get_source_status()
+    allowed_codes = None
     if target_code:
         target_code = normalize_district_code(target_code) or target_code.upper()
         err = verify_district_authorization(principal, target_code)
         if err:
             return {"error": "PERMISSION_DENIED", "message": err, "as_of": as_of, "source_status": "live"}
     else:
-        # Enforce caller's scope if they are district-scoped
-        role = principal.role.lower()
-        if any(k in role for k in ["collector", "dio_desk", "dio"]):
+        role = _principal_role(principal)
+        if role in (UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK):
             target_code = (principal.district_code or "").upper()
+            if not target_code:
+                return {"error": "PERMISSION_DENIED", "message": "District-scoped role is missing its district claim.", "as_of": as_of, "source_status": status}
+        elif role == UserRole.DIVISION_HEAD:
+            user_division = principal.division
+            if not user_division and principal.role.strip().lower() == "director_konkan":
+                user_division = "Konkan"
+            if not user_division:
+                return {"error": "PERMISSION_DENIED", "message": "Division Head is missing its division claim.", "as_of": as_of, "source_status": status}
+            allowed_codes = {code.upper() for code in DIVISION_DISTRICT_MAP.get(user_division, [])}
+            if not allowed_codes:
+                return {"error": "PERMISSION_DENIED", "message": f"Unknown division '{user_division}'.", "as_of": as_of, "source_status": status}
+        elif role not in (UserRole.DG_STATE_ADMIN, UserRole.CABINET_OBSERVER):
+            return {"error": "PERMISSION_DENIED", "message": f"Role '{principal.role}' has no active-rumor clearance.", "as_of": as_of, "source_status": status}
 
     from eureka.api.routers.hermes_router import _ACTIVE_PIPELINES, HermesDMPipelineManager
     tickets = []
     for p in _ACTIVE_PIPELINES:
         p_code = p["districtCode"].upper()
         if target_code and p_code != target_code:
+            continue
+        if allowed_codes is not None and p_code not in allowed_codes:
             continue
         ts = datetime.fromisoformat(p["event_timestamp"])
         sla = HermesDMPipelineManager.calculate_sla_status(ts)
@@ -606,13 +637,17 @@ class DivisionRollupArgs(BaseModel):
 def tool_division_rollup(principal: CopilotPrincipal, args: DivisionRollupArgs) -> Dict[str, Any]:
     """Aggregate metrics across all districts in an administrative revenue division."""
     div_name = args.division.strip()
-    role = principal.role.lower()
+    role = _principal_role(principal)
     as_of = datetime.now(timezone.utc).isoformat()
     status = get_source_status()
 
     # RBAC: Only State Admin or the specific Division Head can access
-    if "director_konkan" in role or principal.division:
-        user_div = principal.division or "Konkan"
+    if role == UserRole.DIVISION_HEAD:
+        user_div = principal.division
+        if not user_div and principal.role.strip().lower() == "director_konkan":
+            user_div = "Konkan"
+        if not user_div:
+            return {"error": "PERMISSION_DENIED", "message": "Division Head is missing its division claim.", "as_of": as_of, "source_status": "live"}
         if div_name.lower() != user_div.lower():
             return {
                 "error": "PERMISSION_DENIED",
@@ -620,10 +655,10 @@ def tool_division_rollup(principal: CopilotPrincipal, args: DivisionRollupArgs) 
                 "as_of": as_of,
                 "source_status": "live",
             }
-    elif any(k in role for k in ["collector", "dio_desk", "dio"]):
+    elif role not in (UserRole.DG_STATE_ADMIN, UserRole.CABINET_OBSERVER):
         return {
             "error": "PERMISSION_DENIED",
-            "message": "Division rollup requires Division Head or State DG clearance.",
+            "message": "Division rollup requires Division Head, Cabinet Observer, or State DG clearance.",
             "as_of": as_of,
             "source_status": "live",
         }

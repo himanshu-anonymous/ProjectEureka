@@ -15,7 +15,7 @@ from passlib.context import CryptContext
 from pydantic import BaseModel
 
 from eureka.core.config import get_settings
-from eureka.core.reference_data import validate_district_code
+from eureka.core.reference_data import DISTRICTS, DIVISIONS, validate_district_code
 from eureka.models.enums import UserRole
 
 settings = get_settings()
@@ -27,13 +27,15 @@ class TokenData(BaseModel):
     username: str
     role: UserRole
     district_code: Optional[str] = None
+    division_code: Optional[str] = None
 
 
 def create_access_token(
     username: str,
-    role: UserRole,
+    role: UserRole | str,
     district_code: Optional[str] = None,
     expires_delta: Optional[timedelta] = None,
+    division_code: Optional[str] = None,
 ) -> str:
     """Create signed HS256 JWT access token with role and optional district scope."""
     expire = datetime.now(timezone.utc) + (
@@ -43,6 +45,7 @@ def create_access_token(
         "sub": username,
         "role": role.value if hasattr(role, "value") else str(role),
         "district_code": district_code,
+        "division_code": division_code,
         "exp": expire,
     }
     return jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
@@ -62,6 +65,7 @@ def get_current_user(
         username: str = payload.get("sub")
         role_str: str = payload.get("role")
         district_code: Optional[str] = payload.get("district_code")
+        division_code: Optional[str] = payload.get("division_code")
 
         if username is None or role_str is None:
             raise HTTPException(
@@ -78,7 +82,12 @@ def get_current_user(
                 detail=f"Unauthorized role: '{role_str}'",
             )
 
-        return TokenData(username=username, role=role, district_code=district_code)
+        return TokenData(
+            username=username,
+            role=role,
+            district_code=district_code,
+            division_code=division_code,
+        )
 
     except JWTError as exc:
         raise HTTPException(
@@ -127,7 +136,37 @@ def enforce_district_scope(user: TokenData, district_code: str) -> str:
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
 
-    if user.role == UserRole.DG_STATE_ADMIN:
+    if user.role in (UserRole.DG_STATE_ADMIN, UserRole.CABINET_OBSERVER):
+        return requested
+
+    if user.role == UserRole.DIVISION_HEAD:
+        if not user.division_code:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Division-scoped role is missing its division claim.",
+            )
+        division_claim = user.division_code.strip().casefold()
+        division_codes = {
+            claim: code
+            for code, name, *_ in DIVISIONS
+            for claim in (code.casefold(), name.casefold())
+        }
+        division_code = division_codes.get(division_claim)
+        if division_code is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Division-scoped role has an invalid division claim.",
+            )
+        allowed_codes = {
+            code
+            for code, assigned_division, *_ in DISTRICTS
+            if assigned_division.casefold() == division_code.casefold()
+        }
+        if requested not in allowed_codes:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Division-scoped role cannot access the requested district.",
+            )
         return requested
 
     if user.role not in (UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK):

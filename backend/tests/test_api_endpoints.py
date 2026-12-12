@@ -37,8 +37,8 @@ def test_ipcs_endpoint_returns_not_configured(client):
 def test_auth_token_generation_and_rbac(client, monkeypatch):
     from eureka.api import main as api_main
 
-    monkeypatch.setattr(api_main.settings, "ENVIRONMENT", "test")
-    monkeypatch.setattr(api_main.settings, "ENABLE_DEV_TOKEN_ENDPOINT", True)
+    monkeypatch.setattr(api_main.settings, "APP_ENV", "test")
+    monkeypatch.setattr(api_main.settings, "ALLOW_DEV_TOKEN_MINT", True)
     # 1. Generate dev token for DIO Desk
     resp = client.post(
         "/api/v1/auth/token",
@@ -60,14 +60,40 @@ def test_auth_token_generation_and_rbac(client, monkeypatch):
     assert unauth_resp.status_code in (401, 403)
 
 
-def test_dev_token_endpoint_disabled_in_production(client, monkeypatch):
+@pytest.mark.parametrize("environment", ["production", "staging"])
+def test_dev_token_endpoint_disabled_in_production(client, monkeypatch, environment):
     from eureka.api import main as api_main
 
-    monkeypatch.setattr(api_main.settings, "ENVIRONMENT", "production")
-    monkeypatch.setattr(api_main.settings, "ENABLE_DEV_TOKEN_ENDPOINT", True)
+    monkeypatch.setattr(api_main.settings, "APP_ENV", environment)
+    monkeypatch.setattr(api_main.settings, "ALLOW_DEV_TOKEN_MINT", True)
     response = client.post(
         "/api/v1/auth/token",
         json={"username": "attacker", "role": "DG State Admin"},
+    )
+    assert response.status_code == 404
+
+
+def test_dev_token_endpoint_requires_explicit_opt_in(client, monkeypatch):
+    from eureka.api import main as api_main
+
+    monkeypatch.setattr(api_main.settings, "APP_ENV", "test")
+    monkeypatch.setattr(api_main.settings, "ALLOW_DEV_TOKEN_MINT", False)
+    response = client.post(
+        "/api/v1/auth/token",
+        json={"username": "untrusted", "role": "dg_admin"},
+    )
+    assert response.status_code == 404
+
+
+def test_prod_environment_cannot_be_overridden_for_dev_token_minting(client, monkeypatch):
+    from eureka.api import main as api_main
+
+    monkeypatch.setattr(api_main.settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(api_main.settings, "APP_ENV", "development")
+    monkeypatch.setattr(api_main.settings, "ALLOW_DEV_TOKEN_MINT", True)
+    response = client.post(
+        "/api/v1/auth/token",
+        json={"username": "attacker", "role": "dg_admin"},
     )
     assert response.status_code == 404
 

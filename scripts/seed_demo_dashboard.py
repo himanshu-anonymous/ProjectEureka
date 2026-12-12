@@ -30,6 +30,7 @@ if str(BACKEND_SRC) not in sys.path:
 from sqlalchemy import create_engine, select, func
 from sqlalchemy.orm import sessionmaker
 
+from eureka.core.config import get_settings
 from eureka.core.reference_data import DISTRICTS, DIVISIONS
 from eureka.models.orm import (
     Base,
@@ -142,6 +143,7 @@ PROGRAMMES = ["Maha News Bulletin", "Maharashtra Desh", "Jilhyacha Aawaj", "Vish
 def get_target_engine():
     """Resolves database engine: PostgreSQL if available, else SQLite."""
     from eureka.core.config import get_settings
+    from eureka.core.database import is_sqlite_fallback_allowed
     settings = get_settings()
 
     try:
@@ -151,6 +153,10 @@ def get_target_engine():
         print("Connected to PostgreSQL datastore.")
         return sync_engine, "postgresql"
     except Exception as exc:
+        if not is_sqlite_fallback_allowed():
+            raise RuntimeError(
+                "Configured database is unavailable and SQLite fallback is disabled."
+            ) from exc
         sqlite_path = ROOT_DIR / "backend" / "eureka.db"
         print(f"PostgreSQL not reachable ({exc}). Using SQLite datastore at: {sqlite_path}")
         engine = create_engine(f"sqlite:///{sqlite_path.as_posix()}", echo=False)
@@ -159,6 +165,9 @@ def get_target_engine():
 
 def seed_demo_data(force: bool = False):
     """Deterministic seeder for 36 districts, positions, hoardings, clippings, social, tv, and ticker."""
+    if get_settings().is_production_or_staging:
+        raise RuntimeError("Demo dashboard seeding is prohibited in production and staging.")
+
     random.seed(42)
     engine, dialect = get_target_engine()
 

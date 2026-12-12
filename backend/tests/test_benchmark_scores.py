@@ -77,7 +77,7 @@ def test_edge_cases_planted_in_benchmark_data():
     """Verify benchmark district edge cases (zero-rumor districts, 90m boundary) without legacy TAT."""
     seed_dir = CompositeScoringEngine.resolve_seed_dir()
     scores = CompositeScoringEngine.compute_district_scores_from_csv(seed_dir=str(seed_dir))
-    scores_by_id = {d["district_id"]: d for d in scores}
+    scores_by_name = {d["district"]: d for d in scores}
 
     # 1. Rank ordering descending across all 36 districts
     for idx in range(len(scores) - 1):
@@ -85,20 +85,21 @@ def test_edge_cases_planted_in_benchmark_data():
         assert scores[idx]["rank"] == idx + 1
 
     # 2. Pune release count preserved
-    pune = scores_by_id[8]
+    pune = scores_by_name["Pune"]
     assert pune["releases"] == 541
 
-    # 3. Hingoli (25) & Gadchiroli (36): 0 rumors (P1 uses press-release velocity rather than silent 1.0 default)
-    hingoli = scores_by_id[25]
+    # Seed CSV IDs are not canonical MH district codes; match named districts directly.
+    # Hingoli and Gadchiroli have 0 rumors (P1 uses press-release velocity rather than silent 1.0 default).
+    hingoli = scores_by_name["Hingoli"]
     assert hingoli["crisis_total"] == 0
     assert 0.0 <= hingoli["p1_response_velocity_sla"] < 1.0
 
-    gadchiroli = scores_by_id[36]
+    gadchiroli = scores_by_name["Gadchiroli"]
     assert gadchiroli["crisis_total"] == 0
     assert 0.0 <= gadchiroli["p1_response_velocity_sla"] < 1.0
 
-    # 4. Nagpur (district 31): rumor resolved at exactly 90.0m is a breach!
-    nagpur = scores_by_id[31]
+    # 4. Nagpur: rumor resolved at exactly 90.0m is a breach!
+    nagpur = scores_by_name["Nagpur"]
     assert nagpur["crisis_total"] == 14
     assert nagpur["crisis_ok"] == 12
 

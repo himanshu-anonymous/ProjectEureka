@@ -20,6 +20,7 @@ from sqlalchemy import create_engine, select, desc
 from sqlalchemy.orm import Session, sessionmaker
 
 from eureka.core.config import get_settings
+from eureka.core.database import is_sqlite_fallback_allowed
 from eureka.models.base import Base
 from eureka.models.entities import TranscriptSegment
 from eureka.services.transcription import get_transcription_provider
@@ -46,6 +47,12 @@ def get_engine():
         _target_engine = sync_engine
         _SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=sync_engine)
     except Exception as exc:
+        if not is_sqlite_fallback_allowed():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Primary database is unavailable and SQLite fallback is disabled.",
+            ) from exc
+
         current_dir = Path(__file__).resolve().parent
         root_dir = current_dir.parents[3]
         sqlite_candidates = [

@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from eureka.api.auth import TokenData, enforce_district_scope as enforce_user_district_scope, get_current_user
 from eureka.core.config import get_settings
+from eureka.core.database import is_sqlite_fallback_allowed
 from eureka.core.exceptions import DataValidationError
 from eureka.core.reference_data import DISTRICTS, validate_district_code
 from eureka.models.base import Base
@@ -57,10 +58,10 @@ def get_engine():
         with sync_engine.connect() as conn:
             conn.execute(select(1))
     except Exception as exc:
-        if (settings.ENVIRONMENT or "").strip().lower() in {"production", "prod", "staging"}:
+        if not is_sqlite_fallback_allowed():
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Primary database is unavailable; local demo data is disabled.",
+                detail="Primary database is unavailable and SQLite fallback is disabled.",
             ) from exc
         # Fallback to local SQLite datastore
         current_dir = Path(__file__).resolve().parent
@@ -89,7 +90,7 @@ def get_engine():
         if str(backend_dir) not in sys.path:
             sys.path.insert(0, str(backend_dir))
 
-        if (settings.ENVIRONMENT or "").strip().lower() not in {"production", "prod", "staging"}:
+        if not settings.is_production_or_staging:
             with session_local() as session:
                 cnt = session.query(DistrictPosition).count()
                 if cnt == 0:

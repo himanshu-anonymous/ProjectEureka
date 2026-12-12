@@ -83,6 +83,10 @@ openui/
 ProjectEureka-main/
 .agents/
 skills-lock.json
+GEMINI.md
+*.bak
+backups/
+build_info.json
 
 # Local agent instructions, backups, and runtime build metadata
 GEMINI.md

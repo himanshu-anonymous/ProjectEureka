@@ -130,6 +130,8 @@ The middleware MUST verify all of the following claims on **every** request:
 | **Tier 4** | `DIO Desk` | Assigned home `MH-XX` (or explicit `authorized_districts` for AC) | Draft press releases, curate local clippings, open/tag `FactCheckTicket`, route drafts to Collector | **MUST NOT** approve releases, sign off Crisis SLA tickets, or override scores |
 | **Tier 5** | `Service Principal` | Queue/table-scoped headless | QUAD ingestion, NLP scoring, Outbox CDC to Neo4j | Zero UI login; zero human-review endpoint access |
 
+JWT role parsing accepts the operational claim aliases `Admin` / `dg_admin`, `Collector`, `DIO` / `DIO Desk`, `CMO` / `Cabinet Observer`, `Division Head`, and `Service Principal` without changing their authorization tier. `CMO` / `Cabinet Observer` remains read-only; a `Division Head` must carry a valid division claim; and a `Service Principal` is not authorized for human-facing routes. Unknown role claims are rejected rather than promoted to a broader role.
+
 ### 5.2 Canonical 36-District & 9-Division Master Topology
 Every district code (`MH-01` to `MH-36`) maps deterministically to one of the 9 DGIPR divisions:
 - **`DIV-MUM`:** `MH-01` (Mumbai City), `MH-02` (Mumbai Suburban)

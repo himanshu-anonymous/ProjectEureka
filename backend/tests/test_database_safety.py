@@ -160,6 +160,40 @@ def test_staging_fallback_requested_and_rejected():
     assert "ALLOW_SQLITE_FALLBACK is strictly prohibited" in str(exc_info.value)
 
 
+@pytest.mark.parametrize("environment", ["production", "staging"])
+def test_app_env_cannot_authorize_sqlite_fallback(environment):
+    with pytest.raises(ValidationError, match="ALLOW_SQLITE_FALLBACK is strictly prohibited"):
+        Settings(
+            APP_ENV=environment,
+            ALLOW_SQLITE_FALLBACK=True,
+            JWT_SECRET_KEY="a-production-secret-with-at-least-32-chars",
+        )
+
+
+def test_environment_alias_conflict_fails_closed():
+    with pytest.raises(ValidationError, match="ALLOW_SQLITE_FALLBACK is strictly prohibited"):
+        Settings(
+            APP_ENV="development",
+            ENVIRONMENT="production",
+            ALLOW_SQLITE_FALLBACK=True,
+            JWT_SECRET_KEY="a-production-secret-with-at-least-32-chars",
+        )
+
+
+@pytest.mark.parametrize("environment", ["production", "staging"])
+def test_database_initializer_rejects_sqlite_in_app_env(environment, monkeypatch):
+    from eureka.core.db_resolution import resolve_target_engine
+
+    monkeypatch.setenv("APP_ENV", environment)
+    monkeypatch.delenv("ENVIRONMENT", raising=False)
+    with pytest.raises(RuntimeError, match="SQLite initialization is prohibited"):
+        resolve_target_engine(
+            db_url="sqlite:///would-not-be-created.db",
+            allow_sqlite=True,
+            cli_args=[],
+        )
+
+
 # --- 6. PostgreSQL outage does not redirect production writes ---
 
 def test_postgresql_outage_does_not_redirect_production_writes(monkeypatch, tmp_path):

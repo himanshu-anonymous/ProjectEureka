@@ -34,6 +34,7 @@ if str(BACKEND_SRC) not in sys.path:
     sys.path.insert(0, str(BACKEND_SRC))
 
 from eureka.core.config import get_settings
+from eureka.core.database import is_sqlite_fallback_allowed
 from eureka.core.reference_data import DISTRICTS
 from eureka.models.base import Base
 from eureka.models.entities import (
@@ -188,8 +189,7 @@ def _resolve_engine() -> Engine:
         except Exception as exc:
             last_exc = exc
 
-    env_lower = (settings.ENVIRONMENT or "").strip().lower()
-    if env_lower not in ("production", "prod", "staging"):
+    if is_sqlite_fallback_allowed():
         sqlite_path = BACKEND_DIR / "eureka.db"
         logger.warning(
             "PostgreSQL unreachable during demo seeding (%s); using local SQLite at %s",
@@ -353,6 +353,9 @@ def _build_district_positions(
 
 def seed_demo_data(force: bool = False, engine: Optional[Engine] = None) -> None:
     """Idempotently seed synthetic foundation records across all 36 Maharashtra districts."""
+    if get_settings().is_production_or_staging:
+        raise RuntimeError("Demo dashboard seeding is prohibited in production and staging.")
+
     random.seed(42)
     target_engine = engine or _resolve_engine()
 

@@ -80,12 +80,13 @@ except ImportError:
     StaticGraphTemporalSignal = _FallbackSignal
 
 from eureka.core.neo4j_driver import Neo4jGraphService
+from eureka.core.reference_data import DISTRICTS, REVENUE_DIVISIONS
 from eureka.processor.stgnn_prep import StGNNDataPreparation
 
 logger = logging.getLogger(__name__)
 
 # Complete registry of Maharashtra's 36 administrative districts with physical boundary adjacencies
-MAHARASHTRA_DISTRICTS: List[Dict[str, Any]] = [
+_LEGACY_DISTRICT_GRAPH: List[Dict[str, Any]] = [
     {"id": 1, "code": "MH-01", "name": "Mumbai City", "division": "Konkan", "neighbors": ["MH-02"]},
     {"id": 2, "code": "MH-02", "name": "Mumbai Suburban", "division": "Konkan", "neighbors": ["MH-01", "MH-03"]},
     {"id": 3, "code": "MH-03", "name": "Thane", "division": "Konkan", "neighbors": ["MH-02", "MH-04", "MH-05", "MH-08", "MH-13", "MH-17"]},
@@ -122,6 +123,32 @@ MAHARASHTRA_DISTRICTS: List[Dict[str, Any]] = [
     {"id": 34, "code": "MH-34", "name": "Gondia", "division": "Nagpur", "neighbors": ["MH-33", "MH-35", "MH-36"]},
     {"id": 35, "code": "MH-35", "name": "Chandrapur", "division": "Nagpur", "neighbors": ["MH-30", "MH-31", "MH-32", "MH-33", "MH-34", "MH-36"]},
     {"id": 36, "code": "MH-36", "name": "Gadchiroli", "division": "Nagpur", "neighbors": ["MH-34", "MH-35"]},
+]
+
+_LEGACY_NAME_BY_CODE = {district["code"]: district["name"] for district in _LEGACY_DISTRICT_GRAPH}
+_CANONICAL_CODE_BY_NAME = {name.casefold(): code for code, _, name, *_ in DISTRICTS}
+_LEGACY_NEIGHBORS_BY_NAME = {
+    district["name"].casefold(): [
+        _CANONICAL_CODE_BY_NAME[_LEGACY_NAME_BY_CODE[neighbor].casefold()]
+        for neighbor in district["neighbors"]
+    ]
+    for district in _LEGACY_DISTRICT_GRAPH
+}
+_REVENUE_DIVISION_BY_CODE = {
+    code: division
+    for division, district_codes in REVENUE_DIVISIONS.items()
+    for code in district_codes
+}
+
+MAHARASHTRA_DISTRICTS: List[Dict[str, Any]] = [
+    {
+        "id": int(code[-2:]),
+        "code": code,
+        "name": name,
+        "division": _REVENUE_DIVISION_BY_CODE[code],
+        "neighbors": _LEGACY_NEIGHBORS_BY_NAME[name.casefold()],
+    }
+    for code, _, name, *_ in DISTRICTS
 ]
 
 NUM_MAHARASHTRA_DISTRICTS = len(MAHARASHTRA_DISTRICTS)  # 36

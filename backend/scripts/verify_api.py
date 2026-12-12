@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 # The in-process smoke runner is an isolated local test utility.
-os.environ.setdefault("ENABLE_DEV_TOKEN_ENDPOINT", "true")
+os.environ.setdefault("ALLOW_DEV_TOKEN_MINT", "true")
 
 # Ensure eureka is on sys.path
 eureka_src = Path(__file__).resolve().parent.parent / "src"

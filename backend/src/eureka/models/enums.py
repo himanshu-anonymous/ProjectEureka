@@ -63,6 +63,40 @@ class UserRole(str, Enum):
     DG_STATE_ADMIN = "DG State Admin"
     DISTRICT_COLLECTOR = "District Collector"
     DIO_DESK = "DIO Desk"
+    CABINET_OBSERVER = "Cabinet Observer"
+    DIVISION_HEAD = "Division Head"
+    SERVICE_PRINCIPAL = "Service Principal"
+
+    @classmethod
+    def _missing_(cls, value):
+        if not isinstance(value, str):
+            return None
+
+        normalized = " ".join(
+            value.strip().lower().replace("_", " ").replace("-", " ").replace("/", " ").split()
+        )
+        aliases = {
+            "admin": cls.DG_STATE_ADMIN,
+            "dg admin": cls.DG_STATE_ADMIN,
+            "dg state admin": cls.DG_STATE_ADMIN,
+            "role state admin": cls.DG_STATE_ADMIN,
+            "state admin": cls.DG_STATE_ADMIN,
+            "state director": cls.DG_STATE_ADMIN,
+            "director general": cls.DG_STATE_ADMIN,
+            "collector": cls.DISTRICT_COLLECTOR,
+            "district collector": cls.DISTRICT_COLLECTOR,
+            "role district collector": cls.DISTRICT_COLLECTOR,
+            "dio": cls.DIO_DESK,
+            "dio desk": cls.DIO_DESK,
+            "cmo": cls.CABINET_OBSERVER,
+            "cabinet observer": cls.CABINET_OBSERVER,
+            "cmo cabinet observer": cls.CABINET_OBSERVER,
+            "division head": cls.DIVISION_HEAD,
+            "role division head": cls.DIVISION_HEAD,
+            "director konkan": cls.DIVISION_HEAD,
+            "service principal": cls.SERVICE_PRINCIPAL,
+        }
+        return aliases.get(normalized)
 
 
 class OutboxEventStatus(str, Enum):

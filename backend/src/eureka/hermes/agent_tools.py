@@ -31,8 +31,29 @@ from eureka.models.enums import (
     OutboxEventStatus,
     UserRole,
 )
+from eureka.core.reference_data import validate_district_code
+from eureka.core.exceptions import DataValidationError
 
 logger = logging.getLogger("eureka.hermes.agent_tools")
+
+
+def _find_ticket_for_district(session, ticket_id: str, district_code: str) -> Optional[FactCheckTicket]:
+    """Resolve only a UUID ticket whose canonical event belongs to the requested district."""
+    try:
+        ticket_uuid = uuid.UUID(ticket_id)
+        canonical_district = validate_district_code(district_code)
+    except (ValueError, TypeError, AttributeError, DataValidationError):
+        return None
+
+    return (
+        session.query(FactCheckTicket)
+        .join(FactCheckTicket.canonical_event)
+        .filter(
+            FactCheckTicket.id == ticket_uuid,
+            CanonicalEvent.district_code == canonical_district,
+        )
+        .one_or_none()
+    )
 
 
 def tool_translate_and_normalize(raw_text: str) -> Dict[str, Any]:
@@ -49,30 +70,11 @@ def tool_stage_dm_rebuttal(ticket_id: str, district_code: str, draft_text: str) 
     """Updates fact_check_tickets in PostgreSQL setting resolution_notes = draft_text and status = 'pending_review'."""
     logger.info("Staging DM rebuttal for ticket=%s, district=%s", ticket_id, district_code)
     with sync_db_context() as session:
-        # Resolve ticket by UUID or string match
-        ticket = None
-        try:
-            uid = uuid.UUID(ticket_id)
-            ticket = session.query(FactCheckTicket).filter(FactCheckTicket.id == uid).first()
-        except (ValueError, AttributeError):
-            pass
-
-        if not ticket:
-            ticket = session.query(FactCheckTicket).filter(
-                (FactCheckTicket.assigned_to.ilike(f"%{district_code}%"))
-                | (FactCheckTicket.claim_text.ilike(f"%{ticket_id}%"))
-            ).first()
-
-        if not ticket:
-            # Fallback: grab any ticket in that district or first open ticket
-            ticket = session.query(FactCheckTicket).join(CanonicalEvent).filter(
-                CanonicalEvent.district_code == district_code
-            ).first() or session.query(FactCheckTicket).first()
-
+        ticket = _find_ticket_for_district(session, ticket_id, district_code)
         if not ticket:
             return {
                 "status": "error",
-                "message": f"FactCheckTicket '{ticket_id}' not found.",
+                "message": f"FactCheckTicket '{ticket_id}' was not found in district '{district_code}' or access is unauthorized.",
                 "ticket_id": ticket_id,
             }
 
@@ -107,36 +109,28 @@ def tool_execute_dm_signoff(
     logger.info("Executing DM signoff: ticket=%s, reviewer=%s, role=%s, district=%s, action=%s",
                 ticket_id, reviewer_id, role, district_code, action)
 
-    # Normalize role string
-    is_collector = "collector" in role.lower() or role in ["ROLE_DISTRICT_COLLECTOR", UserRole.DISTRICT_COLLECTOR]
-    is_admin = "admin" in role.lower() or role in ["ROLE_STATE_ADMIN", UserRole.DG_STATE_ADMIN]
+    try:
+        user_role = UserRole(role)
+    except ValueError as exc:
+        raise PermissionError(f"Role '{role}' is not authorized to sign off tickets.") from exc
+    is_collector = user_role == UserRole.DISTRICT_COLLECTOR
+    is_admin = user_role == UserRole.DG_STATE_ADMIN
+    if not (is_collector or is_admin):
+        raise PermissionError(f"Role '{user_role.value}' is not authorized to sign off tickets.")
 
     with sync_db_context() as session:
-        ticket = None
-        try:
-            uid = uuid.UUID(ticket_id)
-            ticket = session.query(FactCheckTicket).filter(FactCheckTicket.id == uid).first()
-        except (ValueError, AttributeError):
-            pass
-
-        if not ticket:
-            ticket = session.query(FactCheckTicket).join(CanonicalEvent).filter(
-                (CanonicalEvent.district_code == district_code) | (FactCheckTicket.assigned_to.ilike(f"%{district_code}%"))
-            ).first() or session.query(FactCheckTicket).first()
-
+        ticket = _find_ticket_for_district(session, ticket_id, district_code)
         if not ticket:
             return {
                 "status": "error",
-                "message": f"FactCheckTicket '{ticket_id}' not found.",
+                "message": f"FactCheckTicket '{ticket_id}' was not found in district '{district_code}' or access is unauthorized.",
             }
 
-        target_district_code = None
-        if ticket.canonical_event and ticket.canonical_event.district_code:
-            target_district_code = ticket.canonical_event.district_code.upper()
+        target_district_code = ticket.canonical_event.district_code.upper()
 
         # Strict RBAC Scoping Enforcement
         if is_collector and not is_admin:
-            if target_district_code and district_code.upper() != target_district_code:
+            if district_code.upper() != target_district_code:
                 err_msg = (
                     f"RBAC Violation: Collector {reviewer_id} (assigned to {district_code}) "
                     f"is not authorized to sign off on ticket {ticket_id} for district {target_district_code}."

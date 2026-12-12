@@ -18,6 +18,7 @@ class Settings(BaseSettings):
 
     # Environment
     ENVIRONMENT: str = Field(default="development", description="Runtime environment")
+    APP_ENV: Optional[str] = Field(default=None, description="Deployment environment override")
     DEBUG: bool = Field(default=False, description="Debug mode")
     PROJECT_NAME: str = Field(default="Project EUREKA", description="DGIPR Command Center Engine")
 
@@ -32,8 +33,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_fallback_safety(self) -> "Settings":
-        env_lower = (self.ENVIRONMENT or "").strip().lower()
-        is_prod_or_staging = env_lower in ("production", "prod", "staging")
+        env_lower = self.effective_environment
+        is_prod_or_staging = self.is_production_or_staging
         allowed_sqlite_envs = ("development", "dev", "test", "demo", "local")
 
         if self.DATABASE_URL:
@@ -104,7 +105,7 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str = Field(default="")
     JWT_ALGORITHM: str = Field(default="HS256")
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=480)  # 8 hours
-    ENABLE_DEV_TOKEN_ENDPOINT: bool = Field(
+    ALLOW_DEV_TOKEN_MINT: bool = Field(
         default=False,
         description="Explicit opt-in for local/test-only request-controlled token issuance.",
     )
@@ -128,6 +129,20 @@ class Settings(BaseSettings):
     SEMIF_OPENJEV_ENDPOINT: Optional[str] = Field(default=None)
     TRITON_SERVER_URL: str = Field(default="localhost:8001", description="Triton inference server gRPC endpoint")
     TRITON_ENABLED: bool = Field(default=True, description="Enable Triton gRPC inference offload")
+
+    @property
+    def effective_environment(self) -> str:
+        """Return the APP_ENV override or ENVIRONMENT, normalized for policy checks."""
+        return (self.APP_ENV or self.ENVIRONMENT or "development").strip().lower()
+
+    @property
+    def is_production_or_staging(self) -> bool:
+        """Fail closed if either supported environment setting identifies a deployment."""
+        protected = {"production", "prod", "staging"}
+        return any(
+            (environment or "").strip().lower() in protected
+            for environment in (self.APP_ENV, self.ENVIRONMENT)
+        )
 
     @property
     def async_database_url(self) -> str:

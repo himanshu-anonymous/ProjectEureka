@@ -77,8 +77,7 @@ def is_sqlite_fallback_allowed() -> bool:
     Strictly prohibited in production, prod, or staging.
     """
     curr_settings = get_settings()
-    env_lower = (curr_settings.ENVIRONMENT or "").strip().lower()
-    if env_lower in ("production", "prod", "staging"):
+    if curr_settings.is_production_or_staging:
         return False
     return bool(curr_settings.ALLOW_SQLITE_FALLBACK)
 
