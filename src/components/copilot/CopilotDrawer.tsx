@@ -161,7 +161,7 @@ export const CopilotDrawer: React.FC = () => {
       tool: `Evidence [${id}] · ${evItem?.source_table || 'Grounded DGIPR Record'}`,
       data: evItem?.data || evItem || { evidence_id: id },
       sourceUrl: evItem?.source_url,
-      sourceStatus: evItem?.source_status || msg?.sourceStatus || 'live',
+      sourceStatus: evItem?.source_status || msg?.sourceStatus || 'demo',
       asOf: evItem?.as_of || msg?.asOf,
     });
   };
@@ -344,7 +344,7 @@ export const CopilotDrawer: React.FC = () => {
             ? {
                 ...m,
                 content:
-                  '<Callout type="warning" message="Service communication interrupted. Displaying verified local fallback data." />\n\n<KpiCard title="Statewide Governance" value="88.4" unit="%" status="positive" caption="Composite Baseline" />\n\n<KpiCard title="Total Districts" value="36" unit="Districts" status="positive" caption="All Districts Reporting" />',
+                  '<Callout type="warning" message="Service communication interrupted. Displaying unverified local demo fallback data." />\n\n<KpiCard title="Statewide Governance" value="88.4" unit="%" status="positive" caption="Demo Baseline" />\n\n<KpiCard title="Total Districts" value="36" unit="Districts" status="positive" caption="Demo Value" />',
                 sourceStatus: 'demo',
                 fallback: true,
                 viewSpec: {
@@ -354,7 +354,7 @@ export const CopilotDrawer: React.FC = () => {
                     {
                       component: 'Callout',
                       type: 'warning',
-                      message: 'Service communication interrupted. Displaying verified local fallback data.',
+                      message: 'Service communication interrupted. Displaying unverified local demo fallback data.',
                     },
                     {
                       component: 'KpiCard',

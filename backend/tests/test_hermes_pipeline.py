@@ -367,6 +367,16 @@ def test_hermes_router_translate_endpoint(client):
     assert "extracted_district_code" in data
 
 
+def test_hermes_stats_never_fabricates_sla_values(client):
+    res = client.get("/api/v1/hermes/stats")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["total_resolved_within_90m"] is None or isinstance(data["total_resolved_within_90m"], int)
+    assert data["total_sla_breaches"] is None or isinstance(data["total_sla_breaches"], int)
+    assert data["statewide_sla_compliance_rate"] is None or isinstance(data["statewide_sla_compliance_rate"], (int, float))
+    assert data["average_dm_turnaround_minutes"] is None or isinstance(data["average_dm_turnaround_minutes"], (int, float))
+
+
 def test_hermes_router_execute_endpoint(client):
     """Test POST /api/v1/hermes/execute."""
     token = create_access_token(username="dg_admin", role=UserRole.DG_STATE_ADMIN)

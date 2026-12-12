@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getBackendEndpoint } from '@/lib/backendClient';
+import { getBackendEndpoint, lookupDistrictMeta } from '@/lib/backendClient';
 import { verifyAuthToken } from '@/lib/jwt';
 import { MOCK_USERS } from '@/lib/serverData';
 import { INITIAL_DISTRICTS, INITIAL_INCIDENTS } from '@/data/dashboardData';
@@ -42,28 +42,24 @@ async function createDirectBackendToken(officer: { username: string; role: strin
 /**
  * Resolves a valid FastAPI backend JWT token and authenticated officer profile.
  */
-async function resolveOfficerAndToken(request: NextRequest): Promise<{ token: string | null; officer: ResolvedOfficer }> {
-  let officer: ResolvedOfficer = {
-    username: 'admin',
-    role: 'DG State Admin',
-    district_code: 'MH-01',
-    district: 'Mumbai City',
-    division: 'Konkan',
-  };
-
+async function resolveOfficerAndToken(
+  request: NextRequest
+): Promise<{ token: string | null; officer: ResolvedOfficer | null }> {
   const cookieBackendToken = request.cookies.get('maha_backend_token')?.value;
   if (cookieBackendToken) {
     try {
       const { payload } = await jwtVerify(cookieBackendToken, encodedFastApiSecret);
-      if (payload && payload.sub && payload.role) {
-        officer = {
-          username: String(payload.sub),
-          role: String(payload.role),
-          district_code: payload.district_code ? String(payload.district_code) : undefined,
-          district: payload.district ? String(payload.district) : undefined,
-          division: payload.division ? String(payload.division) : undefined,
+      if (payload?.sub && payload?.role) {
+        return {
+          token: cookieBackendToken,
+          officer: {
+            username: String(payload.sub),
+            role: String(payload.role),
+            district_code: payload.district_code ? String(payload.district_code) : undefined,
+            district: payload.district ? String(payload.district) : undefined,
+            division: payload.division ? String(payload.division) : undefined,
+          },
         };
-        return { token: cookieBackendToken, officer };
       }
     } catch {}
   }
@@ -71,79 +67,40 @@ async function resolveOfficerAndToken(request: NextRequest): Promise<{ token: st
   const authHeader = request.headers.get('authorization') || request.headers.get('Authorization');
   const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
   const tokenToVerify = bearerToken || request.cookies.get('maha_auth_token')?.value;
+  if (!tokenToVerify) {
+    return { token: null, officer: null };
+  }
 
-  if (tokenToVerify) {
-    const verified = await verifyAuthToken(tokenToVerify);
-    if (verified.valid && verified.payload?.user) {
-      const u = verified.payload.user;
-      const role = BACKEND_ROLE_MAP[u.role] || (u.role as string) || 'DG State Admin';
-      const districtCode =
-        u.district === 'Thane'
-          ? 'MH-04'
-          : u.district === 'Palghar'
-          ? 'MH-03'
-          : u.district === 'Pune'
-          ? 'MH-12'
-          : u.district === 'Nagpur'
-          ? 'MH-31'
-          : 'MH-01';
+  const verified = await verifyAuthToken(tokenToVerify);
+  if (!verified.valid || !verified.payload?.user) {
+    return { token: null, officer: null };
+  }
 
-      officer = {
-        username: u.username || 'admin',
-        role,
-        district_code: districtCode,
-        district: u.district || 'Mumbai City',
-        division: u.division || 'Konkan',
-      };
-    }
-  } else {
-    const userCookie = request.cookies.get('maha_auth_user')?.value;
-    if (userCookie) {
-      try {
-        const u = JSON.parse(userCookie);
-        const role = BACKEND_ROLE_MAP[u.role] || (u.role as string) || 'DG State Admin';
-        const districtCode =
-          u.district === 'Palghar'
-            ? 'MH-03'
-            : u.district === 'Thane'
-            ? 'MH-04'
-            : u.district === 'Pune'
-            ? 'MH-12'
-            : u.district === 'Nagpur'
-            ? 'MH-31'
-            : 'MH-01';
-
-        officer = {
-          username: u.username || 'admin',
-          role,
-          district_code: districtCode,
-          district: u.district || 'Mumbai City',
-          division: u.division || 'Konkan',
-        };
-      } catch {}
+  const u = verified.payload.user;
+  const role = BACKEND_ROLE_MAP[u.role] || (u.role as string);
+  if (!role) {
+    return { token: null, officer: null };
+  }
+  const rawDistrict = typeof u.district === 'string' ? u.district.trim() : '';
+  let districtCode = 'MH-01';
+  if (/^MH-\d{2}$/i.test(rawDistrict)) {
+    districtCode = rawDistrict.toUpperCase();
+  } else if (rawDistrict && rawDistrict.toLowerCase() !== 'all') {
+    const meta = lookupDistrictMeta(rawDistrict);
+    if (meta.code !== 'MH-00') {
+      districtCode = meta.code;
     }
   }
 
-  let token: string | null = null;
-  try {
-    token = await createDirectBackendToken(officer);
-  } catch (err) {
-    console.error('Failed to generate direct backend token:', err);
-    try {
-      const tokenRes = await fetch(getBackendEndpoint('api/v1/auth/token'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(officer),
-        signal: AbortSignal.timeout(3000),
-      });
+  const officer: ResolvedOfficer = {
+    username: u.username || 'officer',
+    role,
+    district_code: districtCode,
+    district: rawDistrict || 'Mumbai City',
+    division: u.division || 'Konkan',
+  };
 
-      if (tokenRes.ok) {
-        const data = await tokenRes.json();
-        token = data.access_token || null;
-      }
-    } catch {}
-  }
-
+  const token = await createDirectBackendToken(officer);
   return { token, officer };
 }
 
@@ -958,6 +915,9 @@ async function proxyToFastApi(
 
     const targetUrl = getBackendEndpoint(`api/v1/copilot/${subpath}`).toString();
     const { token: backendToken, officer } = await resolveOfficerAndToken(request);
+    if (!backendToken || !officer) {
+      return NextResponse.json({ detail: 'Authentication required.' }, { status: 401 });
+    }
     currentOfficer = officer;
 
     const headers: Record<string, string> = {
@@ -978,26 +938,17 @@ async function proxyToFastApi(
       body,
     });
 
-    let currentBackendToken = backendToken;
-
-    if (finalBackendRes.status === 401) {
-      console.warn(`FastAPI returned 401 for ${subpath}, auto-refreshing token and retrying...`);
-      currentBackendToken = await createDirectBackendToken({
-        username: 'admin',
-        role: 'DG State Admin',
-        district_code: 'MH-01',
-      });
-      headers['Authorization'] = `Bearer ${currentBackendToken}`;
-      finalBackendRes = await fetch(targetUrl, {
-        method,
-        headers,
-        body,
+    if (subpath === 'query' && (finalBackendRes.status === 401 || finalBackendRes.status === 403)) {
+      return new Response(finalBackendRes.body, {
+        status: finalBackendRes.status,
+        statusText: finalBackendRes.statusText,
+        headers: finalBackendRes.headers,
       });
     }
 
     if (!finalBackendRes.ok) {
       if (subpath === 'memory') {
-        return NextResponse.json({ preferences: [], status: 'live' }, { status: 200 });
+        return NextResponse.json({ preferences: [], status: 'unavailable' }, { status: 200 });
       }
       if (subpath === 'feedback') {
         return NextResponse.json({ status: 'recorded' }, { status: 200 });
@@ -1025,10 +976,10 @@ async function proxyToFastApi(
       responseHeaders.set('X-Accel-Buffering', 'no');
     }
 
-    if (currentBackendToken) {
+    if (backendToken) {
       responseHeaders.append(
         'Set-Cookie',
-        `maha_backend_token=${currentBackendToken}; Path=/; HttpOnly; SameSite=Lax; Max-Age=28800`
+        `maha_backend_token=${backendToken}; Path=/; HttpOnly; SameSite=Lax; Max-Age=28800`
       );
     }
 
@@ -1039,7 +990,7 @@ async function proxyToFastApi(
     });
   } catch (err: any) {
     if (subpath === 'memory') {
-      return NextResponse.json({ preferences: [], status: 'live' }, { status: 200 });
+      return NextResponse.json({ preferences: [], status: 'unavailable' }, { status: 200 });
     }
 
     if (subpath === 'feedback') {

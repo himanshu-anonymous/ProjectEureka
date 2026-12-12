@@ -80,7 +80,7 @@ except ImportError:
     StaticGraphTemporalSignal = _FallbackSignal
 
 from eureka.core.neo4j_driver import Neo4jGraphService
-from eureka.core.reference_data import DISTRICTS, REVENUE_DIVISIONS
+from eureka.core.reference_data import BORDERS, DISTRICTS, REVENUE_DIVISIONS
 from eureka.processor.stgnn_prep import StGNNDataPreparation
 
 logger = logging.getLogger(__name__)
@@ -125,6 +125,22 @@ _LEGACY_DISTRICT_GRAPH: List[Dict[str, Any]] = [
     {"id": 36, "code": "MH-36", "name": "Gadchiroli", "division": "Nagpur", "neighbors": ["MH-34", "MH-35"]},
 ]
 
+# Canonical registry derived from the single reference-data source.
+_district_neighbors: Dict[str, List[str]] = {code: [] for code, *_district in DISTRICTS}
+for left_code, right_code in BORDERS:
+    _district_neighbors.setdefault(left_code, []).append(right_code)
+    _district_neighbors.setdefault(right_code, []).append(left_code)
+
+MAHARASHTRA_DISTRICTS: List[Dict[str, Any]] = []
+for code, division_code, name_en, _name_mr, _former_name in DISTRICTS:
+    MAHARASHTRA_DISTRICTS.append({
+        "id": int(code.split("-")[1]),
+        "code": code,
+        "name": name_en,
+        "division": division_code,
+        "neighbors": sorted(set(_district_neighbors.get(code, []))),
+    })
+
 _LEGACY_NAME_BY_CODE = {district["code"]: district["name"] for district in _LEGACY_DISTRICT_GRAPH}
 _CANONICAL_CODE_BY_NAME = {name.casefold(): code for code, _, name, *_ in DISTRICTS}
 _LEGACY_NEIGHBORS_BY_NAME = {
@@ -140,7 +156,7 @@ _REVENUE_DIVISION_BY_CODE = {
     for code in district_codes
 }
 
-MAHARASHTRA_DISTRICTS: List[Dict[str, Any]] = [
+_LEGACY_DISTRICT_GRAPH: List[Dict[str, Any]] = [
     {
         "id": int(code[-2:]),
         "code": code,
@@ -370,10 +386,10 @@ class EurekaTemporalDatasetBuilder:
         base_nsi = rng.uniform(-0.1, 0.7, size=(NUM_MAHARASHTRA_DISTRICTS, 1))
         base_rumors = rng.uniform(0.0, 3.0, size=(NUM_MAHARASHTRA_DISTRICTS, 1))
 
-        # Designate active rumor epicenter: Chhatrapati Sambhajinagar (MH-18) & Beed (MH-20)
-        epicenter_idx = CODE_TO_INDEX["MH-18"]
+        # Designate active rumor epicenter: Chhatrapati Sambhajinagar (MH-17) & Beed (MH-20)
+        epicenter_idx = CODE_TO_INDEX["MH-17"]
         beed_idx = CODE_TO_INDEX["MH-20"]
-        pune_idx = CODE_TO_INDEX["MH-08"]
+        pune_idx = CODE_TO_INDEX["MH-07"]
 
         for s in range(num_snapshots):
             feat = np.zeros((NUM_MAHARASHTRA_DISTRICTS, 3, self.periods), dtype=np.float32)
