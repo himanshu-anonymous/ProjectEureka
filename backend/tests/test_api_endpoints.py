@@ -39,7 +39,7 @@ def test_auth_token_generation_and_rbac(client, monkeypatch):
 
     monkeypatch.setattr(api_main.settings, "ENVIRONMENT", "test")
     monkeypatch.setattr(api_main.settings, "ENABLE_DEV_TOKEN_ENDPOINT", True)
-    # 1. Generate dev token for DIO Desk
+    # 1. Generate dev token for DIO Desk when explicit dev-minting is enabled
     resp = client.post(
         "/api/v1/auth/token",
         json={"username": "dio_user", "role": "DIO Desk", "district_code": "MH-12"},
@@ -47,6 +47,15 @@ def test_auth_token_generation_and_rbac(client, monkeypatch):
     assert resp.status_code == 200
     token = resp.json()["access_token"]
     assert token is not None
+
+    # 1b. Disabled by default when flags are False
+    monkeypatch.setattr(api_main.settings, "ENABLE_DEV_TOKEN_ENDPOINT", False)
+    monkeypatch.setattr(api_main.settings, "ALLOW_DEV_TOKEN_MINT", False)
+    assert client.post("/api/v1/auth/token", json={"username": "dio_user", "role": "DIO Desk"}).status_code == 404
+
+    # 1c. Enabled explicitly via ALLOW_DEV_TOKEN_MINT in non-prod
+    monkeypatch.setattr(api_main.settings, "ALLOW_DEV_TOKEN_MINT", True)
+    assert client.post("/api/v1/auth/token", json={"username": "dio_user", "role": "DIO Desk"}).status_code == 200
 
     # 2. DIO Desk accesses IPCS (allowed for DG_STATE_ADMIN, DIO_DESK)
     allowed_resp = client.get(
@@ -65,11 +74,16 @@ def test_dev_token_endpoint_disabled_in_production(client, monkeypatch):
 
     monkeypatch.setattr(api_main.settings, "ENVIRONMENT", "production")
     monkeypatch.setattr(api_main.settings, "ENABLE_DEV_TOKEN_ENDPOINT", True)
+    monkeypatch.setattr(api_main.settings, "ALLOW_DEV_TOKEN_MINT", True)
     response = client.post(
         "/api/v1/auth/token",
         json={"username": "attacker", "role": "DG State Admin"},
     )
     assert response.status_code == 404
+
+    monkeypatch.setattr(api_main.settings, "ENVIRONMENT", "development")
+    monkeypatch.setattr(api_main.settings, "APP_ENV", "production")
+    assert client.post("/api/v1/auth/token", json={"username": "attacker", "role": "DG State Admin"}).status_code == 404
 
 
 def test_scoring_routes_enforce_district_scope(client):
@@ -190,9 +204,9 @@ def test_spatio_temporal_graph_endpoint_rbac(client, monkeypatch):
     assert resp.status_code == 200
     assert resp.json()["window_hours"] == 48
 
-    # 2. DISTRICT_COLLECTOR has access
+    # 2. DISTRICT_COLLECTOR is restricted from statewide graph
     collector_token = create_access_token(
-        username="collector_pune", role=UserRole.DISTRICT_COLLECTOR, district_code="MH-12"
+        username="collector_pune", role=UserRole.DISTRICT_COLLECTOR, district_code="MH-07"
     )
     collector_resp = client.get(
         "/api/v1/graph/spatio-temporal",
@@ -215,12 +229,13 @@ def test_spatio_temporal_graph_endpoint_rbac(client, monkeypatch):
 
 
 def test_district_performance_report_endpoint(client):
-    from eureka.api.reports_router import resolve_db_path
+    from eureka.core.database import sync_db_context
+    from eureka.db.models import MediaEvent
     from eureka.db.seeder import seed_database
 
-    db_path = resolve_db_path()
-    if not os.path.exists(db_path):
-        seed_database(limit_rows=1000, chunk_size=1000)
+    with sync_db_context() as session:
+        if session.query(MediaEvent).count() == 0:
+            seed_database(limit_rows=1000, chunk_size=1000)
 
     response = client.get("/api/v1/reports/district-performance")
     assert response.status_code == 200

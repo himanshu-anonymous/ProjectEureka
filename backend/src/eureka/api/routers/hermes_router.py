@@ -318,13 +318,66 @@ async def get_executive_dossier(
 
 @router.get("/stats")
 async def get_hermes_stats():
-    """Returns real-time 90-minute SLA adherence statistics across Maharashtra."""
+    """Returns real-time 90-minute SLA adherence statistics aggregated from FactCheckTicket records."""
+    try:
+        with sync_db_context() as session:
+            tickets = session.execute(select(FactCheckTicket)).scalars().all()
+            if tickets:
+                now = datetime.now(timezone.utc)
+                active_statuses = {"OPEN", "IN_PROGRESS", "open", "in_progress", "pending_review"}
+                active_rumor_tickets = sum(
+                    1
+                    for t in tickets
+                    if t.is_rumor and str(getattr(t.status, "value", t.status)) in active_statuses
+                )
+                resolved_within_90m = sum(1 for t in tickets if bool(t.refuted_within_sla_90m))
+                refuted_breaches = sum(
+                    1
+                    for t in tickets
+                    if t.refuted_at is not None and not bool(t.refuted_within_sla_90m)
+                )
+                expired_open_breaches = 0
+                turnarounds = []
+                for t in tickets:
+                    ev_ts = t.event_timestamp
+                    if ev_ts is not None and ev_ts.tzinfo is None:
+                        ev_ts = ev_ts.replace(tzinfo=timezone.utc)
+                    if t.refuted_at is not None and ev_ts is not None:
+                        ref_ts = t.refuted_at if t.refuted_at.tzinfo else t.refuted_at.replace(tzinfo=timezone.utc)
+                        turnarounds.append(max(0.0, (ref_ts - ev_ts).total_seconds() / 60.0))
+                    elif ev_ts is not None and t.is_rumor and str(getattr(t.status, "value", t.status)) in active_statuses:
+                        if (now - ev_ts).total_seconds() > (90 * 60):
+                            expired_open_breaches += 1
+
+                total_sla_breaches = refuted_breaches + expired_open_breaches
+                total_evaluated = resolved_within_90m + total_sla_breaches
+                compliance_rate = (
+                    round((resolved_within_90m / total_evaluated) * 100.0, 2)
+                    if total_evaluated > 0
+                    else 100.0
+                )
+                avg_turnaround = round(sum(turnarounds) / len(turnarounds), 2) if turnarounds else None
+                return {
+                    "active_rumor_tickets": active_rumor_tickets,
+                    "total_resolved_within_90m": resolved_within_90m,
+                    "total_sla_breaches": total_sla_breaches,
+                    "statewide_sla_compliance_rate": compliance_rate,
+                    "average_dm_turnaround_minutes": avg_turnaround,
+                    "source_status": "live",
+                    "is_live_data": True,
+                    "authority": "DGIPR Maha-Command Center, Mantralaya",
+                }
+    except Exception as exc:
+        logger.warning("Hermes /stats DB query unavailable: %s", exc)
+
     return {
         "active_rumor_tickets": len([p for p in _ACTIVE_PIPELINES if p["status"] == "open"]),
-        "total_resolved_within_90m": 41,
-        "total_sla_breaches": 2,
-        "statewide_sla_compliance_rate": 95.35,
-        "average_dm_turnaround_minutes": 42.5,
+        "total_resolved_within_90m": 0,
+        "total_sla_breaches": 0,
+        "statewide_sla_compliance_rate": None,
+        "average_dm_turnaround_minutes": None,
+        "source_status": "fallback_placeholder",
+        "is_live_data": False,
         "authority": "DGIPR Maha-Command Center, Mantralaya",
     }
 

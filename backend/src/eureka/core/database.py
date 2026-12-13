@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager, contextmanager
 import logging
+import os
 from pathlib import Path
 from typing import AsyncGenerator, Generator
 from sqlalchemy import text, create_engine
@@ -78,7 +79,8 @@ def is_sqlite_fallback_allowed() -> bool:
     """
     curr_settings = get_settings()
     env_lower = (curr_settings.ENVIRONMENT or "").strip().lower()
-    if env_lower in ("production", "prod", "staging"):
+    app_env_lower = (getattr(curr_settings, "APP_ENV", "") or os.getenv("APP_ENV", "")).strip().lower()
+    if env_lower in ("production", "prod", "staging") or app_env_lower in ("production", "prod", "staging"):
         return False
     return bool(curr_settings.ALLOW_SQLITE_FALLBACK)
 

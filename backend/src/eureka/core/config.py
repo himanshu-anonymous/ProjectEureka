@@ -18,6 +18,7 @@ class Settings(BaseSettings):
 
     # Environment
     ENVIRONMENT: str = Field(default="development", description="Runtime environment")
+    APP_ENV: str = Field(default="", description="Optional runtime environment alias")
     DEBUG: bool = Field(default=False, description="Debug mode")
     PROJECT_NAME: str = Field(default="Project EUREKA", description="DGIPR Command Center Engine")
 
@@ -33,7 +34,12 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_fallback_safety(self) -> "Settings":
         env_lower = (self.ENVIRONMENT or "").strip().lower()
-        is_prod_or_staging = env_lower in ("production", "prod", "staging")
+        app_env_lower = (self.APP_ENV or "").strip().lower()
+        is_prod_or_staging = env_lower in ("production", "prod", "staging") or app_env_lower in (
+            "production",
+            "prod",
+            "staging",
+        )
         allowed_sqlite_envs = ("development", "dev", "test", "demo", "local")
 
         if self.DATABASE_URL:
@@ -104,9 +110,13 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str = Field(default="")
     JWT_ALGORITHM: str = Field(default="HS256")
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=480)  # 8 hours
+    ALLOW_DEV_TOKEN_MINT: bool = Field(
+        default=False,
+        description="Explicit opt-in for local/test-only unauthenticated token minting (default false; rejected in production/staging).",
+    )
     ENABLE_DEV_TOKEN_ENDPOINT: bool = Field(
         default=False,
-        description="Explicit opt-in for local/test-only request-controlled token issuance.",
+        description="Deprecated alias for ALLOW_DEV_TOKEN_MINT.",
     )
 
     # WebAuthn (Face Lock / Biometrics - Zero biometric server storage)

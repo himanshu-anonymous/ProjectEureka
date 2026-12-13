@@ -64,7 +64,14 @@ def seed_database(
     target_info = DATABASE_URL.split("@")[-1] if "@" in DATABASE_URL else DATABASE_URL
     print(f"Connecting to database at: {target_info}")
     environment = os.getenv("ENVIRONMENT", "development").strip().lower()
-    if clear_existing and environment not in {"test", "demo"}:
+    app_env = os.getenv("APP_ENV", "").strip().lower()
+    destructive_flag = os.getenv("ALLOW_DESTRUCTIVE_SEED", "").strip().lower()
+    if clear_existing and (
+        environment in {"production", "prod", "staging"}
+        or app_env in {"production", "prod", "staging"}
+        or environment not in {"test", "demo"}
+        or destructive_flag == "false"
+    ):
         raise RuntimeError("Destructive seeding is permitted only in test/demo environments.")
     engine = create_engine(normalize_db_url(DATABASE_URL))
 

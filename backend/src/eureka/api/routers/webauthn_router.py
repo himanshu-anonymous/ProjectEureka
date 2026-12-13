@@ -37,6 +37,7 @@ from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
 from eureka.api.auth import TokenData, create_access_token, get_current_user
 from eureka.core.config import get_settings
+from eureka.core.database import is_sqlite_fallback_allowed
 from eureka.models.base import Base
 from eureka.models.entities import WebAuthnCredential
 from eureka.models.enums import UserRole
@@ -64,6 +65,11 @@ def get_engine():
         _SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=sync_engine)
         logger.info("WebAuthn router connected to PostgreSQL.")
     except Exception as exc:
+        if not is_sqlite_fallback_allowed():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Primary database is unavailable; SQLite fallback is disabled.",
+            ) from exc
         current_dir = Path(__file__).resolve().parent
         root_dir = current_dir.parents[3]
         sqlite_candidates = [

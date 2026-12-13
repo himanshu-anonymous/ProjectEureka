@@ -1,5 +1,6 @@
 """FastAPI application entry point for Project EUREKA."""
 
+import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -55,11 +56,18 @@ class DevTokenRequest(BaseModel):
 
 @app.post("/api/v1/auth/token", tags=["Auth & RBAC"])
 async def generate_dev_token(payload: DevTokenRequest):
-    """Generate signed JWT token for command center roles (Testing & Operator login)."""
-    if (
-        (settings.ENVIRONMENT or "").strip().lower() not in {"development", "dev", "test", "local"}
-        or not settings.ENABLE_DEV_TOKEN_ENDPOINT
-    ):
+    """Generate signed JWT token for command center roles (non-production opt-in only)."""
+    env_name = (settings.ENVIRONMENT or "").strip().lower()
+    app_env = (getattr(settings, "APP_ENV", "") or os.getenv("APP_ENV", "")).strip().lower()
+    is_non_prod = env_name in {"development", "dev", "test", "local"} and app_env not in {
+        "production",
+        "prod",
+        "staging",
+    }
+    dev_mint_enabled = bool(getattr(settings, "ALLOW_DEV_TOKEN_MINT", False)) or bool(
+        getattr(settings, "ENABLE_DEV_TOKEN_ENDPOINT", False)
+    )
+    if not is_non_prod or not dev_mint_enabled:
         raise HTTPException(status_code=404, detail="Development token issuance is disabled.")
 
     token = create_access_token(

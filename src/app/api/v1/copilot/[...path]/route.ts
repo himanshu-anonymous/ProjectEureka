@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getBackendEndpoint } from '@/lib/backendClient';
+import { getBackendEndpoint, lookupDistrictMeta } from '@/lib/backendClient';
 import { verifyAuthToken } from '@/lib/jwt';
 import { MOCK_USERS } from '@/lib/serverData';
 import { INITIAL_DISTRICTS, INITIAL_INCIDENTS } from '@/data/dashboardData';
@@ -14,7 +14,7 @@ const encodedFastApiSecret = new TextEncoder().encode(FASTAPI_JWT_SECRET);
 
 const BACKEND_ROLE_MAP: Record<string, string> = {
   dg_admin: 'DG State Admin',
-  director_konkan: 'DG State Admin',
+  director_konkan: 'Division Head',
   collector: 'District Collector',
   dio_desk: 'DIO Desk',
 };
@@ -27,11 +27,33 @@ export interface ResolvedOfficer {
   division?: string;
 }
 
-async function createDirectBackendToken(officer: { username: string; role: string; district_code?: string }): Promise<string> {
+function buildOfficerFromUser(u: Record<string, any>): ResolvedOfficer {
+  const role = BACKEND_ROLE_MAP[u.role] || (u.role as string) || 'DIO Desk';
+  const rawDistrict = typeof u.district === 'string' ? u.district.trim() : '';
+  let districtCode = 'MH-01';
+  if (/^MH-\d{2}$/i.test(rawDistrict)) {
+    districtCode = rawDistrict.toUpperCase();
+  } else if (rawDistrict && rawDistrict.toLowerCase() !== 'all') {
+    const meta = lookupDistrictMeta(rawDistrict);
+    if (meta.code !== 'MH-00') {
+      districtCode = meta.code;
+    }
+  }
+  return {
+    username: u.username || 'officer',
+    role,
+    district_code: districtCode,
+    district: rawDistrict || 'Mumbai City',
+    division: u.division || 'Konkan',
+  };
+}
+
+async function createDirectBackendToken(officer: ResolvedOfficer): Promise<string> {
   return await new SignJWT({
     sub: officer.username,
     role: officer.role,
     district_code: officer.district_code || null,
+    division: officer.division || null,
   })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
@@ -41,22 +63,17 @@ async function createDirectBackendToken(officer: { username: string; role: strin
 
 /**
  * Resolves a valid FastAPI backend JWT token and authenticated officer profile.
+ * Returns nulls when the caller is unauthenticated (never falls back to admin).
  */
-async function resolveOfficerAndToken(request: NextRequest): Promise<{ token: string | null; officer: ResolvedOfficer }> {
-  let officer: ResolvedOfficer = {
-    username: 'admin',
-    role: 'DG State Admin',
-    district_code: 'MH-01',
-    district: 'Mumbai City',
-    division: 'Konkan',
-  };
-
+async function resolveOfficerAndToken(
+  request: NextRequest
+): Promise<{ token: string | null; officer: ResolvedOfficer | null }> {
   const cookieBackendToken = request.cookies.get('maha_backend_token')?.value;
   if (cookieBackendToken) {
     try {
       const { payload } = await jwtVerify(cookieBackendToken, encodedFastApiSecret);
       if (payload && payload.sub && payload.role) {
-        officer = {
+        const officer: ResolvedOfficer = {
           username: String(payload.sub),
           role: String(payload.role),
           district_code: payload.district_code ? String(payload.district_code) : undefined,
@@ -72,79 +89,23 @@ async function resolveOfficerAndToken(request: NextRequest): Promise<{ token: st
   const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
   const tokenToVerify = bearerToken || request.cookies.get('maha_auth_token')?.value;
 
-  if (tokenToVerify) {
-    const verified = await verifyAuthToken(tokenToVerify);
-    if (verified.valid && verified.payload?.user) {
-      const u = verified.payload.user;
-      const role = BACKEND_ROLE_MAP[u.role] || (u.role as string) || 'DG State Admin';
-      const districtCode =
-        u.district === 'Thane'
-          ? 'MH-04'
-          : u.district === 'Palghar'
-          ? 'MH-03'
-          : u.district === 'Pune'
-          ? 'MH-12'
-          : u.district === 'Nagpur'
-          ? 'MH-31'
-          : 'MH-01';
-
-      officer = {
-        username: u.username || 'admin',
-        role,
-        district_code: districtCode,
-        district: u.district || 'Mumbai City',
-        division: u.division || 'Konkan',
-      };
-    }
-  } else {
-    const userCookie = request.cookies.get('maha_auth_user')?.value;
-    if (userCookie) {
-      try {
-        const u = JSON.parse(userCookie);
-        const role = BACKEND_ROLE_MAP[u.role] || (u.role as string) || 'DG State Admin';
-        const districtCode =
-          u.district === 'Palghar'
-            ? 'MH-03'
-            : u.district === 'Thane'
-            ? 'MH-04'
-            : u.district === 'Pune'
-            ? 'MH-12'
-            : u.district === 'Nagpur'
-            ? 'MH-31'
-            : 'MH-01';
-
-        officer = {
-          username: u.username || 'admin',
-          role,
-          district_code: districtCode,
-          district: u.district || 'Mumbai City',
-          division: u.division || 'Konkan',
-        };
-      } catch {}
-    }
+  if (!tokenToVerify) {
+    return { token: null, officer: null };
   }
 
-  let token: string | null = null;
+  const verified = await verifyAuthToken(tokenToVerify);
+  if (!verified.valid || !verified.payload?.user) {
+    return { token: null, officer: null };
+  }
+
+  const officer = buildOfficerFromUser(verified.payload.user);
   try {
-    token = await createDirectBackendToken(officer);
+    const token = await createDirectBackendToken(officer);
+    return { token, officer };
   } catch (err) {
     console.error('Failed to generate direct backend token:', err);
-    try {
-      const tokenRes = await fetch(getBackendEndpoint('api/v1/auth/token'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(officer),
-        signal: AbortSignal.timeout(3000),
-      });
-
-      if (tokenRes.ok) {
-        const data = await tokenRes.json();
-        token = data.access_token || null;
-      }
-    } catch {}
+    return { token: null, officer };
   }
-
-  return { token, officer };
 }
 
 async function resolveBackendToken(request: NextRequest): Promise<string | null> {
@@ -189,7 +150,7 @@ function finalizeSynthesizedResult(res: any, officer?: ResolvedOfficer) {
   const demoBannerComp = {
     component: 'Callout',
     type: 'warning',
-    message: 'Offline Demo Mode: Displaying verified local simulation data.',
+    message: 'Offline Demo Mode: Displaying unverified local simulation data.',
   };
 
   const existingComponents = res.viewSpec?.components || [];
@@ -200,7 +161,7 @@ function finalizeSynthesizedResult(res: any, officer?: ResolvedOfficer) {
 
   let text = res.text || '';
   if (!text.includes('Offline Demo Mode')) {
-    text = `<Callout type="warning" message="Offline Demo Mode: Displaying verified local simulation data." />\n\n${text}`;
+    text = `<Callout type="warning" message="Offline Demo Mode: Displaying unverified local simulation data." />\n\n${text}`;
   }
 
   const evidenceItems = res.evidence_pack?.items || [
@@ -225,7 +186,7 @@ function finalizeSynthesizedResult(res: any, officer?: ResolvedOfficer) {
     },
     claims: res.claims || [
       {
-        text: `Local simulation verified against cached district metrics [E1].`,
+        text: `Unverified offline/demo simulation derived from cached district metrics [E1].`,
         evidence: ['E1'],
         numbers: [],
       },
@@ -958,41 +919,36 @@ async function proxyToFastApi(
 
     const targetUrl = getBackendEndpoint(`api/v1/copilot/${subpath}`).toString();
     const { token: backendToken, officer } = await resolveOfficerAndToken(request);
+    if (!officer || !backendToken) {
+      return NextResponse.json(
+        { error: 'Authentication required to access DGIPR Copilot.' },
+        { status: 401 }
+      );
+    }
     currentOfficer = officer;
 
     const headers: Record<string, string> = {
       'Accept': request.headers.get('accept') || 'application/json',
+      'Authorization': `Bearer ${backendToken}`,
     };
-
-    if (backendToken) {
-      headers['Authorization'] = `Bearer ${backendToken}`;
-    }
 
     const contentType = request.headers.get('content-type');
     if (contentType) {
       headers['Content-Type'] = contentType;
     }
-    let finalBackendRes = await fetch(targetUrl, {
+    const finalBackendRes = await fetch(targetUrl, {
       method,
       headers,
       body,
     });
 
-    let currentBackendToken = backendToken;
+    const currentBackendToken = backendToken;
 
     if (finalBackendRes.status === 401) {
-      console.warn(`FastAPI returned 401 for ${subpath}, auto-refreshing token and retrying...`);
-      currentBackendToken = await createDirectBackendToken({
-        username: 'admin',
-        role: 'DG State Admin',
-        district_code: 'MH-01',
-      });
-      headers['Authorization'] = `Bearer ${currentBackendToken}`;
-      finalBackendRes = await fetch(targetUrl, {
-        method,
-        headers,
-        body,
-      });
+      return NextResponse.json(
+        { error: 'Session expired or unauthorized for DGIPR Copilot.' },
+        { status: 401 }
+      );
     }
 
     if (!finalBackendRes.ok) {

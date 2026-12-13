@@ -683,7 +683,7 @@ async def copilot_query(
                     ]
         except Exception as v_err:
             logger.error("ViewSpec build failed: %s. Emitting emergency markup.", v_err)
-            final_markup = '<Callout type="warning" message="Service communication interrupted. Displaying verified local fallback data." />\n<Card title="Maharashtra State Command Center">\n  <Stat label="Statewide Status" value="Online (Offline Fallback Active)" />\n</Card>'
+            final_markup = '<Callout type="warning" message="Service communication interrupted. Displaying unverified offline/demo fallback data." />\n<Card title="Maharashtra State Command Center">\n  <Stat label="Statewide Status" value="Offline/Demo Fallback Active" />\n</Card>'
             final_view_spec = ViewSpecBuilder.build_from_tool_result("league_table", {}, fallback=True)
 
         # 6. Stream OpenUI Lang Chunk by Chunk

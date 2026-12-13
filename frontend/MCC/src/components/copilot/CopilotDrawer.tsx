@@ -416,7 +416,7 @@ export const CopilotDrawer: React.FC = () => {
             ? {
                 ...m,
                 content:
-                  '<Callout type="warning" message="Service communication interrupted. Displaying verified local fallback data." />\n\n<KpiCard title="Statewide Governance" value="88.4" unit="%" status="positive" caption="Composite Baseline" />\n\n<KpiCard title="Total Districts" value="36" unit="Districts" status="positive" caption="All Districts Reporting" />',
+                  '<Callout type="warning" message="Service communication interrupted. Displaying unverified offline/demo fallback data." />\n\n<KpiCard title="Statewide Governance" value="88.4" unit="%" status="positive" caption="Composite Baseline" />\n\n<KpiCard title="Total Districts" value="36" unit="Districts" status="positive" caption="All Districts Reporting" />',
                 sourceStatus: 'demo',
                 fallback: true,
                 viewSpec: {
@@ -426,7 +426,7 @@ export const CopilotDrawer: React.FC = () => {
                     {
                       component: 'Callout',
                       type: 'warning',
-                      message: 'Service communication interrupted. Displaying verified local fallback data.',
+                      message: 'Service communication interrupted. Displaying unverified offline/demo fallback data.',
                     },
                     {
                       component: 'KpiCard',
@@ -814,7 +814,7 @@ export const CopilotDrawer: React.FC = () => {
             <span>
               {msg.sourceStatus === 'unavailable'
                 ? 'Nirdeshak Copilot is disabled or forbidden on the connected FastAPI backend (HTTP 403). Live Copilot responses are unavailable.'
-                : 'Backend telemetry offline or unreachable. Displaying verified local fallback/demo data — not live FastAPI backend records.'}
+                : 'Backend telemetry offline or unreachable. Displaying unverified fallback/demo data — not live FastAPI backend records.'}
             </span>
           </div>
         )}

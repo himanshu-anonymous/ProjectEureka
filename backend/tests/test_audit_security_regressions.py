@@ -263,3 +263,50 @@ def test_destructive_seeding_is_blocked_outside_test_and_demo(monkeypatch):
         with pytest.raises(RuntimeError, match="only in test/demo"):
             seeder.seed_database(clear_existing=True)
     create_engine.assert_not_called()
+
+
+def test_role_parsing_and_division_head_scoping():
+    from eureka.api.auth import enforce_district_scope, parse_user_role, TokenData
+    from eureka.models.enums import UserRole
+
+    assert parse_user_role("division_head") == UserRole.DIVISION_HEAD
+    assert parse_user_role("Division Head") == UserRole.DIVISION_HEAD
+    assert parse_user_role("dg_admin") == UserRole.DG_STATE_ADMIN
+    assert parse_user_role("collector") == UserRole.DISTRICT_COLLECTOR
+    assert parse_user_role("dio_desk") == UserRole.DIO_DESK
+
+    konkan_head = TokenData(username="div_konkan", role=UserRole.DIVISION_HEAD, division="Konkan")
+    assert enforce_district_scope(konkan_head, "MH-03") == "MH-03"
+    assert enforce_district_scope(konkan_head, "MH-12") == "MH-12"
+    with pytest.raises(Exception):
+        enforce_district_scope(konkan_head, "MH-07")
+
+
+def test_hermes_stats_placeholder_never_emits_hardcoded_41_or_9535():
+    import asyncio
+    from eureka.api.routers import hermes_router
+
+    with patch("eureka.api.routers.hermes_router.sync_db_context", side_effect=RuntimeError("db down")):
+        res = asyncio.run(hermes_router.get_hermes_stats())
+    assert res["source_status"] == "fallback_placeholder"
+    assert res["is_live_data"] is False
+    assert res["total_resolved_within_90m"] == 0
+    assert res["statewide_sla_compliance_rate"] is None
+
+
+def test_ticket_mutation_refuses_nonexistent_ticket_without_first_fallback():
+    from contextlib import contextmanager
+    from eureka.hermes.agent_tools import tool_execute_dm_signoff, tool_stage_dm_rebuttal
+
+    session = MagicMock()
+    session.query.return_value.filter.return_value.first.return_value = None
+
+    @contextmanager
+    def fake_ctx():
+        yield session
+
+    with patch("eureka.hermes.agent_tools.sync_db_context", fake_ctx):
+        res_stage = tool_stage_dm_rebuttal("MISSING-TKT-999", "MH-04", "Draft")
+        res_signoff = tool_execute_dm_signoff("MISSING-TKT-999", "admin", "DG State Admin", "MH-04")
+    assert res_stage["status"] == "error"
+    assert res_signoff["status"] == "error"

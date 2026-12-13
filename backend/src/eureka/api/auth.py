@@ -2,12 +2,13 @@
 
 Strictly enforces DGIPR Command Center roles:
 - 'DG State Admin'
+- 'Division Head'
 - 'District Collector'
 - 'DIO Desk'
 """
 
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+from typing import Dict, List, Optional, Set
 from fastapi import Depends, HTTPException, Security, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
@@ -15,18 +16,60 @@ from passlib.context import CryptContext
 from pydantic import BaseModel
 
 from eureka.core.config import get_settings
-from eureka.core.reference_data import validate_district_code
+from eureka.core.reference_data import DISTRICTS, DIVISIONS, validate_district_code
 from eureka.models.enums import UserRole
 
 settings = get_settings()
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 security_bearer = HTTPBearer(auto_error=True)
 
+_ROLE_ALIAS_MAP: Dict[str, UserRole] = {
+    "dg state admin": UserRole.DG_STATE_ADMIN,
+    "dg_state_admin": UserRole.DG_STATE_ADMIN,
+    "dg_admin": UserRole.DG_STATE_ADMIN,
+    "admin": UserRole.DG_STATE_ADMIN,
+    "role_state_admin": UserRole.DG_STATE_ADMIN,
+    "state_admin": UserRole.DG_STATE_ADMIN,
+    "division head": UserRole.DIVISION_HEAD,
+    "division_head": UserRole.DIVISION_HEAD,
+    "director_konkan": UserRole.DIVISION_HEAD,
+    "divisional deputy director": UserRole.DIVISION_HEAD,
+    "district collector": UserRole.DISTRICT_COLLECTOR,
+    "district_collector": UserRole.DISTRICT_COLLECTOR,
+    "role_district_collector": UserRole.DISTRICT_COLLECTOR,
+    "collector": UserRole.DISTRICT_COLLECTOR,
+    "dio desk": UserRole.DIO_DESK,
+    "dio_desk": UserRole.DIO_DESK,
+    "operator": UserRole.DIO_DESK,
+    "operator_konkan": UserRole.DIO_DESK,
+}
+
+_DIVISION_DISTRICTS: Dict[str, Set[str]] = {}
+for _div_code, _div_name, _div_mr, _hq, _lbl in DIVISIONS:
+    _codes = {d[0] for d in DISTRICTS if d[1] == _div_code}
+    _DIVISION_DISTRICTS[_div_code.lower()] = set(_codes)
+    _DIVISION_DISTRICTS[_div_name.lower()] = set(_codes)
+_DIVISION_DISTRICTS.setdefault("div-kon", set()).update({"MH-01", "MH-02", "MH-12"})
+_DIVISION_DISTRICTS.setdefault("konkan", set()).update({"MH-01", "MH-02", "MH-12"})
+_DIVISION_DISTRICTS["director_konkan"] = set(_DIVISION_DISTRICTS["konkan"])
+
+
+def parse_user_role(role_str: str) -> UserRole:
+    """Parse canonical or alias role claim into UserRole enum."""
+    try:
+        return UserRole(role_str)
+    except ValueError:
+        normalized = str(role_str or "").strip().lower()
+        if normalized in _ROLE_ALIAS_MAP:
+            return _ROLE_ALIAS_MAP[normalized]
+        raise ValueError(f"Unsupported role: '{role_str}'")
+
 
 class TokenData(BaseModel):
     username: str
     role: UserRole
     district_code: Optional[str] = None
+    division: Optional[str] = None
 
 
 def create_access_token(
@@ -34,8 +77,9 @@ def create_access_token(
     role: UserRole,
     district_code: Optional[str] = None,
     expires_delta: Optional[timedelta] = None,
+    division: Optional[str] = None,
 ) -> str:
-    """Create signed HS256 JWT access token with role and optional district scope."""
+    """Create signed HS256 JWT access token with role and optional district/division scope."""
     expire = datetime.now(timezone.utc) + (
         expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     )
@@ -43,6 +87,7 @@ def create_access_token(
         "sub": username,
         "role": role.value if hasattr(role, "value") else str(role),
         "district_code": district_code,
+        "division": division,
         "exp": expire,
     }
     return jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
@@ -62,6 +107,7 @@ def get_current_user(
         username: str = payload.get("sub")
         role_str: str = payload.get("role")
         district_code: Optional[str] = payload.get("district_code")
+        division: Optional[str] = payload.get("division")
 
         if username is None or role_str is None:
             raise HTTPException(
@@ -71,14 +117,14 @@ def get_current_user(
             )
 
         try:
-            role = UserRole(role_str)
+            role = parse_user_role(role_str)
         except ValueError:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Unauthorized role: '{role_str}'",
             )
 
-        return TokenData(username=username, role=role, district_code=district_code)
+        return TokenData(username=username, role=role, district_code=district_code, division=division)
 
     except JWTError as exc:
         raise HTTPException(
@@ -128,6 +174,16 @@ def enforce_district_scope(user: TokenData, district_code: str) -> str:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
 
     if user.role == UserRole.DG_STATE_ADMIN:
+        return requested
+
+    if user.role == UserRole.DIVISION_HEAD:
+        div_key = (user.division or "").strip().lower()
+        allowed = _DIVISION_DISTRICTS.get(div_key)
+        if not allowed or requested not in allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"RBAC Scope Violation: District access is restricted to division '{user.division or 'unassigned'}'.",
+            )
         return requested
 
     if user.role not in (UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK):

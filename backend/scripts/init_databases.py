@@ -528,7 +528,8 @@ def main():
         finally:
             session.close()
 
-        if "sqlite" in target_engine.dialect.name:
+        from eureka.core.database import is_sqlite_fallback_allowed
+        if "sqlite" in target_engine.dialect.name and is_sqlite_fallback_allowed():
             mirror_sqlite_database()
     except Exception as exc:
         logger.info("Database multiplier execution note: %s", exc)

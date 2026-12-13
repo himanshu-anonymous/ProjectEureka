@@ -59,7 +59,7 @@ def hermes_test_db_records():
                 title="Beed Kharif Crop Insurance Disbursement Verification",
                 summary="Official verification of Kharif crop insurance disbursements in Beed.",
                 primary_language=DetectedLanguage.MARATHI,
-                district_code="MH-23",
+                district_code="MH-20",
                 district_name="Beed",
                 status=CanonicalEventStatus.PENDING_REVIEW,
                 verification_status=VerificationStatus.UNVERIFIED,
@@ -76,7 +76,7 @@ def hermes_test_db_records():
                 is_rumor=True,
                 event_timestamp=datetime.now(timezone.utc) - timedelta(minutes=20),
                 status=FactCheckTicketStatus.OPEN,
-                assigned_to="Collector MH-23",
+                assigned_to="Collector MH-20",
                 resolution_notes=None,
             )
             session.add(ticket)
@@ -377,7 +377,7 @@ def test_hermes_router_execute_endpoint(client):
         headers=headers,
         json={
             "task": "Stage factual DM rebuttal for district crisis ticket.",
-            "district_code": "MH-23",
+            "district_code": "MH-20",
             "ticket_id": "TKT-BEED-002",
             "context": {"draft_text": "Active compensation disbursal confirmed by Beed Collector."},
         },

@@ -80,48 +80,35 @@ except ImportError:
     StaticGraphTemporalSignal = _FallbackSignal
 
 from eureka.core.neo4j_driver import Neo4jGraphService
+from eureka.core.reference_data import BORDERS as CANONICAL_BORDERS, DISTRICTS as CANONICAL_DISTRICTS, REVENUE_DIVISIONS
 from eureka.processor.stgnn_prep import StGNNDataPreparation
 
 logger = logging.getLogger(__name__)
 
-# Complete registry of Maharashtra's 36 administrative districts with physical boundary adjacencies
+_REV_DIV_BY_CODE = {
+    code: rev_div
+    for rev_div, codes in REVENUE_DIVISIONS.items()
+    for code in codes
+}
+_NEIGHBOR_CODES_BY_DISTRICT: Dict[str, List[str]] = {}
+for _src_code, _dst_code in CANONICAL_BORDERS:
+    _NEIGHBOR_CODES_BY_DISTRICT.setdefault(_src_code, [])
+    if _dst_code not in _NEIGHBOR_CODES_BY_DISTRICT[_src_code]:
+        _NEIGHBOR_CODES_BY_DISTRICT[_src_code].append(_dst_code)
+    _NEIGHBOR_CODES_BY_DISTRICT.setdefault(_dst_code, [])
+    if _src_code not in _NEIGHBOR_CODES_BY_DISTRICT[_dst_code]:
+        _NEIGHBOR_CODES_BY_DISTRICT[_dst_code].append(_src_code)
+
+# Complete canonical registry of Maharashtra's 36 administrative districts (MH-01..MH-36)
 MAHARASHTRA_DISTRICTS: List[Dict[str, Any]] = [
-    {"id": 1, "code": "MH-01", "name": "Mumbai City", "division": "Konkan", "neighbors": ["MH-02"]},
-    {"id": 2, "code": "MH-02", "name": "Mumbai Suburban", "division": "Konkan", "neighbors": ["MH-01", "MH-03"]},
-    {"id": 3, "code": "MH-03", "name": "Thane", "division": "Konkan", "neighbors": ["MH-02", "MH-04", "MH-05", "MH-08", "MH-13", "MH-17"]},
-    {"id": 4, "code": "MH-04", "name": "Palghar", "division": "Konkan", "neighbors": ["MH-03", "MH-13"]},
-    {"id": 5, "code": "MH-05", "name": "Raigad", "division": "Konkan", "neighbors": ["MH-02", "MH-03", "MH-06", "MH-08", "MH-09"]},
-    {"id": 6, "code": "MH-06", "name": "Ratnagiri", "division": "Konkan", "neighbors": ["MH-05", "MH-07", "MH-09", "MH-10", "MH-11"]},
-    {"id": 7, "code": "MH-07", "name": "Sindhudurg", "division": "Konkan", "neighbors": ["MH-06", "MH-11"]},
-    {"id": 8, "code": "MH-08", "name": "Pune", "division": "Pune", "neighbors": ["MH-03", "MH-05", "MH-09", "MH-12", "MH-17"]},
-    {"id": 9, "code": "MH-09", "name": "Satara", "division": "Pune", "neighbors": ["MH-05", "MH-06", "MH-08", "MH-10", "MH-12"]},
-    {"id": 10, "code": "MH-10", "name": "Sangli", "division": "Pune", "neighbors": ["MH-06", "MH-09", "MH-11", "MH-12"]},
-    {"id": 11, "code": "MH-11", "name": "Kolhapur", "division": "Pune", "neighbors": ["MH-06", "MH-07", "MH-10"]},
-    {"id": 12, "code": "MH-12", "name": "Solapur", "division": "Pune", "neighbors": ["MH-08", "MH-09", "MH-10", "MH-17", "MH-21"]},
-    {"id": 13, "code": "MH-13", "name": "Nashik", "division": "Nashik", "neighbors": ["MH-03", "MH-04", "MH-14", "MH-16", "MH-17"]},
-    {"id": 14, "code": "MH-14", "name": "Dhule", "division": "Nashik", "neighbors": ["MH-13", "MH-15", "MH-16"]},
-    {"id": 15, "code": "MH-15", "name": "Nandurbar", "division": "Nashik", "neighbors": ["MH-14"]},
-    {"id": 16, "code": "MH-16", "name": "Jalgaon", "division": "Nashik", "neighbors": ["MH-13", "MH-14", "MH-17", "MH-18", "MH-19", "MH-29"]},
-    {"id": 17, "code": "MH-17", "name": "Ahilyanagar", "division": "Nashik", "neighbors": ["MH-03", "MH-08", "MH-12", "MH-13", "MH-16", "MH-18", "MH-20", "MH-21"]},
-    {"id": 18, "code": "MH-18", "name": "Chhatrapati Sambhajinagar", "division": "Chhatrapati Sambhajinagar", "neighbors": ["MH-13", "MH-16", "MH-17", "MH-19", "MH-20"]},
-    {"id": 19, "code": "MH-19", "name": "Jalna", "division": "Chhatrapati Sambhajinagar", "neighbors": ["MH-16", "MH-18", "MH-20", "MH-24", "MH-29"]},
-    {"id": 20, "code": "MH-20", "name": "Beed", "division": "Chhatrapati Sambhajinagar", "neighbors": ["MH-17", "MH-18", "MH-19", "MH-21", "MH-22", "MH-24"]},
-    {"id": 21, "code": "MH-21", "name": "Dharashiv", "division": "Chhatrapati Sambhajinagar", "neighbors": ["MH-12", "MH-17", "MH-20", "MH-22"]},
-    {"id": 22, "code": "MH-22", "name": "Latur", "division": "Chhatrapati Sambhajinagar", "neighbors": ["MH-20", "MH-21", "MH-23", "MH-24"]},
-    {"id": 23, "code": "MH-23", "name": "Nanded", "division": "Chhatrapati Sambhajinagar", "neighbors": ["MH-22", "MH-24", "MH-25", "MH-30"]},
-    {"id": 24, "code": "MH-24", "name": "Parbhani", "division": "Chhatrapati Sambhajinagar", "neighbors": ["MH-19", "MH-20", "MH-22", "MH-23", "MH-25", "MH-29"]},
-    {"id": 25, "code": "MH-25", "name": "Hingoli", "division": "Chhatrapati Sambhajinagar", "neighbors": ["MH-23", "MH-24", "MH-28", "MH-30"]},
-    {"id": 26, "code": "MH-26", "name": "Amravati", "division": "Amravati", "neighbors": ["MH-27", "MH-28", "MH-30", "MH-31", "MH-32"]},
-    {"id": 27, "code": "MH-27", "name": "Akola", "division": "Amravati", "neighbors": ["MH-26", "MH-28", "MH-29"]},
-    {"id": 28, "code": "MH-28", "name": "Washim", "division": "Amravati", "neighbors": ["MH-25", "MH-26", "MH-27", "MH-29", "MH-30"]},
-    {"id": 29, "code": "MH-29", "name": "Buldhana", "division": "Amravati", "neighbors": ["MH-16", "MH-19", "MH-24", "MH-27", "MH-28"]},
-    {"id": 30, "code": "MH-30", "name": "Yavatmal", "division": "Amravati", "neighbors": ["MH-23", "MH-25", "MH-26", "MH-28", "MH-32", "MH-35"]},
-    {"id": 31, "code": "MH-31", "name": "Nagpur", "division": "Nagpur", "neighbors": ["MH-26", "MH-32", "MH-33", "MH-35"]},
-    {"id": 32, "code": "MH-32", "name": "Wardha", "division": "Nagpur", "neighbors": ["MH-26", "MH-30", "MH-31", "MH-35"]},
-    {"id": 33, "code": "MH-33", "name": "Bhandara", "division": "Nagpur", "neighbors": ["MH-31", "MH-34", "MH-35"]},
-    {"id": 34, "code": "MH-34", "name": "Gondia", "division": "Nagpur", "neighbors": ["MH-33", "MH-35", "MH-36"]},
-    {"id": 35, "code": "MH-35", "name": "Chandrapur", "division": "Nagpur", "neighbors": ["MH-30", "MH-31", "MH-32", "MH-33", "MH-34", "MH-36"]},
-    {"id": 36, "code": "MH-36", "name": "Gadchiroli", "division": "Nagpur", "neighbors": ["MH-34", "MH-35"]},
+    {
+        "id": int(code.split("-")[1]),
+        "code": code,
+        "name": name_en,
+        "division": _REV_DIV_BY_CODE.get(code, div_code),
+        "neighbors": list(_NEIGHBOR_CODES_BY_DISTRICT.get(code, [])),
+    }
+    for code, div_code, name_en, _name_mr, _former in CANONICAL_DISTRICTS
 ]
 
 NUM_MAHARASHTRA_DISTRICTS = len(MAHARASHTRA_DISTRICTS)  # 36
