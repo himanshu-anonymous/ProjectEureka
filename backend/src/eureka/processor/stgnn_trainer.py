@@ -232,6 +232,7 @@ def infer_risk_diffusion(
     model: Optional[EurekaA3TGCN] = None,
     weights_path: Optional[str] = None,
     device: Optional[torch.device] = None,
+    source_provenance: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Execute forward inference to forecast rumor contagion risk for Maharashtra's 36 districts.
 
@@ -318,6 +319,8 @@ def infer_risk_diffusion(
 
     # Fallback to calibrated heuristic baseline when ML models / PyTorch are absent
     if risk_vector is None or preds is None:
+        if source_provenance is not None:
+            raise RuntimeError("StGNN inference failed; refusing to emit a heuristic forecast.")
         provenance = "heuristic"
         if x_np is not None and x_np.shape[0] == NUM_MAHARASHTRA_DISTRICTS:
             last_step = x_np[:, :, -1] if x_np.ndim == 3 else x_np
@@ -398,7 +401,7 @@ def infer_risk_diffusion(
         "forecast_timestamp": datetime.now(timezone.utc).isoformat(),
         "forecast_horizon_hours": 6,
         "total_districts_monitored": NUM_MAHARASHTRA_DISTRICTS,
-        "provenance": provenance,
+        "provenance": source_provenance or provenance,
         "attention_weights": [round(float(w), 4) for w in attn_weights],
         "dgipr_5_zone_summary": zone_summary,
         "top_critical_districts": top_critical,
@@ -411,11 +414,17 @@ def train_stgnn_task(
     num_snapshots: int = 40,
     epochs: int = 20,
     weights_path: str = DEFAULT_WEIGHTS_PATH,
+    demo: bool = False,
 ) -> Dict[str, Any]:
     """Celery background task for asynchronous StGNN model retraining."""
     logger.info("Initiating asynchronous StGNN retraining task...")
+    if not HAS_TORCH:
+        raise RuntimeError("PyTorch is required to train the StGNN model.")
     builder = EurekaTemporalDatasetBuilder(periods=12, forecast_horizon_hours=6)
-    dataset = builder.generate_synthetic_historical_signal(num_snapshots=num_snapshots, seed=42)
+    if demo:
+        dataset = builder.generate_synthetic_historical_signal(num_snapshots=num_snapshots, seed=42)
+    else:
+        dataset = builder.build_dataset_from_postgres(num_snapshots=num_snapshots)
 
     trainer = StGNNTrainer(learning_rate=0.005, weight_decay=1e-4)
     results = trainer.train_pipeline(dataset=dataset, epochs=epochs, save_path=weights_path)

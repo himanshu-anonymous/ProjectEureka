@@ -10,7 +10,10 @@ MANDATORY CONSTRAINTS:
 """
 
 import json
+import logging
+import os
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field, ConfigDict
 
@@ -53,6 +56,8 @@ DIVISION_DISTRICT_MAP: Dict[str, List[str]] = {
 
 
 from eureka.core.reference_data import BORDERS, DISTRICTS, DISTRICT_ALIASES, VALID_DISTRICT_CODES
+
+logger = logging.getLogger(__name__)
 
 _NEIGHBOR_ADJACENCY: Dict[str, List[str]] = {}
 for _b_pair in BORDERS:
@@ -518,32 +523,115 @@ class ForecastArgs(BaseModel):
     district_code: str = Field(description="Official district code (e.g. MH-04)")
 
 
+def _validated_forecast_artifact() -> Optional[Dict[str, Any]]:
+    configured_path = os.getenv("STGNN_FORECAST_ARTIFACT")
+    default_dir = Path(__file__).resolve().parents[3] / "artifacts"
+    if configured_path:
+        candidates = [Path(configured_path)]
+    else:
+        candidates = sorted(
+            default_dir.glob("stgnn_forecast*.json"),
+            key=lambda path: path.stat().st_mtime,
+            reverse=True,
+        )
+
+    canonical_codes = [district[0] for district in DISTRICTS]
+    for path in candidates:
+        try:
+            artifact = json.loads(path.read_text(encoding="utf-8"))
+            districts = artifact.get("district_risk_matrix")
+            if (
+                artifact.get("provenance") != "live_temporal_db"
+                or artifact.get("forecast_horizon_hours") != 6
+                or not isinstance(districts, list)
+                or [item.get("district_code") for item in districts] != canonical_codes
+                or any(
+                    not isinstance(item.get("risk_score"), (int, float))
+                    or not 0 <= item["risk_score"] <= 1
+                    for item in districts
+                )
+            ):
+                logger.warning("Ignoring invalid StGNN forecast artifact at %s", path)
+                continue
+            return artifact
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            logger.warning("Could not read StGNN forecast artifact at %s: %s", path, exc)
+    return None
+
+
+def _run_live_forecast() -> Dict[str, Any]:
+    from eureka.processor.stgnn_dataset import EurekaTemporalDatasetBuilder
+    from eureka.processor.stgnn_model import EurekaA3TGCN
+    from eureka.processor.stgnn_trainer import (
+        DEFAULT_WEIGHTS_PATH,
+        HAS_TORCH,
+        infer_risk_diffusion,
+    )
+
+    if not HAS_TORCH:
+        raise RuntimeError("PyTorch is unavailable.")
+    if not Path(DEFAULT_WEIGHTS_PATH).is_file():
+        raise FileNotFoundError("No trained StGNN checkpoint is available.")
+    dataset = EurekaTemporalDatasetBuilder(periods=12, forecast_horizon_hours=6).build_dataset_from_postgres()
+    model = EurekaA3TGCN(in_channels=3, hidden_dim_1=32, hidden_dim_2=16, periods=12, out_features=2)
+    model.load_weights(DEFAULT_WEIGHTS_PATH)
+    return infer_risk_diffusion(dataset, model=model, source_provenance="live_temporal_db")
+
+
 def tool_forecast(principal: CopilotPrincipal, args: ForecastArgs) -> Dict[str, Any]:
     """Retrieve 6-hour spatio-temporal AI rumor diffusion forecast."""
     code = normalize_district_code(args.district_code) or args.district_code.upper()
     err = verify_district_authorization(principal, code)
     as_of = datetime.now(timezone.utc).isoformat()
-    status = get_source_status()
     if err:
         return {"error": "PERMISSION_DENIED", "message": err, "as_of": as_of, "source_status": "live"}
 
-    # Connect to StGNN model output or calibrated simulation using canonical border graph
-    contagion = _NEIGHBOR_ADJACENCY.get(code, [])[:3]
+    forecast = _validated_forecast_artifact()
+    source_table = "stgnn_forecast_artifacts"
+    if forecast is None:
+        try:
+            forecast = _run_live_forecast()
+            source_table = "live_temporal_db"
+        except Exception as exc:
+            logger.warning("Live StGNN forecast is unavailable: %s", exc)
+            return {
+                "error": "FORECAST_UNAVAILABLE",
+                "message": "No validated live forecast artifact or usable live model/data is available.",
+                "as_of": as_of,
+                "source_status": "unavailable",
+            }
+
+    district = next(
+        (item for item in forecast["district_risk_matrix"] if item["district_code"] == code),
+        None,
+    )
+    if district is None:
+        return {
+            "error": "NOT_FOUND",
+            "message": f"District '{code}' is not present in the validated forecast.",
+            "as_of": as_of,
+            "source_status": "unavailable",
+        }
+
+    risk = float(district["risk_score"])
+    velocity = "HIGH" if risk >= 0.75 else "MODERATE" if risk >= 0.4 else "LOW"
     return build_tool_response({
         "evidence_id": f"E_forecast_{code}",
         "district_code": code,
         "forecast_window": "6-Hour Predictive Horizon",
-        "diffusion_risk_index": 0.42,
-        "spread_velocity": "MODERATE",
-        "predicted_contagion_districts": contagion,
-        "model": "Eureka-A3TGCN-Int8",
-        "provenance": "heuristic",
-        "source_table": "diffusion_forecasts",
-        "source_id": code,
-        "as_of": as_of,
-        "source_status": status,
+        "diffusion_risk_index": risk,
+        "spread_velocity": velocity,
+        "predicted_contagion_districts": _NEIGHBOR_ADJACENCY.get(code, [])[:3],
+        "model": "Eureka-A3TGCN",
+        "provenance": "live_temporal_db",
+        "source_table": source_table,
+        "source_id": forecast.get("forecast_timestamp", code),
+        "as_of": forecast.get("forecast_timestamp", as_of),
+        "source_status": "live",
         "source_url": f"/district/{code}/forecast",
-    }, status=status)
+        "forecasted_volume_6h": district.get("forecasted_volume_6h"),
+        "forecasted_rumors_6h": district.get("forecasted_rumors_6h"),
+    }, status="live")
 
 
 class NeighborsArgs(BaseModel):

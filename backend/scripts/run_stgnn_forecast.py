@@ -1,6 +1,7 @@
-"""Standalone CLI runner for Phase 3 StGNN training and risk diffusion forecasting."""
+"""Train or run the StGNN forecast using live PostgreSQL temporal data."""
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -11,76 +12,72 @@ if str(eureka_src) not in sys.path:
 
 from eureka.processor.stgnn_dataset import EurekaTemporalDatasetBuilder
 from eureka.processor.stgnn_model import EurekaA3TGCN
-from eureka.processor.stgnn_trainer import StGNNTrainer, infer_risk_diffusion
-from eureka.processor.stgnn_prep import StGNNDataPreparation
+from eureka.processor.stgnn_trainer import (
+    DEFAULT_WEIGHTS_PATH,
+    HAS_TORCH,
+    StGNNTrainer,
+    infer_risk_diffusion,
+)
+
+DEFAULT_FORECAST_PATH = Path(__file__).resolve().parent.parent / "artifacts" / "stgnn_forecast.json"
 
 
 def main():
     parser = argparse.ArgumentParser(description="Run StGNN forecasting.")
+    parser.add_argument("--demo", action="store_true", help="Use synthetic demonstration data.")
+    parser.add_argument("--checkpoint", type=Path, help="Use this trained model checkpoint instead of training.")
     parser.add_argument(
-        "--demo",
-        action="store_true",
-        help="Run the explicitly synthetic demonstration forecast instead of the live-data path.",
+        "--output",
+        type=Path,
+        default=DEFAULT_FORECAST_PATH,
+        help="Write the forecast JSON to this path.",
     )
+    parser.add_argument("--snapshots", type=int, default=40, help="Maximum observed temporal training snapshots.")
+    parser.add_argument("--epochs", type=int, default=20, help="Training epochs when no checkpoint is supplied.")
     args = parser.parse_args()
 
-    print("=" * 72)
-    print(" PROJECT EUREKA: PHASE 3 STGNN RUMOR DIFFUSION ENGINE")
-    print("=" * 72)
+    if not HAS_TORCH:
+        raise RuntimeError("PyTorch is required for StGNN training and inference.")
 
-    if not args.demo:
-        graph_data = StGNNDataPreparation.extract_time_window_graph(window_hours=24)
-        districts = graph_data.get("nodes", {}).get("districts", [])
-        if not districts:
-            raise RuntimeError("Live Neo4j StGNN inputs are unavailable; refusing a synthetic production forecast.")
-        raise RuntimeError(
-            "Live Neo4j graph data is present, but historical temporal tensors are not available to the trainer; "
-            "refusing to substitute synthetic inputs. Use --demo for an explicitly synthetic demonstration."
-        )
-
-    print("\n[DEMO ONLY] Constructing a synthetic 36-district demonstration dataset...")
     builder = EurekaTemporalDatasetBuilder(periods=12, forecast_horizon_hours=6)
-    dataset = builder.generate_synthetic_historical_signal(num_snapshots=30, seed=42)
-    print(f"    - Snapshots Generated:    {dataset.snapshot_count}")
-    print(f"    - Monitored Districts:    36 (Undirected Boundary Adjacency Graph)")
-    print(f"    - Historical Window:      12 Periods")
-    print(f"    - Forecast Horizon:       6 Hours Ahead")
+    if args.demo:
+        dataset = builder.generate_synthetic_historical_signal(num_snapshots=args.snapshots, seed=42)
+        provenance = "synthetic_demo"
+    else:
+        dataset = builder.build_dataset_from_postgres(num_snapshots=args.snapshots)
+        provenance = "live_temporal_db"
 
-    # 2. Model Training
-    print("\n[2] Training EurekaA3TGCN (Spatial GCN + Temporal GRU + Soft Attention)...")
     model = EurekaA3TGCN(in_channels=3, hidden_dim_1=32, hidden_dim_2=16, periods=12, out_features=2)
     trainer = StGNNTrainer(model=model, learning_rate=0.005, weight_decay=1e-4)
+    training_metrics = None
 
-    results = trainer.train_pipeline(dataset=dataset, epochs=10, test_ratio=0.2, val_ratio=0.1)
-    metrics = results["test_metrics"]
-    print(f"    - Best Validation MSE:    {results['best_val_loss']:.4f}")
-    print(f"    - Held-Out Test RMSE:     {metrics['rmse']:.4f}")
-    print(f"    - Held-Out Test MAE:      {metrics['mae']:.4f}")
+    if args.checkpoint:
+        if not args.checkpoint.is_file():
+            raise FileNotFoundError(f"StGNN checkpoint does not exist: {args.checkpoint}")
+        model.load_weights(str(args.checkpoint))
+    else:
+        training_metrics = trainer.train_pipeline(
+            dataset=dataset,
+            epochs=args.epochs,
+            test_ratio=0.2,
+            val_ratio=0.1,
+            save_path=str(DEFAULT_WEIGHTS_PATH),
+        )
+        model.load_weights(str(DEFAULT_WEIGHTS_PATH))
 
-    # 3. Risk Diffusion Forecasting
-    print("\n[3] Generating 6-Hour Forward Risk Diffusion Forecast...")
-    forecast = infer_risk_diffusion(dataset, model=model)
+    forecast = infer_risk_diffusion(dataset, model=model, source_provenance=provenance)
+    risk_scores = [district["risk_score"] for district in forecast["district_risk_matrix"]]
+    forecast["summary_metrics"] = {
+        "district_count": len(risk_scores),
+        "mean_risk_score": round(sum(risk_scores) / len(risk_scores), 4),
+        "max_risk_score": max(risk_scores),
+        "training": training_metrics,
+    }
 
-    print("\n" + "=" * 72)
-    print(" DGIPR 5-ZONE STATE RISK SUMMARY")
-    print("=" * 72)
-    for zone, score in forecast["dgipr_5_zone_summary"].items():
-        status = "HIGH ALERT" if score >= 0.50 else "ELEVATED" if score >= 0.30 else "NORMAL"
-        bar = "#" * int(score * 20) + "-" * (20 - int(score * 20))
-        print(f"  {zone:<28} [{bar}] {score:.4f}  ({status})")
-
-
-    print("\n" + "=" * 72)
-    print(" TOP 5 CRITICAL DISTRICTS (EARLY WARNING INTERVENTION)")
-    print("=" * 72)
-    print(f"  {'Code':<7} {'District':<26} {'Division':<18} {'Risk':<8} {'Level':<10}")
-    print("  " + "-" * 68)
-    for d in forecast["top_critical_districts"]:
-        print(f"  {d['district_code']:<7} {d['district_name']:<26} {d['division']:<18} {d['risk_score']:<8.4f} {d['risk_level']:<10}")
-
-    print("\n" + "=" * 72)
-    print(" [DEMO ONLY] Synthetic StGNN demonstration completed; results are not production forecasts.")
-    print("=" * 72 + "\n")
+    output = json.dumps(forecast, indent=2)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(output + "\n", encoding="utf-8")
+    print(output)
 
 
 if __name__ == "__main__":

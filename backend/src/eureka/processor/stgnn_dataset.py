@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
+from sqlalchemy import select
 
 # PyG 2.x and PyTorch 2.x compatibility shims for torch-sparse and torch-scatter
 if "torch_sparse" not in sys.modules:
@@ -223,6 +224,216 @@ class EurekaTemporalDatasetBuilder:
         self.forecast_horizon_hours = forecast_horizon_hours
         self.driver_service = driver_service
         self.static_edge_index, self.static_edge_weight = build_static_district_edge_index()
+
+    def build_dataset_from_postgres(
+        self,
+        num_snapshots: int = 40,
+        bucket_hours: int = 6,
+        now: Optional[datetime] = None,
+        session=None,
+    ) -> StaticGraphTemporalSignal:
+        """Build chronological samples only from completed, observed PostgreSQL buckets."""
+        if num_snapshots < 3:
+            raise ValueError("At least 3 temporal snapshots are required for chronological training.")
+        if bucket_hours < 1:
+            raise ValueError("bucket_hours must be positive.")
+
+        from eureka.core.database import SyncSessionLocal
+        from eureka.models.orm import CanonicalEvent, FactCheckTicket, PillarScoreSnapshot
+
+        owns_session = session is None
+        db = session or SyncSessionLocal()
+        try:
+            if owns_session and db.bind.dialect.name != "postgresql":
+                raise RuntimeError("Live temporal StGNN data requires the configured PostgreSQL database.")
+
+            end_time = now or datetime.now(timezone.utc)
+            if end_time.tzinfo is None:
+                end_time = end_time.replace(tzinfo=timezone.utc)
+            else:
+                end_time = end_time.astimezone(timezone.utc)
+
+            bucket_seconds = bucket_hours * 3600
+            latest_complete_bucket = int(end_time.timestamp()) // bucket_seconds - 1
+            horizon_buckets = max(1, int(np.ceil(self.forecast_horizon_hours / bucket_hours)))
+            bucket_count = self.periods + horizon_buckets + num_snapshots - 1
+            first_bucket = latest_complete_bucket - bucket_count + 1
+            cutoff = datetime.fromtimestamp(first_bucket * bucket_seconds, timezone.utc)
+            query_end = datetime.fromtimestamp((latest_complete_bucket + 1) * bucket_seconds, timezone.utc)
+
+            events = db.execute(
+                select(
+                    CanonicalEvent.district_code,
+                    CanonicalEvent.district_name,
+                    CanonicalEvent.first_detected_at,
+                    CanonicalEvent.sentiment_label,
+                    CanonicalEvent.sentiment_score,
+                )
+                .where(
+                    CanonicalEvent.first_detected_at >= cutoff,
+                    CanonicalEvent.first_detected_at < query_end,
+                )
+                .order_by(CanonicalEvent.first_detected_at)
+            ).all()
+            tickets = db.execute(
+                select(
+                    CanonicalEvent.district_code,
+                    CanonicalEvent.district_name,
+                    FactCheckTicket.event_timestamp,
+                    FactCheckTicket.is_rumor,
+                    FactCheckTicket.refuted_at,
+                )
+                .join(CanonicalEvent, FactCheckTicket.canonical_event_id == CanonicalEvent.id)
+                .where(
+                    FactCheckTicket.event_timestamp >= cutoff,
+                    FactCheckTicket.event_timestamp < query_end,
+                )
+                .order_by(FactCheckTicket.event_timestamp)
+            ).all()
+            pillars = db.execute(
+                select(
+                    PillarScoreSnapshot.district_id,
+                    PillarScoreSnapshot.district_name,
+                    PillarScoreSnapshot.window_start,
+                    PillarScoreSnapshot.window_end,
+                    PillarScoreSnapshot.sentiment_score,
+                )
+                .where(
+                    PillarScoreSnapshot.window_start >= cutoff,
+                    PillarScoreSnapshot.window_start < query_end,
+                    PillarScoreSnapshot.window_end <= query_end,
+                )
+                .order_by(PillarScoreSnapshot.window_start)
+            ).all()
+        finally:
+            if owns_session:
+                db.close()
+
+        canonical_indices = {district[0]: index for index, district in enumerate(CANONICAL_DISTRICTS)}
+        canonical_names = {
+            district[2].strip().casefold(): index
+            for index, district in enumerate(CANONICAL_DISTRICTS)
+        }
+        canonical_names.update({
+            district[3].strip(): index
+            for index, district in enumerate(CANONICAL_DISTRICTS)
+        })
+
+        def district_index(code: Optional[str], name: Optional[str]) -> Optional[int]:
+            if code and code.strip().upper() in canonical_indices:
+                return canonical_indices[code.strip().upper()]
+            if name:
+                return canonical_names.get(name.strip().casefold(), canonical_names.get(name.strip()))
+            return None
+
+        event_counts: Dict[Tuple[int, int], float] = {}
+        event_sentiments: Dict[Tuple[int, int], List[float]] = {}
+        rumor_counts: Dict[Tuple[int, int], float] = {}
+        pillar_sentiments: Dict[Tuple[int, int], List[float]] = {}
+        observed_buckets = set()
+
+        def bucket_for(timestamp: datetime) -> int:
+            if timestamp.tzinfo is None:
+                timestamp = timestamp.replace(tzinfo=timezone.utc)
+            return int(timestamp.timestamp()) // bucket_seconds
+
+        def sentiment_value(label: Optional[str], score: Optional[float]) -> float:
+            if score is not None:
+                return float(np.clip(score, -1.0, 1.0))
+            label_value = (label or "").strip().casefold()
+            return 1.0 if label_value == "positive" else -1.0 if label_value == "negative" else 0.0
+
+        for code, name, timestamp, label, score in events:
+            index = district_index(code, name)
+            if index is None:
+                continue
+            bucket = bucket_for(timestamp)
+            key = (bucket, index)
+            observed_buckets.add(bucket)
+            event_counts[key] = event_counts.get(key, 0.0) + 1.0
+            event_sentiments.setdefault(key, []).append(sentiment_value(label, score))
+
+        for code, name, timestamp, is_rumor, refuted_at in tickets:
+            index = district_index(code, name)
+            if index is None:
+                continue
+            bucket = bucket_for(timestamp)
+            observed_buckets.add(bucket)
+            if is_rumor and refuted_at is None:
+                key = (bucket, index)
+                rumor_counts[key] = rumor_counts.get(key, 0.0) + 1.0
+
+        for district_id, name, timestamp, _window_end, score in pillars:
+            index = None
+            if district_id is not None and 1 <= int(district_id) <= len(CANONICAL_DISTRICTS):
+                index = int(district_id) - 1
+                if name:
+                    matched_name = canonical_names.get(name.strip().casefold(), canonical_names.get(name.strip()))
+                    if matched_name is not None and matched_name != index:
+                        index = None
+            if index is None and name:
+                index = canonical_names.get(name.strip().casefold(), canonical_names.get(name.strip()))
+            if index is None:
+                continue
+            bucket = bucket_for(timestamp)
+            key = (bucket, index)
+            observed_buckets.add(bucket)
+            pillar_sentiments.setdefault(key, []).append(float(np.clip((score / 12.5) - 1.0, -1.0, 1.0)))
+
+        covered_buckets = [
+            bucket for bucket in range(first_bucket, latest_complete_bucket + 1)
+            if bucket in observed_buckets
+        ]
+        required_buckets = self.periods + horizon_buckets
+        if len(covered_buckets) < required_buckets:
+            raise ValueError(
+                f"Insufficient observed temporal history: found {len(covered_buckets)} populated buckets; "
+                f"at least {required_buckets} are required."
+            )
+
+        features: List[np.ndarray] = []
+        targets: List[np.ndarray] = []
+        earliest_origin = first_bucket + self.periods - 1
+        origin_buckets = range(earliest_origin, latest_complete_bucket - horizon_buckets + 1)
+        for origin_bucket in origin_buckets:
+            window_buckets = range(origin_bucket - self.periods + 1, origin_bucket + 1)
+            target_bucket = origin_bucket + horizon_buckets
+            required_window = range(origin_bucket - self.periods + 1, target_bucket + 1)
+            if any(bucket not in observed_buckets for bucket in required_window):
+                continue
+
+            feature = np.zeros((NUM_MAHARASHTRA_DISTRICTS, 3, self.periods), dtype=np.float32)
+            for step, bucket in enumerate(window_buckets):
+                for district_idx in range(NUM_MAHARASHTRA_DISTRICTS):
+                    key = (bucket, district_idx)
+                    feature[district_idx, 0, step] = event_counts.get(key, 0.0)
+                    sentiment_values = pillar_sentiments.get(key) or event_sentiments.get(key)
+                    if sentiment_values:
+                        feature[district_idx, 1, step] = float(np.mean(sentiment_values))
+                    feature[district_idx, 2, step] = rumor_counts.get(key, 0.0)
+
+            target = np.zeros((NUM_MAHARASHTRA_DISTRICTS, 2), dtype=np.float32)
+            for district_idx in range(NUM_MAHARASHTRA_DISTRICTS):
+                key = (target_bucket, district_idx)
+                target[district_idx, 0] = event_counts.get(key, 0.0)
+                target[district_idx, 1] = rumor_counts.get(key, 0.0)
+            features.append(feature)
+            targets.append(target)
+
+        if len(features) < 3:
+            raise ValueError(
+                f"Insufficient contiguous observed windows: built {len(features)} snapshots; "
+                "at least 3 are required."
+            )
+
+        dataset = StaticGraphTemporalSignal(
+            edge_index=self.static_edge_index,
+            edge_weight=self.static_edge_weight,
+            features=features,
+            targets=targets,
+        )
+        dataset.provenance = "live_temporal_db"
+        return dataset
 
     def build_signal_from_neo4j(
         self,
