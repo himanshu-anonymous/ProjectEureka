@@ -1,0 +1,277 @@
+"""Separately gated Qdrant index for approved, verified canonical evidence."""
+
+import hashlib
+import logging
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+import httpx
+from openai import OpenAI
+from sqlalchemy import and_, or_, select
+
+from eureka.copilot.config import get_copilot_settings
+from eureka.core.database import sync_db_context
+from eureka.core.reference_data import DISTRICTS
+from eureka.models.enums import CanonicalEventStatus, VerificationStatus
+from eureka.models.orm import CanonicalEvent, FactCheckTicket
+
+logger = logging.getLogger("eureka.copilot.evidence_index")
+COLLECTION_NAME = "eureka_verified_evidence"
+_CANONICAL_DISTRICTS = {row[0] for row in DISTRICTS}
+_VERIFIED = VerificationStatus.VERIFIED.value
+_APPROVED = CanonicalEventStatus.APPROVED.value
+
+
+def _collection_url() -> str:
+    settings = get_copilot_settings()
+    return f"{settings.QDRANT_URL.rstrip('/')}/collections/{COLLECTION_NAME}"
+
+
+def _headers() -> Dict[str, str]:
+    api_key = get_copilot_settings().QDRANT_API_KEY
+    return {"api-key": api_key} if api_key else {}
+
+
+def _embed_many(texts: List[str]) -> List[List[float]]:
+    settings = get_copilot_settings()
+    if not settings.THESYS_API_KEY:
+        raise RuntimeError("THESYS_API_KEY is required for verified evidence indexing.")
+    client = OpenAI(
+        base_url=settings.C1_BASE_URL,
+        api_key=settings.THESYS_API_KEY,
+        timeout=10.0,
+        max_retries=0,
+    )
+    result = client.embeddings.create(model=settings.COPILOT_EMBED_MODEL, input=texts)
+    vectors = [item.embedding for item in sorted(result.data, key=lambda item: item.index)]
+    if len(vectors) != len(texts) or any(not vector for vector in vectors):
+        raise RuntimeError("The evidence embedder returned an empty vector.")
+    return vectors
+
+
+def _embed(text: str) -> List[float]:
+    return _embed_many([text])[0]
+
+
+def _ensure_collection(vector_size: int) -> None:
+    url = _collection_url()
+    headers = _headers()
+    with httpx.Client(timeout=5.0) as client:
+        response = client.get(url, headers=headers)
+        if response.status_code == 200:
+            config = response.json().get("result", {}).get("config", {}).get("params", {}).get("vectors")
+            if not isinstance(config, dict) or config.get("size") != vector_size:
+                raise ValueError("Existing evidence collection vector dimension does not match the embedder.")
+            return
+        if response.status_code != 404:
+            response.raise_for_status()
+        created = client.put(
+            url,
+            headers=headers,
+            json={"vectors": {"size": vector_size, "distance": "Cosine"}},
+        )
+        created.raise_for_status()
+
+
+def _canonical_point(source_type: str, source_id: Any, district: str, content: str, updated_at: datetime) -> Tuple[str, Dict[str, Any]]:
+    content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    key = f"{source_type}:{source_id}:{content_hash}"
+    point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, key))
+    return point_id, {
+        "source_type": source_type,
+        "source_id": str(source_id),
+        "district_code": district,
+        "verification_status": _VERIFIED,
+        "updated_at": updated_at.isoformat(),
+        "content_hash": content_hash,
+        "text": content,
+    }
+
+
+def _approved_records(
+    session: Any,
+    limit: int,
+    cursor: Optional[Dict[str, str]] = None,
+) -> List[Tuple[str, str, str, str, datetime]]:
+    rows: List[Tuple[str, str, str, str, datetime]] = []
+    cursor_time = datetime.fromisoformat(cursor["updated_at"]) if cursor else None
+    cursor_type = cursor.get("source_type", "") if cursor else ""
+    cursor_id = cursor.get("source_id", "") if cursor else ""
+
+    event_stmt = select(CanonicalEvent).where(
+        CanonicalEvent.status == _APPROVED,
+        CanonicalEvent.verification_status == _VERIFIED,
+        CanonicalEvent.district_code.in_(_CANONICAL_DISTRICTS),
+    )
+    if cursor_time:
+        event_stmt = event_stmt.where(
+            or_(
+                CanonicalEvent.last_updated_at > cursor_time,
+                and_(
+                    CanonicalEvent.last_updated_at == cursor_time,
+                    or_(
+                        "canonical_events" > cursor_type,
+                        and_(
+                            cursor_type == "canonical_events",
+                            CanonicalEvent.id > uuid.UUID(cursor_id),
+                        ),
+                    ),
+                ),
+            )
+        )
+    events = session.execute(
+        event_stmt.order_by(CanonicalEvent.last_updated_at.asc(), CanonicalEvent.id.asc()).limit(limit)
+    ).scalars().all()
+    for event in events:
+        text = f"{event.title}\n{event.summary}".strip()
+        if text:
+            rows.append(("canonical_events", str(event.id), event.district_code, text, event.last_updated_at))
+
+    ticket_stmt = (
+        select(FactCheckTicket, CanonicalEvent)
+        .join(CanonicalEvent, FactCheckTicket.canonical_event_id == CanonicalEvent.id)
+        .where(
+            CanonicalEvent.status == _APPROVED,
+            CanonicalEvent.verification_status == _VERIFIED,
+            CanonicalEvent.district_code.in_(_CANONICAL_DISTRICTS),
+            FactCheckTicket.status.in_(("REFUTED", "DISMISSED", "approved", "APPROVED")),
+        )
+    )
+    if cursor_time:
+        ticket_stmt = ticket_stmt.where(
+            or_(
+                FactCheckTicket.updated_at > cursor_time,
+                and_(
+                    FactCheckTicket.updated_at == cursor_time,
+                    or_(
+                        "fact_check_tickets" > cursor_type,
+                        and_(
+                            cursor_type == "fact_check_tickets",
+                            FactCheckTicket.id > uuid.UUID(cursor_id),
+                        ),
+                    ),
+                ),
+            )
+        )
+    tickets = session.execute(
+        ticket_stmt.order_by(FactCheckTicket.updated_at.asc(), FactCheckTicket.id.asc()).limit(limit)
+    ).all()
+    for ticket, event in tickets:
+        content = f"{ticket.claim_text}\n{ticket.resolution_notes or ''}".strip()
+        if content:
+            rows.append(("fact_check_tickets", str(ticket.id), event.district_code, content, ticket.updated_at))
+    rows.sort(key=lambda row: (row[4], row[0], row[1]))
+    return rows[:limit]
+
+
+def index_approved_evidence_batch(
+    limit: int = 100,
+    cursor: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
+    """Index one bounded cursor page; deterministic IDs make retries idempotent."""
+    settings = get_copilot_settings()
+    if not settings.COPILOT_EVIDENCE_INDEX_ENABLED:
+        return {"status": "disabled", "indexed": 0}
+    batch_limit = min(max(int(limit), 1), 250)
+    with sync_db_context() as session:
+        records = _approved_records(session, batch_limit, cursor)
+    points = []
+    eligible = []
+    for source_type, source_id, district, content, updated_at in records:
+        if district not in _CANONICAL_DISTRICTS:
+            continue
+        point_id, payload = _canonical_point(source_type, source_id, district, content, updated_at)
+        eligible.append((point_id, payload, content))
+    vectors = _embed_many([item[2] for item in eligible]) if eligible else []
+    points = [
+        {"id": item[0], "vector": vector, "payload": item[1]}
+        for item, vector in zip(eligible, vectors)
+    ]
+    if not points:
+        return {"status": "live", "indexed": 0, "next_cursor": None, "source_status": "live"}
+    dimensions = {len(point["vector"]) for point in points}
+    if len(dimensions) != 1:
+        raise ValueError("Evidence embedder returned inconsistent vector dimensions.")
+    _ensure_collection(dimensions.pop())
+    with httpx.Client(timeout=10.0) as client:
+        response = client.put(
+            f"{_collection_url()}/points?wait=true",
+            headers=_headers(),
+            json={"points": points},
+        )
+        response.raise_for_status()
+    last = records[-1]
+    return {
+        "status": "live",
+        "indexed": len(points),
+        "next_cursor": {
+            "updated_at": last[4].isoformat(),
+            "source_type": last[0],
+            "source_id": last[1],
+        },
+        "source_status": "live",
+    }
+
+
+def search_verified_evidence(query: str, districts: Optional[Iterable[str]], limit: int) -> List[Dict[str, Any]]:
+    """Search Qdrant with server-computed district filters; caller revalidates hits in SQL."""
+    vector = _embed(query)
+    _ensure_collection(len(vector))
+    must = [{"key": "verification_status", "match": {"value": _VERIFIED}}]
+    if districts is not None:
+        allowed = sorted(set(districts) & _CANONICAL_DISTRICTS)
+        if not allowed:
+            return []
+        must.append({"key": "district_code", "match": {"any": allowed}})
+    with httpx.Client(timeout=5.0) as client:
+        response = client.post(
+            f"{_collection_url()}/points/search",
+            headers=_headers(),
+            json={"vector": vector, "limit": min(max(limit, 1), 25), "with_payload": True,
+                  "filter": {"must": must}},
+        )
+        response.raise_for_status()
+        hits = response.json().get("result", [])
+    return [
+        {"source_type": hit.get("payload", {}).get("source_type"),
+         "source_id": hit.get("payload", {}).get("source_id"),
+         "district_code": hit.get("payload", {}).get("district_code"),
+         "score": hit.get("score", 0.0),
+         "text": hit.get("payload", {}).get("text", "")}
+        for hit in hits
+        if isinstance(hit.get("payload"), dict)
+    ]
+
+
+def revalidate_evidence_hits(hits: List[Dict[str, Any]], districts: Optional[Iterable[str]]) -> List[Dict[str, Any]]:
+    """Drop stale, non-verified, deleted, or cross-scope Qdrant hits using live SQL state."""
+    ids_by_type: Dict[str, List[str]] = {}
+    for hit in hits:
+        if hit.get("source_type") in {"canonical_events", "fact_check_tickets"} and hit.get("source_id"):
+            ids_by_type.setdefault(hit["source_type"], []).append(str(hit["source_id"]))
+    allowed = set(districts) if districts is not None else _CANONICAL_DISTRICTS
+    valid: Dict[Tuple[str, str], str] = {}
+    with sync_db_context() as session:
+        for event in session.execute(
+            select(CanonicalEvent).where(CanonicalEvent.id.in_(ids_by_type.get("canonical_events", [])))
+        ).scalars().all():
+            if (event.status == _APPROVED and event.verification_status == _VERIFIED
+                    and event.district_code in allowed):
+                valid[("canonical_events", str(event.id))] = event.district_code
+        for ticket, event in session.execute(
+            select(FactCheckTicket, CanonicalEvent)
+            .join(CanonicalEvent, FactCheckTicket.canonical_event_id == CanonicalEvent.id)
+            .where(FactCheckTicket.id.in_(ids_by_type.get("fact_check_tickets", [])))
+        ).all():
+            if (event.status == _APPROVED and event.verification_status == _VERIFIED
+                    and event.district_code in allowed
+                    and ticket.status in {"REFUTED", "DISMISSED", "approved", "APPROVED"}):
+                valid[("fact_check_tickets", str(ticket.id))] = event.district_code
+    result = []
+    for hit in hits:
+        key = (hit.get("source_type"), str(hit.get("source_id")))
+        if key in valid:
+            hit["district_code"] = valid[key]
+            result.append(hit)
+    return result

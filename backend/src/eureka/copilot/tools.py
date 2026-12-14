@@ -16,9 +16,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field, ConfigDict
+from sqlalchemy import select
 
 from eureka.hermes.agent_tools import tool_query_all_36_districts
 from eureka.scoring.scoring_engine import CompositeScoringEngine
+from eureka.core.database import sync_db_context
+from eureka.models.orm import CanonicalEvent, FactCheckTicket
 
 
 
@@ -473,49 +476,102 @@ class ActiveRumorsArgs(BaseModel):
 
 def tool_active_rumors(principal: CopilotPrincipal, args: ActiveRumorsArgs) -> Dict[str, Any]:
     """Retrieve unrefuted fact-check tickets and SLA countdowns."""
-    target_code = args.district_code
     as_of = datetime.now(timezone.utc).isoformat()
-    status = get_source_status()
-    if target_code:
-        target_code = normalize_district_code(target_code) or target_code.upper()
-        err = verify_district_authorization(principal, target_code)
-        if err:
-            return {"error": "PERMISSION_DENIED", "message": err, "as_of": as_of, "source_status": "live"}
-    else:
-        # Enforce caller's scope if they are district-scoped
-        role = principal.role.lower()
-        if any(k in role for k in ["collector", "dio_desk", "dio"]):
-            target_code = (principal.district_code or "").upper()
+    role = principal.role.lower()
+    district_code = normalize_district_code(args.district_code) if args.district_code else None
+    if args.district_code and not district_code:
+        return {
+            "error": "INVALID_DISTRICT",
+            "message": "A canonical Maharashtra district code or name is required.",
+            "as_of": as_of,
+            "source_status": "unavailable",
+        }
 
-    from eureka.api.routers.hermes_router import _ACTIVE_PIPELINES, HermesDMPipelineManager
+    if district_code:
+        err = verify_district_authorization(principal, district_code)
+        if err:
+            return {"error": "PERMISSION_DENIED", "message": err, "as_of": as_of, "source_status": "unavailable"}
+        allowed_codes = [district_code]
+    elif any(key in role for key in ("collector", "dio_desk", "dio")):
+        district_code = normalize_district_code(principal.district_code or "")
+        if not district_code:
+            return {
+                "error": "PERMISSION_DENIED",
+                "message": "District-scoped officer is missing a valid assigned district.",
+                "as_of": as_of,
+                "source_status": "unavailable",
+            }
+        allowed_codes = [district_code]
+    elif "division" in role or principal.division or "director_konkan" in role:
+        division = principal.division or "Konkan"
+        allowed_codes = DIVISION_DISTRICT_MAP.get(division, [])
+        if not allowed_codes:
+            return {
+                "error": "PERMISSION_DENIED",
+                "message": "Division-scoped officer is missing a valid division.",
+                "as_of": as_of,
+                "source_status": "unavailable",
+            }
+    elif any(key in role for key in ("admin", "observer", "dg_admin", "director general", "state_director")):
+        allowed_codes = [district[0] for district in DISTRICTS]
+    else:
+        return {
+            "error": "PERMISSION_DENIED",
+            "message": "Unrecognized role clearance.",
+            "as_of": as_of,
+            "source_status": "unavailable",
+        }
+
+    try:
+        with sync_db_context() as session:
+            rows = session.execute(
+                select(FactCheckTicket, CanonicalEvent)
+                .join(CanonicalEvent, FactCheckTicket.canonical_event_id == CanonicalEvent.id)
+                .where(
+                    CanonicalEvent.district_code.in_(allowed_codes),
+                    FactCheckTicket.is_rumor.is_(True),
+                    FactCheckTicket.refuted_at.is_(None),
+                    FactCheckTicket.status.in_(("OPEN", "IN_PROGRESS", "open", "in_progress", "pending_review")),
+                )
+                .order_by(FactCheckTicket.event_timestamp.desc(), FactCheckTicket.id.asc())
+                .limit(250)
+            ).all()
+    except Exception as exc:
+        logger.warning("Active rumor ticket query unavailable: %s", exc)
+        return {
+            "error": "DATA_UNAVAILABLE",
+            "message": "Live fact-check tickets are unavailable.",
+            "as_of": as_of,
+            "source_status": "unavailable",
+        }
+
+    from eureka.hermes.dm_pipeline_manager import HermesDMPipelineManager
+
     tickets = []
-    for p in _ACTIVE_PIPELINES:
-        p_code = p["districtCode"].upper()
-        if target_code and p_code != target_code:
-            continue
-        ts = datetime.fromisoformat(p["event_timestamp"])
-        sla = HermesDMPipelineManager.calculate_sla_status(ts)
+    for ticket, event in rows:
+        sla = HermesDMPipelineManager.calculate_sla_status(ticket.event_timestamp)
         tickets.append({
-            "evidence_id": f"E_{p['id']}",
-            "ticket_id": p["id"],
-            "claim_text": p["claim_text"],
-            "district_code": p["districtCode"],
-            "status": p["status"],
+            "evidence_id": f"E_{ticket.id}",
+            "ticket_id": str(ticket.id),
+            "claim_text": ticket.claim_text,
+            "district_code": event.district_code,
+            "status": str(getattr(ticket.status, "value", ticket.status)),
             "sla_remaining_formatted": sla["sla_remaining_formatted"],
             "urgency_level": sla["urgency_level"],
             "is_expired": sla["is_expired"],
-            "source_table": "incident_tickets",
-            "source_id": p["id"],
+            "source_table": "fact_check_tickets",
+            "source_id": str(ticket.id),
             "as_of": as_of,
-            "source_status": status,
-            "source_url": f"/sources/ticket/{p['id']}",
+            "source_status": "live",
+            "source_url": f"/sources/ticket/{ticket.id}",
         })
 
     return build_tool_response({
-        "scope": target_code or "Authorized Scope",
+        "scope": district_code or principal.division or "Authorized Scope",
         "total_tickets": len(tickets),
         "tickets": tickets,
-    }, status=status)
+        "source_status": "live",
+    }, status="live")
 
 
 class ForecastArgs(BaseModel):

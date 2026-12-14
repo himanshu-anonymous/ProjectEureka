@@ -7,6 +7,7 @@ Resumable via extraction_checkpoints with rate limiting.
 
 from datetime import datetime, timezone
 import logging
+import os
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -26,6 +27,7 @@ from eureka.models.orm import (
     NormalizedRecord,
     Clipping,
     FactCheckTicket,
+    TranscriptSegment,
 )
 from eureka.db.models import MediaEvent
 from eureka.copilot.entity_linking import link_entities, EntityLinkResult
@@ -196,6 +198,13 @@ def run_table_extraction(
     max_records: int = 200,
 ) -> int:
     """Run resumable extraction over a given source table."""
+    if table_name == "media_events" and os.getenv("ALLOW_MEDIA_EVENTS_BACKFILL", "false").strip().lower() not in {
+        "1", "true", "yes", "on"
+    }:
+        logger.info("Skipping media_events extraction; ALLOW_MEDIA_EVENTS_BACKFILL is disabled.")
+        return 0
+    batch_size = min(max(int(batch_size), 1), 25 if table_name in {"transcript_segments", "media_events"} else 50)
+    max_records = min(max(int(max_records), 1), 100 if table_name in {"transcript_segments", "media_events"} else 200)
     now_utc = datetime.now(timezone.utc)
     checkpoint = session.get(ExtractionCheckpoint, table_name)
     if not checkpoint:
@@ -210,6 +219,17 @@ def run_table_extraction(
         session.flush()
 
     total_processed = 0
+    watermark_at = None
+    watermark_id = None
+    if table_name == "transcript_segments":
+        watermark = session.execute(
+            select(TranscriptSegment.created_at, TranscriptSegment.id)
+            .order_by(TranscriptSegment.created_at.desc(), TranscriptSegment.id.desc())
+            .limit(1)
+        ).first()
+        if not watermark:
+            return 0
+        watermark_at, watermark_id = watermark
 
     while total_processed < max_records:
         current_limit = min(batch_size, max_records - total_processed)
@@ -261,11 +281,43 @@ def run_table_extraction(
             stmt = stmt.order_by(FactCheckTicket.created_at.asc(), FactCheckTicket.id.asc()).limit(current_limit)
             records = session.execute(stmt).scalars().all()
 
+        elif table_name == "transcript_segments":
+            stmt = select(TranscriptSegment).where(
+                TranscriptSegment.created_at <= watermark_at,
+                or_(
+                    TranscriptSegment.created_at < watermark_at,
+                    and_(
+                        TranscriptSegment.created_at == watermark_at,
+                        TranscriptSegment.id <= watermark_id,
+                    ),
+                ),
+            )
+            if checkpoint.last_processed_at:
+                stmt = stmt.where(
+                    or_(
+                        TranscriptSegment.created_at > checkpoint.last_processed_at,
+                        and_(
+                            TranscriptSegment.created_at == checkpoint.last_processed_at,
+                            TranscriptSegment.id > (checkpoint.last_processed_id or ""),
+                        ),
+                    )
+                )
+            stmt = stmt.order_by(TranscriptSegment.created_at.asc(), TranscriptSegment.id.asc()).limit(current_limit)
+            records = session.execute(stmt).scalars().all()
+
         elif table_name == "media_events":
             stmt = select(MediaEvent)
             if checkpoint.last_processed_at:
-                stmt = stmt.where(MediaEvent.event_timestamp > checkpoint.last_processed_at)
-            stmt = stmt.order_by(MediaEvent.event_timestamp.asc()).limit(current_limit)
+                stmt = stmt.where(
+                    or_(
+                        MediaEvent.event_timestamp > checkpoint.last_processed_at,
+                        and_(
+                            MediaEvent.event_timestamp == checkpoint.last_processed_at,
+                            MediaEvent.record_id > (checkpoint.last_processed_id or ""),
+                        ),
+                    )
+                )
+            stmt = stmt.order_by(MediaEvent.event_timestamp.asc(), MediaEvent.record_id.asc()).limit(current_limit)
             records = session.execute(stmt).scalars().all()
 
         if not records:
@@ -273,7 +325,7 @@ def run_table_extraction(
 
         last_rec = None
         for rec in records:
-            source_id = str(rec.id)
+            source_id = str(rec.record_id if table_name == "media_events" else rec.id)
             rec_date = getattr(rec, "created_at", None) or getattr(rec, "event_timestamp", None)
             district_code = getattr(rec, "district_code", None) or getattr(rec, "district", None)
 
@@ -285,6 +337,8 @@ def run_table_extraction(
                 text = rec.claim_text or ""
             elif table_name == "media_events":
                 text = rec.english_content or ""
+            elif table_name == "transcript_segments":
+                text = rec.text or ""
             else:
                 text = ""
 
@@ -299,7 +353,9 @@ def run_table_extraction(
             last_rec = rec
 
         if last_rec:
-            checkpoint.last_processed_id = str(last_rec.id)
+            checkpoint.last_processed_id = str(
+                last_rec.record_id if table_name == "media_events" else last_rec.id
+            )
             checkpoint.last_processed_at = getattr(last_rec, "created_at", None) or getattr(last_rec, "event_timestamp", None)
             checkpoint.records_processed += len(records)
             checkpoint.updated_at = datetime.now(timezone.utc)
@@ -322,7 +378,11 @@ def extract_entities_and_claims_task(self, batch_size: int = 50, max_records: in
     """Background Celery task performing rate-limited, resumable entity and claim extraction."""
     logger.info("Starting schema-based entity & claim extraction task...")
     results = {}
-    tables = ["normalized_records", "clippings", "fact_check_tickets", "media_events"]
+    tables = ["normalized_records", "clippings", "fact_check_tickets", "transcript_segments"]
+    if os.getenv("ALLOW_MEDIA_EVENTS_BACKFILL", "false").strip().lower() in {"1", "true", "yes", "on"}:
+        tables.append("media_events")
+    else:
+        results["media_events"] = "disabled"
 
     with sync_db_context() as session:
         for t in tables:

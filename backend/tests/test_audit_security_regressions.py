@@ -288,7 +288,7 @@ def test_hermes_stats_placeholder_never_emits_hardcoded_41_or_9535():
 
     with patch("eureka.api.routers.hermes_router.sync_db_context", side_effect=RuntimeError("db down")):
         res = asyncio.run(hermes_router.get_hermes_stats())
-    assert res["source_status"] == "fallback_placeholder"
+    assert res["source_status"] == "unavailable"
     assert res["is_live_data"] is False
     assert res["total_resolved_within_90m"] == 0
     assert res["statewide_sla_compliance_rate"] is None

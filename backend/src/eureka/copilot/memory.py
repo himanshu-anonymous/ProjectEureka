@@ -50,6 +50,8 @@ def pseudonymize_user_id(username: str, secret_salt: Optional[str] = None) -> st
     """Derive an irreversible 32-character HMAC pseudonym from username."""
     settings = get_copilot_settings()
     salt = secret_salt or settings.COPILOT_SECRET_SALT
+    if not secret_salt and not settings.has_safe_memory_salt():
+        raise ValueError("A non-default COPILOT_SECRET_SALT is required in production/staging.")
     return hmac.new(salt.encode("utf-8"), username.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
 
 
@@ -124,9 +126,15 @@ class CopilotMemoryManager:
         self._mem0_instance = None
         self._init_failed = False
 
+    def _memory_enabled(self) -> bool:
+        if self.settings.COPILOT_MEMORY_ENABLED and not self.settings.has_safe_memory_salt():
+            logger.warning("Copilot preference memory is disabled because its production salt is unsafe.")
+            return False
+        return self.settings.COPILOT_MEMORY_ENABLED
+
     def _get_mem0(self):
         """Lazy initializer for Mem0 configured with Thesys Embedder & Qdrant."""
-        if not self.settings.COPILOT_MEMORY_ENABLED:
+        if not self._memory_enabled():
             return None
 
         if self._init_failed:
@@ -185,7 +193,7 @@ class CopilotMemoryManager:
 
     async def search_preferences(self, username: str, query: str) -> List[str]:
         """Retrieve user presentation preferences with strict 800ms fail-open timeout."""
-        if not self.settings.COPILOT_MEMORY_ENABLED:
+        if not self._memory_enabled():
             return []
 
         pseudo_id = pseudonymize_user_id(username)
@@ -223,7 +231,7 @@ class CopilotMemoryManager:
 
     async def add_preference_async(self, username: str, role: str, language: str, text: str) -> None:
         """Asynchronously extract and store presentation preferences in the background."""
-        if not self.settings.COPILOT_MEMORY_ENABLED:
+        if not self._memory_enabled():
             return
 
         pseudo_id = pseudonymize_user_id(username)
@@ -258,7 +266,7 @@ class CopilotMemoryManager:
 
     async def get_all_user_memories(self, username: str) -> List[Dict[str, Any]]:
         """Retrieve all stored memories for the authenticated officer."""
-        if not self.settings.COPILOT_MEMORY_ENABLED:
+        if not self._memory_enabled():
             return []
 
         pseudo_id = pseudonymize_user_id(username)
@@ -288,6 +296,8 @@ class CopilotMemoryManager:
 
     async def delete_user_memory(self, username: str, memory_id: str) -> bool:
         """Delete a single specific preference memory."""
+        if not self._memory_enabled():
+            return True
         pseudo_id = pseudonymize_user_id(username)
         mem = self._get_mem0()
         if not mem:
@@ -314,6 +324,8 @@ class CopilotMemoryManager:
 
     async def delete_all_user_memories(self, username: str) -> bool:
         """'Forget Me' action: Purge all memories associated with this officer pseudonym."""
+        if not self._memory_enabled():
+            return True
         pseudo_id = pseudonymize_user_id(username)
         mem = self._get_mem0()
         if not mem:

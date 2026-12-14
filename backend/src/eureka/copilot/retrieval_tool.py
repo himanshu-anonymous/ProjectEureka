@@ -8,6 +8,7 @@ Features:
 """
 
 from datetime import datetime, timedelta, timezone
+import logging
 import math
 import re
 from typing import Any, Dict, List, Optional
@@ -26,12 +27,15 @@ from eureka.copilot.tools import (
 )
 from eureka.copilot.entity_linking import parse_time_phrase, link_entities
 from eureka.models.orm import (
-    NormalizedRecord,
     Clipping,
+    CanonicalEvent,
     FactCheckTicket,
     TranscriptSegment,
 )
-from eureka.db.models import MediaEvent
+from eureka.copilot.config import get_copilot_settings
+from eureka.copilot.evidence_index import search_verified_evidence, revalidate_evidence_hits
+
+logger = logging.getLogger("eureka.copilot.retrieval_tool")
 
 
 class SearchMediaAndTextArgs(BaseModel):
@@ -159,13 +163,20 @@ def tool_search_media_and_text(
         else:
             target_districts = allowed
 
-    else:
+    elif any(k in role for k in ["admin", "observer", "dg_admin", "director general", "state_director"]):
         # State Admin / Statewide observer
         if args.district_code:
             norm_code = normalize_district_code(args.district_code)
             target_districts = [norm_code] if norm_code else None
         elif args.division:
             target_districts = DIVISION_DISTRICT_MAP.get(args.division)
+    else:
+        return {
+            "error": "PERMISSION_DENIED",
+            "message": "Unrecognized role clearance.",
+            "as_of": as_of,
+            "source_status": "unavailable",
+        }
 
     # 2. Extract Query Keywords (stripping punctuation and stop words)
     raw_query = args.query.strip()
@@ -178,140 +189,89 @@ def tool_search_media_and_text(
     if not keywords:
         keywords = words
 
-    # 3. Query Across Multiple Tables
+    # 3. Prefer separately gated verified evidence, revalidating all hits in PostgreSQL.
     candidate_snippets: List[Dict[str, Any]] = []
-    used_demo_fallback = False
+    settings = get_copilot_settings()
+    if settings.COPILOT_EVIDENCE_INDEX_ENABLED:
+        try:
+            hits = search_verified_evidence(raw_query, target_districts, min(max(args.limit or 10, 1), 25))
+            for hit in revalidate_evidence_hits(hits, target_districts):
+                full_text = hit.get("text", "")
+                candidate_snippets.append({
+                    "source_table": hit["source_type"],
+                    "source_id": hit["source_id"],
+                    "date": as_of,
+                    "url": f"/{hit['source_type']}/{hit['source_id']}",
+                    "title": "Verified evidence",
+                    "snippet": _extract_snippet(full_text, keywords),
+                    "district_code": hit["district_code"],
+                    "score": float(hit.get("score", 0.0)),
+                })
+            status = "live"
+        except Exception:
+            logger.exception("Verified evidence search failed; using bounded PostgreSQL lexical search.")
 
-    try:
-        with sync_db_context() as session:
-            # (A) Clippings
-            stmt_clip = select(Clipping).where(Clipping.created_at >= start_date)
-            if target_districts is not None:
-                stmt_clip = stmt_clip.where(Clipping.district_code.in_(target_districts))
-            stmt_clip = stmt_clip.order_by(Clipping.created_at.desc()).limit(100)
-
-            for item in session.execute(stmt_clip).scalars().all():
-                full_text = f"{item.headline or ''} {item.summary or ''}"
-                days_ago = max(0.0, (now_utc - item.created_at).total_seconds() / 86400.0) if item.created_at else 0.0
-                score = _compute_lexical_score(full_text, keywords, days_ago)
-                if score > 0:
-                    candidate_snippets.append({
-                        "source_table": "clippings",
-                        "source_id": str(item.id),
-                        "date": item.created_at.isoformat() if item.created_at else as_of,
-                        "url": item.source_url or f"/clippings/{item.id}",
-                        "title": item.headline or "News Clipping",
-                        "snippet": _extract_snippet(full_text, keywords),
-                        "district_code": item.district_code,
-                        "score": score,
-                    })
-
-            # (B) Fact Check Tickets (Claims)
-            stmt_claim = select(FactCheckTicket).where(FactCheckTicket.created_at >= start_date)
-            if target_districts is not None:
-                stmt_claim = stmt_claim.where(FactCheckTicket.district_code.in_(target_districts))
-            stmt_claim = stmt_claim.order_by(FactCheckTicket.created_at.desc()).limit(100)
-
-            for item in session.execute(stmt_claim).scalars().all():
-                full_text = f"{item.claim_text or ''} Status: {item.status}"
-                days_ago = max(0.0, (now_utc - item.created_at).total_seconds() / 86400.0) if item.created_at else 0.0
-                score = _compute_lexical_score(full_text, keywords, days_ago)
-                if score > 0:
-                    candidate_snippets.append({
-                        "source_table": "fact_check_tickets",
-                        "source_id": str(item.id),
-                        "date": item.created_at.isoformat() if item.created_at else as_of,
-                        "url": f"/tickets/{item.id}",
-                        "title": f"Fact Check Claim [{item.status}]",
-                        "snippet": _extract_snippet(full_text, keywords),
-                        "district_code": item.district_code,
-                        "score": score * 1.1,  # Boost official claims
-                    })
-
-            # (C) Normalized Records
-            stmt_norm = select(NormalizedRecord).where(NormalizedRecord.created_at >= start_date)
-            if target_districts is not None:
-                stmt_norm = stmt_norm.where(NormalizedRecord.district_code.in_(target_districts))
-            stmt_norm = stmt_norm.order_by(NormalizedRecord.created_at.desc()).limit(100)
-
-            for item in session.execute(stmt_norm).scalars().all():
-                full_text = f"{item.title or ''} {item.cleaned_text or ''}"
-                days_ago = max(0.0, (now_utc - item.created_at).total_seconds() / 86400.0) if item.created_at else 0.0
-                score = _compute_lexical_score(full_text, keywords, days_ago)
-                if score > 0:
-                    candidate_snippets.append({
-                        "source_table": "normalized_records",
-                        "source_id": str(item.id),
-                        "date": item.created_at.isoformat() if item.created_at else as_of,
-                        "url": item.source_url or f"/records/{item.id}",
-                        "title": item.title or "Intelligence Record",
-                        "snippet": _extract_snippet(full_text, keywords),
-                        "district_code": getattr(item, "district_code", None),
-                        "score": score,
-                    })
-
-            # (D) Media Events
-            stmt_me = select(MediaEvent).where(MediaEvent.event_timestamp >= start_date)
-            if target_districts is not None:
-                stmt_me = stmt_me.where(MediaEvent.district.in_(target_districts))
-            stmt_me = stmt_me.order_by(MediaEvent.event_timestamp.desc()).limit(100)
-
-            for item in session.execute(stmt_me).scalars().all():
-                full_text = item.english_content or ""
-                days_ago = max(0.0, (now_utc - item.event_timestamp).total_seconds() / 86400.0) if item.event_timestamp else 0.0
-                score = _compute_lexical_score(full_text, keywords, days_ago)
-                if score > 0:
-                    candidate_snippets.append({
-                        "source_table": "media_events",
-                        "source_id": str(item.id),
-                        "date": item.event_timestamp.isoformat() if item.event_timestamp else as_of,
-                        "url": f"/media_events/{item.id}",
-                        "title": f"Media Broadcast - {item.district or 'Statewide'}",
-                        "snippet": _extract_snippet(full_text, keywords),
-                        "district_code": item.district,
-                        "score": score,
-                    })
-
-    except Exception:
-        # DB offline or missing records; fall back to synthetic demo text search
-        pass
-
-    # Fallback to demo items if no DB records matched
+    # 4. Bounded PostgreSQL lexical fallback. Transcript segments have no district
+    # relation, so they are included only for statewide roles.
     if not candidate_snippets:
-        demo_items = [
-            {
-                "source_table": "clippings",
-                "source_id": "clip_demo_1",
-                "date": as_of,
-                "url": "/clippings/demo_1",
-                "title": "Sakal Daily: Majhi Ladki Bahin Yojana Registration Drive",
-                "snippet": "Over 4.5 lakh eligible women submitted DBT applications across Pune and Ahilyanagar districts in the past week.",
-                "district_code": "MH-07",
-                "score": 0.85,
-            },
-            {
-                "source_table": "fact_check_tickets",
-                "source_id": "ticket_demo_1",
-                "date": as_of,
-                "url": "/tickets/demo_1",
-                "title": "Fact Check Refutation: Rumor of DBT Portal Closure",
-                "snippet": "DGIPR issued an official press release refuting viral social media claims that Ladki Bahin DBT registrations were halted.",
-                "district_code": "MH-03",
-                "score": 0.90,
-            },
-        ]
-        for itm in demo_items:
-            # Respect role scoping on demo items
-            if target_districts is not None and itm["district_code"] not in target_districts:
-                continue
-            sc = _compute_lexical_score(itm["snippet"], keywords, 1.0)
-            if sc > 0:
-                itm["score"] = sc
-                candidate_snippets.append(itm)
-                used_demo_fallback = True
+        try:
+            with sync_db_context() as session:
+                stmt_clip = select(Clipping).where(Clipping.created_at >= start_date)
+                if target_districts is not None:
+                    stmt_clip = stmt_clip.where(Clipping.district_code.in_(target_districts))
+                for item in session.execute(
+                    stmt_clip.order_by(Clipping.created_at.desc()).limit(100)
+                ).scalars().all():
+                    full_text = f"{item.headline or ''} {item.summary or ''}"
+                    score = _compute_lexical_score(full_text, keywords, 0)
+                    if score:
+                        candidate_snippets.append({
+                            "source_table": "clippings", "source_id": str(item.id),
+                            "date": item.created_at.isoformat() if item.created_at else as_of,
+                            "url": item.source_url or f"/clippings/{item.id}",
+                            "title": item.headline or "News Clipping",
+                            "snippet": _extract_snippet(full_text, keywords),
+                            "district_code": item.district_code, "score": score,
+                        })
 
-    if used_demo_fallback:
-        status = "demo"
+                stmt_ticket = (
+                    select(FactCheckTicket, CanonicalEvent)
+                    .join(CanonicalEvent, FactCheckTicket.canonical_event_id == CanonicalEvent.id)
+                    .where(FactCheckTicket.created_at >= start_date)
+                )
+                if target_districts is not None:
+                    stmt_ticket = stmt_ticket.where(CanonicalEvent.district_code.in_(target_districts))
+                for item, event in session.execute(
+                    stmt_ticket.order_by(FactCheckTicket.created_at.desc()).limit(100)
+                ).all():
+                    full_text = f"{item.claim_text or ''} Status: {item.status}"
+                    score = _compute_lexical_score(full_text, keywords, 0)
+                    if score:
+                        candidate_snippets.append({
+                            "source_table": "fact_check_tickets", "source_id": str(item.id),
+                            "date": item.created_at.isoformat() if item.created_at else as_of,
+                            "url": f"/tickets/{item.id}", "title": f"Fact Check Claim [{item.status}]",
+                            "snippet": _extract_snippet(full_text, keywords),
+                            "district_code": event.district_code, "score": score,
+                        })
+
+                if target_districts is None:
+                    stmt_transcript = select(TranscriptSegment).where(
+                        TranscriptSegment.created_at >= start_date
+                    ).order_by(TranscriptSegment.created_at.desc()).limit(100)
+                    for item in session.execute(stmt_transcript).scalars().all():
+                        score = _compute_lexical_score(item.text, keywords, 0)
+                        if score:
+                            candidate_snippets.append({
+                                "source_table": "transcript_segments", "source_id": item.id,
+                                "date": item.created_at.isoformat() if item.created_at else as_of,
+                                "url": f"/transcript_segments/{item.id}", "title": "Transcript segment",
+                                "snippet": _extract_snippet(item.text, keywords),
+                                "district_code": None, "score": score,
+                            })
+            status = "live"
+        except Exception:
+            logger.exception("Bounded PostgreSQL lexical search failed.")
 
     # Sort candidates by score descending
     candidate_snippets.sort(key=lambda s: s["score"], reverse=True)
@@ -324,7 +284,7 @@ def tool_search_media_and_text(
     for i, snip in enumerate(selected, 1):
         snip["id"] = f"SNIP_{i}"
         snip["evidence_id"] = f"E_snip_{i}"
-        snip["source_status"] = "demo" if used_demo_fallback else status
+        snip["source_status"] = status
         snip["as_of"] = as_of
 
     return build_tool_response({
