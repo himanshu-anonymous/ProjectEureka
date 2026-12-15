@@ -272,6 +272,7 @@ def tool_search_media_and_text(
             status = "live"
         except Exception:
             logger.exception("Bounded PostgreSQL lexical search failed.")
+            status = "demo"
 
     # Sort candidates by score descending
     candidate_snippets.sort(key=lambda s: s["score"], reverse=True)

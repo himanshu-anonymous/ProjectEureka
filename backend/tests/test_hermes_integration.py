@@ -59,10 +59,15 @@ def hermes_integration_db_records():
     try:
         with sync_db_context() as session:
             # Check or create Palghar ticket (TKT-PALGHAR-001)
-            palghar_ticket = session.query(FactCheckTicket).filter(
-                (FactCheckTicket.assigned_to.ilike("%MH-04%"))
-                | (FactCheckTicket.claim_text.ilike("%TKT-PALGHAR-001%"))
-            ).first()
+            palghar_ticket = (
+                session.query(FactCheckTicket)
+                .join(CanonicalEvent, FactCheckTicket.canonical_event_id == CanonicalEvent.id)
+                .filter(
+                    FactCheckTicket.claim_text.ilike("%TKT-PALGHAR-001%"),
+                    CanonicalEvent.district_code == "MH-04",
+                )
+                .first()
+            )
             if not palghar_ticket:
                 event_palghar = CanonicalEvent(
                     id=uuid.uuid4(),
@@ -100,7 +105,7 @@ def hermes_integration_db_records():
     except Exception as exc:
         pytest.skip(f"Database connection unavailable: {exc}")
 
-    yield
+    yield str(palghar_ticket.id)
 
     if created_tickets or created_events:
         with sync_db_context() as session:
@@ -267,7 +272,7 @@ def test_orchestrator_staging_draft_allowed(hermes_integration_db_records):
     res = orchestrator.run_task(
         prompt="Stage factual draft rebuttal for district crisis ticket.",
         context={
-            "ticket_id": "TKT-PALGHAR-001",
+            "ticket_id": hermes_integration_db_records,
             "district_code": "MH-04",
             "draft_text": "Drafted factual clarification regarding oxygen supply.",
         },
@@ -277,7 +282,7 @@ def test_orchestrator_staging_draft_allowed(hermes_integration_db_records):
     assert res["tool_result"]["ticket_status"] == "pending_review"
 
 
-def test_orchestrator_truthful_offline_reporting():
+def test_orchestrator_truthful_offline_reporting(hermes_integration_db_records):
     """Verify orchestrator does NOT fake Hermes execution when Hermes is offline."""
     mock_client = MagicMock()
     mock_client.chat_completions.side_effect = HermesUnavailableError("Hermes offline")
@@ -286,8 +291,8 @@ def test_orchestrator_truthful_offline_reporting():
     orchestrator = HermesOrchestrator(client=mock_client)
 
     res = orchestrator.run_task(
-        prompt="Stage draft rebuttal for ticket TKT-BEED-002",
-        context={"ticket_id": "TKT-BEED-002", "district_code": "MH-23"},
+        prompt=f"Stage draft rebuttal for ticket {hermes_integration_db_records}",
+        context={"ticket_id": hermes_integration_db_records, "district_code": "MH-04"},
         allow_fallback=True,
     )
     # Must report hermes_available: False and engine: deterministic_staging_fallback
@@ -357,9 +362,9 @@ def test_fastapi_hermes_execute_staging_allowed(client, hermes_integration_db_re
         "/api/v1/hermes/execute",
         headers=headers,
         json={
-            "task": "Stage draft rebuttal for ticket TKT-PALGHAR-001",
+            "task": f"Stage draft rebuttal for ticket {hermes_integration_db_records}",
             "district_code": "MH-04",
-            "ticket_id": "TKT-PALGHAR-001",
+            "ticket_id": hermes_integration_db_records,
             "context": {"draft_text": "Draft clarification from Collectorate desk."},
         },
     )
