@@ -45,61 +45,97 @@ def client():
     return TestClient(app)
 
 
+def _get_active_ticket_uuid(district_code: str) -> str:
+    """Resolve the UUID of an active FactCheckTicket for the given canonical district code."""
+    with sync_db_context() as session:
+        ticket = (
+            session.query(FactCheckTicket)
+            .join(CanonicalEvent)
+            .filter(
+                CanonicalEvent.district_code == district_code,
+                FactCheckTicket.status.in_(["OPEN", "IN_PROGRESS", "open", "in_progress", "pending_review"]),
+            )
+            .first()
+        )
+        assert ticket is not None, f"Seed data must contain an active FactCheckTicket for {district_code}"
+        return str(ticket.id)
+
+
 @pytest.fixture(autouse=True)
 def hermes_test_db_records():
-    """Deterministic fixture providing required CanonicalEvent and FactCheckTicket in PostgreSQL."""
-    test_event_id = None
-    test_ticket_id = None
-    created = False
+    """Deterministic fixture ensuring active MH-20 and MH-03 FactCheckTicket rows in PostgreSQL."""
+    created_records = []
+    now = datetime.now(timezone.utc)
+    targets = [
+        (
+            "MH-20",
+            "Beed",
+            "Beed Kharif Crop Insurance Disbursement Verification",
+            "Official verification of Kharif crop insurance disbursements in Beed.",
+            "TKT-BEED-002: Beed Kharif crop insurance claims cancelled",
+        ),
+        (
+            "MH-03",
+            "Palghar",
+            "Palghar Coastal Health Readiness Verification",
+            "Official verification of hospital oxygen availability in Palghar.",
+            "TKT-PALGHAR-001: Palghar rural hospital oxygen shortage claim",
+        ),
+    ]
     with sync_db_context() as session:
-        ticket = session.query(FactCheckTicket).join(CanonicalEvent).first()
-        if not ticket:
-            event = CanonicalEvent(
-                id=uuid.uuid4(),
-                title="Beed Kharif Crop Insurance Disbursement Verification",
-                summary="Official verification of Kharif crop insurance disbursements in Beed.",
-                primary_language=DetectedLanguage.MARATHI,
-                district_code="MH-20",
-                district_name="Beed",
-                status=CanonicalEventStatus.PENDING_REVIEW,
-                verification_status=VerificationStatus.UNVERIFIED,
-                first_detected_at=datetime.now(timezone.utc) - timedelta(minutes=30),
-                last_updated_at=datetime.now(timezone.utc),
+        for d_code, d_name, title, summary, claim_text in targets:
+            ticket = (
+                session.query(FactCheckTicket)
+                .join(CanonicalEvent)
+                .filter(CanonicalEvent.district_code == d_code)
+                .first()
             )
-            session.add(event)
-            session.flush()
+            if not ticket:
+                event = CanonicalEvent(
+                    id=uuid.uuid4(),
+                    title=title,
+                    summary=summary,
+                    primary_language=DetectedLanguage.MARATHI,
+                    district_code=d_code,
+                    district_name=d_name,
+                    status=CanonicalEventStatus.PENDING_REVIEW,
+                    verification_status=VerificationStatus.UNVERIFIED,
+                    first_detected_at=now - timedelta(minutes=30),
+                    last_updated_at=now,
+                )
+                session.add(event)
+                session.flush()
 
-            ticket = FactCheckTicket(
-                id=uuid.uuid4(),
-                canonical_event_id=event.id,
-                claim_text="TKT-BEED-002: Beed Kharif crop insurance claims cancelled",
-                is_rumor=True,
-                event_timestamp=datetime.now(timezone.utc) - timedelta(minutes=20),
-                status=FactCheckTicketStatus.OPEN,
-                assigned_to="Collector MH-20",
-                resolution_notes=None,
-            )
-            session.add(ticket)
-            session.commit()
-            test_event_id = event.id
-            test_ticket_id = ticket.id
-            created = True
-        else:
-            ticket.event_timestamp = datetime.now(timezone.utc) - timedelta(minutes=20)
-            ticket.status = FactCheckTicketStatus.OPEN
-            ticket.refuted_at = None
-            ticket.refuted_within_sla_90m = False
-            session.commit()
+                ticket = FactCheckTicket(
+                    id=uuid.uuid4(),
+                    canonical_event_id=event.id,
+                    claim_text=claim_text,
+                    is_rumor=True,
+                    event_timestamp=now - timedelta(minutes=20),
+                    status=FactCheckTicketStatus.OPEN,
+                    assigned_to=f"Collector {d_code}",
+                    resolution_notes=None,
+                )
+                session.add(ticket)
+                session.flush()
+                created_records.append((event.id, ticket.id))
+            else:
+                ticket.event_timestamp = now - timedelta(minutes=20)
+                ticket.status = FactCheckTicketStatus.OPEN
+                ticket.refuted_at = None
+                ticket.refuted_within_sla_90m = False
+        session.commit()
 
     yield
 
-    if created and test_ticket_id and test_event_id:
+    if created_records:
         with sync_db_context() as session:
             try:
-                session.query(HumanReviewAction).filter(HumanReviewAction.entity_id == test_ticket_id).delete()
-                session.query(OutboxEvent).filter(OutboxEvent.aggregate_id == str(test_event_id)).delete()
-                session.query(FactCheckTicket).filter(FactCheckTicket.id == test_ticket_id).delete()
-                session.query(CanonicalEvent).filter(CanonicalEvent.id == test_event_id).delete()
+                for ev_id, tkt_id in created_records:
+                    session.query(HumanReviewAction).filter(HumanReviewAction.entity_id == tkt_id).delete()
+                    session.query(OutboxEvent).filter(OutboxEvent.aggregate_id == str(ev_id)).delete()
+                    session.query(FactCheckTicket).filter(FactCheckTicket.id == tkt_id).delete()
+                    session.query(CanonicalEvent).filter(CanonicalEvent.id == ev_id).delete()
                 session.commit()
             except Exception:
                 session.rollback()
@@ -199,9 +235,10 @@ def test_accurate_indic_translation_google_ai_studio():
 
 def test_stage_dm_rebuttal_within_90m_sla():
     """Verify tool_stage_dm_rebuttal updates PostgreSQL ticket status to pending_review."""
+    beed_ticket_id = _get_active_ticket_uuid("MH-20")
     test_draft = "Official Denial: Beed Kharif crop insurance disbursements are active. ₹148 Cr transferred."
     res = tool_stage_dm_rebuttal(
-        ticket_id="TKT-BEED-002",
+        ticket_id=beed_ticket_id,
         district_code="MH-20",
         draft_text=test_draft,
     )
@@ -280,6 +317,9 @@ def test_hermes_orchestrator_execution():
 # --- 5. FastAPI Router Endpoints ---
 
 def test_hermes_router_dm_pipelines_and_rbac(client):
+    palghar_ticket_id = _get_active_ticket_uuid("MH-03")
+    beed_ticket_id = _get_active_ticket_uuid("MH-20")
+
     palghar_token = create_access_token(
         username="collector_palghar",
         role=UserRole.DISTRICT_COLLECTOR,
@@ -291,9 +331,9 @@ def test_hermes_router_dm_pipelines_and_rbac(client):
     assert res.status_code == 200
     pipelines = res.json()
     assert len(pipelines) >= 1
-    assert any(p["id"] == "TKT-PALGHAR-001" for p in pipelines)
+    assert any(p["id"] == palghar_ticket_id for p in pipelines)
     assert all(p["districtCode"] == "MH-03" for p in pipelines)
-    assert all(p["id"] not in {"TKT-BEED-002", "TKT-NASHIK-003"} for p in pipelines)
+    assert all(p["id"] != beed_ticket_id for p in pipelines)
 
     admin_token = create_access_token(username="dg_admin", role=UserRole.DG_STATE_ADMIN)
     admin_headers = {"Authorization": f"Bearer {admin_token}"}
@@ -303,6 +343,9 @@ def test_hermes_router_dm_pipelines_and_rbac(client):
 
 
 def test_hermes_router_collector_signoff_action(client):
+    palghar_ticket_id = _get_active_ticket_uuid("MH-03")
+    beed_ticket_id = _get_active_ticket_uuid("MH-20")
+
     palghar_token = create_access_token(
         username="collector_palghar",
         role=UserRole.DISTRICT_COLLECTOR,
@@ -311,22 +354,23 @@ def test_hermes_router_collector_signoff_action(client):
     headers = {"Authorization": f"Bearer {palghar_token}"}
 
     res = client.post(
-        "/api/v1/hermes/dm-pipelines/TKT-PALGHAR-001/action",
+        f"/api/v1/hermes/dm-pipelines/{palghar_ticket_id}/action",
         headers=headers,
         json={"action": "authorize", "notes": "Factual rebuttal authorized for immediate release."},
     )
     assert res.status_code == 200
     body = res.json()
     assert body["status"] == "success"
-    assert body["authorized_by"] == "collector_palghar"
+    assert body["ticket_id"] == palghar_ticket_id
+    assert body["reviewer_id"] == "collector_palghar"
 
     res_unauth = client.post(
-        "/api/v1/hermes/dm-pipelines/TKT-BEED-002/action",
+        f"/api/v1/hermes/dm-pipelines/{beed_ticket_id}/action",
         headers=headers,
         json={"action": "authorize"},
     )
     assert res_unauth.status_code == 403
-    assert "Unauthorized" in res_unauth.json()["detail"]
+    assert "outside" in res_unauth.json()["detail"].lower()
 
 
 def test_hermes_router_dm_queue_endpoint(client):
@@ -369,6 +413,7 @@ def test_hermes_router_translate_endpoint(client):
 
 def test_hermes_router_execute_endpoint(client):
     """Test POST /api/v1/hermes/execute."""
+    beed_ticket_id = _get_active_ticket_uuid("MH-20")
     token = create_access_token(username="dg_admin", role=UserRole.DG_STATE_ADMIN)
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -378,7 +423,7 @@ def test_hermes_router_execute_endpoint(client):
         json={
             "task": "Stage factual DM rebuttal for district crisis ticket.",
             "district_code": "MH-20",
-            "ticket_id": "TKT-BEED-002",
+            "ticket_id": beed_ticket_id,
             "context": {"draft_text": "Active compensation disbursal confirmed by Beed Collector."},
         },
     )
