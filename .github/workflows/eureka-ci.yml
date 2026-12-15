@@ -105,6 +105,7 @@ jobs:
           DbBase.metadata.create_all(bind=engine)
           print('All relational tables created successfully!')
           "
+          uv run python backend/scripts/seed_demo_dashboard.py
 
       - name: Run Comprehensive Backend Test Suite
         run: uv run pytest backend/tests/ -v --durations=10
