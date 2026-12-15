@@ -400,7 +400,10 @@ def test_retrieval_tool_rejects_district_roles_without_scope():
 
 def test_retrieval_demo_fallback_is_marked_as_demo():
     admin = CopilotPrincipal(username="dg_admin", role=UserRole.DG_STATE_ADMIN.value)
-    with patch("eureka.copilot.retrieval_tool.sync_db_context", side_effect=RuntimeError("offline")):
+    with patch("eureka.copilot.retrieval_tool.get_source_status", return_value="live"), patch(
+        "eureka.copilot.retrieval_tool.sync_db_context",
+        side_effect=RuntimeError("offline"),
+    ):
         res = tool_search_media_and_text(
             admin,
             SearchMediaAndTextArgs(query="Ladki Bahin Yojana"),
