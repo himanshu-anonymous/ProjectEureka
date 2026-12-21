@@ -35,7 +35,7 @@ from webauthn.helpers.structs import (
 from webauthn.helpers.cose import COSEAlgorithmIdentifier
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
-from eureka.api.auth import TokenData, create_access_token, get_current_user
+from eureka.api.auth import TokenData, create_access_token, get_current_user, normalize_division_claim
 from eureka.core.config import get_settings
 from eureka.core.database import is_sqlite_fallback_allowed
 from eureka.models.base import Base
@@ -391,6 +391,7 @@ def verify_login(
     user_id = cred_record.user_id
     role = UserRole.DG_STATE_ADMIN
     district_code = None
+    division = None
 
     if "collector" in user_id.lower():
         role = UserRole.DISTRICT_COLLECTOR
@@ -398,11 +399,15 @@ def verify_login(
     elif "dio" in user_id.lower():
         role = UserRole.DIO_DESK
         district_code = "MH-12"
+    elif "director" in user_id.lower() or "division" in user_id.lower():
+        role = UserRole.DIVISION_HEAD
+        division = normalize_division_claim(None, role, username=user_id) or "Konkan"
 
     access_token = create_access_token(
         username=user_id,
         role=role,
         district_code=district_code,
+        division=division,
     )
 
     return {
@@ -414,6 +419,7 @@ def verify_login(
             "username": user_id,
             "role": role.value,
             "district_code": district_code,
+            "division": division,
         },
     }
 
