@@ -291,18 +291,30 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from deepeval import evaluate
         from deepeval.test_case import LLMTestCase
 
+        ref_outputs = _default_reference_predictions(cases)
         metrics = build_deepeval_metrics(judge_model=args.judge_model)
         test_cases = [
             LLMTestCase(
                 input=c["query"],
                 actual_output=preds.get(c["id"], ""),
+                expected_output=c.get("expected_output") or ref_outputs.get(c["id"], ""),
                 retrieval_context=c.get("retrieval_context") or [""],
                 context=c.get("retrieval_context") or [""],
             )
             for c in cases
         ]
-        evaluate(test_cases=test_cases, metrics=metrics)
+        eval_res = evaluate(test_cases=test_cases, metrics=metrics)
+        judge_totals: Dict[str, List[float]] = {}
+        for tr in getattr(eval_res, "test_results", []) or []:
+            for md in getattr(tr, "metrics_data", []) or []:
+                if getattr(md, "score", None) is not None:
+                    judge_totals.setdefault(md.name, []).append(float(md.score))
         summary["llm_judge_model"] = args.judge_model
+        summary["llm_judge_scores"] = {
+            name: round(sum(vals) / len(vals), 4)
+            for name, vals in judge_totals.items()
+            if vals
+        }
 
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
