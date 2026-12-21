@@ -37,7 +37,7 @@ openai>=1.12.0
 transformers>=4.38.2
 torch>=2.2.0
 scipy>=1.12.0
-torch-geometric>=2.5.0
+torch-geometric>=2.8.1
 torch-geometric-temporal>=0.54.0
 
 # ONNX & Triton Client Inference
