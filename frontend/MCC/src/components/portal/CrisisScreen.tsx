@@ -3,6 +3,9 @@
 import React, { useState, useEffect } from 'react';
 import { CoreOperationalSwitchDeck } from '@/components/commandCenter/CoreOperationalSwitchDeck';
 import { EmergencyAlert } from '@/components/zones/EmergencyAlert/EmergencyAlert';
+import { ActiveAlertsPanel } from '@/components/crisis/ActiveAlertsPanel';
+import { RebuttalFeedbackWidget } from '@/components/crisis/RebuttalFeedbackWidget';
+import { StgnnRiskForecastPanel } from '@/components/predictive/StgnnRiskForecastPanel';
 import { EnhancedMaharashtraGISMap } from '@/components/dashboard/EnhancedMaharashtraGISMap';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { useDashboardStore } from '@/stores/dashboardStore';
@@ -600,7 +603,16 @@ export const CrisisScreen: React.FC = () => {
         </div>
       </div>
 
-      {/* 5. Complete Emergency Alert Incident Archive & Triage Desk */}
+      {/* 5. Live Governance Alerts & Post-Rebuttal Effectiveness Loop */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+        <ActiveAlertsPanel />
+        <RebuttalFeedbackWidget />
+      </div>
+
+      {/* 6. Live STGNN 36-District Rumor Diffusion Risk Forecast */}
+      <StgnnRiskForecastPanel />
+
+      {/* 7. Complete Emergency Alert Incident Archive & Triage Desk */}
       <EmergencyAlert />
     </div>
   );

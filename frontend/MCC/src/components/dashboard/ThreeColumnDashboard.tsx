@@ -10,6 +10,9 @@ import { KeyMetricsTrends } from '@/components/dashboard/KeyMetricsTrends';
 import { TopLowerMatrix } from '@/components/leadership/TopLowerMatrix/TopLowerMatrix';
 import { SocialMediaAnalysis } from '@/components/leadership/SocialMediaAnalysis/SocialMediaAnalysis';
 import { EmergencyAlert } from '@/components/zones/EmergencyAlert/EmergencyAlert';
+import { ActiveAlertsPanel } from '@/components/crisis/ActiveAlertsPanel';
+import { RebuttalFeedbackWidget } from '@/components/crisis/RebuttalFeedbackWidget';
+import { StgnnRiskForecastPanel } from '@/components/predictive/StgnnRiskForecastPanel';
 import { LiveNewsQueue } from '@/components/dashboard/LiveNewsQueue';
 import { LiveStreaming } from '@/components/leadership/LiveStreaming/LiveStreaming';
 import { DivisionBenchmarkChart } from '@/components/dashboard/DivisionBenchmarkChart';
@@ -345,15 +348,18 @@ export const ThreeColumnDashboard: React.FC = () => {
 
       {/* VIEW D: CRISIS & EMERGENCY OPERATIONS */}
       {activeView === 'crisis' && (
-        <div className="flex-1 min-h-0 w-full overflow-hidden flex flex-col gap-2">
+        <div className="flex-1 min-h-0 w-full overflow-y-auto scrollbar-thin flex flex-col gap-2">
           <div className="shrink-0">
             <EmergencyAlert />
           </div>
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 items-stretch w-full flex-1 min-h-0 overflow-hidden">
-            <div className="lg:col-span-8 flex flex-col gap-2 min-w-0 h-full min-h-0 overflow-hidden">
-              <EnhancedMaharashtraGISMap initialMetric="crisis" className="h-full w-full min-h-0 shadow-sm" />
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 items-stretch w-full min-h-0">
+            <div className="lg:col-span-7 flex flex-col gap-2 min-w-0">
+              <EnhancedMaharashtraGISMap initialMetric="crisis" className="min-h-[380px] w-full shadow-sm" />
+              <StgnnRiskForecastPanel />
             </div>
-            <div className="lg:col-span-4 flex flex-col gap-2 min-w-0 h-full min-h-0 overflow-y-auto scrollbar-thin">
+            <div className="lg:col-span-5 flex flex-col gap-2 min-w-0">
+              <ActiveAlertsPanel compact />
+              <RebuttalFeedbackWidget />
               <LiveNewsQueue />
               <CitizenGrievanceVelocityChart />
             </div>

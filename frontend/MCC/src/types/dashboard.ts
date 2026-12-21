@@ -418,3 +418,148 @@ export interface SourceDetailData {
   provenance: string;
 }
 
+// --- Live FastAPI Governance Alerts, Rebuttal Feedback Loop, Print OCR & STGNN Contracts ---
+
+export type ActiveAlertRuleId = 'negative_sentiment_spike' | 'rumor_sla_breach_risk' | string;
+export type ActiveAlertSeverity = 'critical' | 'high' | 'medium' | 'low' | string;
+
+export interface ActiveAlertItem {
+  alert_id: string;
+  rule_id: ActiveAlertRuleId;
+  severity: ActiveAlertSeverity;
+  district_code: string;
+  district_name: string;
+  title: string;
+  metric_value: number;
+  threshold: number;
+  avg_polarity?: number;
+  event_count?: number;
+  negative_count?: number;
+  sla_breached?: boolean;
+  triggered_at: string;
+  related_ids: string[];
+}
+
+export interface ActiveAlertsThresholds {
+  negative_ratio_threshold: number;
+  min_events: number;
+  sla_warning_minutes: number;
+  sla_deadline_minutes: number;
+}
+
+export interface ActiveAlertsResponse {
+  evaluated_at: string;
+  lookback_hours: number;
+  thresholds: ActiveAlertsThresholds;
+  total: number;
+  page: number;
+  page_size: number;
+  has_next: boolean;
+  critical_count: number;
+  high_count: number;
+  items: ActiveAlertItem[];
+  source_status?: 'live' | 'unavailable';
+  message?: string;
+}
+
+export type RebuttalEffectivenessStatus = 'improved' | 'stable' | 'deteriorated' | 'insufficient_data' | string;
+
+export interface RebuttalWindowDelta {
+  window_hours: number;
+  before_count: number;
+  after_count: number;
+  before_avg_polarity: number | null;
+  after_avg_polarity: number | null;
+  sentiment_delta: number | null;
+  effectiveness_status: RebuttalEffectivenessStatus;
+}
+
+export interface RebuttalFeedbackItem {
+  ticket_id: string;
+  district_code: string;
+  district_name: string;
+  refuted_at: string;
+  refuted_within_sla_90m: boolean;
+  effectiveness_status: RebuttalEffectivenessStatus;
+  window_24h: RebuttalWindowDelta;
+  window_72h: RebuttalWindowDelta;
+}
+
+export interface RebuttalFeedbackSummary {
+  improved: number;
+  stable: number;
+  deteriorated: number;
+  insufficient_data: number;
+}
+
+export interface RebuttalFeedbackResponse {
+  total: number;
+  page: number;
+  page_size: number;
+  has_next: boolean;
+  summary: RebuttalFeedbackSummary;
+  items: RebuttalFeedbackItem[];
+  source_status?: 'live' | 'unavailable';
+  message?: string;
+}
+
+export interface PrintClippingRequestPayload {
+  headline?: string;
+  summary?: string;
+  outlet: string;
+  district_code?: string;
+  source_url?: string;
+  clipping_image_url?: string;
+  image_base64?: string;
+  mime_type: string;
+  languages: string;
+  published_at?: string;
+}
+
+export interface PrintClippingOcrStatus {
+  available: boolean;
+  status: 'ok' | 'unavailable' | 'empty' | 'skipped' | string;
+  detail?: string | null;
+}
+
+export interface PrintClippingResponse {
+  status: string;
+  clipping_id: string;
+  raw_event_id: string;
+  district_code: string;
+  district_codes: string[];
+  language: string | null;
+  provenance: 'print_ocr' | 'print_clipping_degraded' | string;
+  ocr: PrintClippingOcrStatus;
+  dispatched: boolean;
+}
+
+export type StgnnRiskLevel = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | string;
+
+export interface StgnnDistrictRiskItem {
+  district_id: number;
+  district_code: string;
+  district_name: string;
+  division: string;
+  risk_score: number;
+  risk_level: StgnnRiskLevel;
+  forecasted_volume_6h: number;
+  forecasted_rumors_6h: number;
+  spread_velocity?: string;
+  predicted_contagion_districts?: string[];
+}
+
+export interface StgnnForecastResponse {
+  forecast_timestamp: string;
+  forecast_horizon_hours: number;
+  total_districts_monitored: number;
+  provenance: string;
+  source_status: 'live' | 'unavailable' | 'partial';
+  attention_weights?: number[];
+  dgipr_5_zone_summary?: Record<string, number>;
+  top_critical_districts?: StgnnDistrictRiskItem[];
+  district_risk_matrix: StgnnDistrictRiskItem[];
+  rsi_gap?: string;
+  message?: string;
+}
+
