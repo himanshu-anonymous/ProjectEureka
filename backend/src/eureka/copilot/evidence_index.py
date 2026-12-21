@@ -111,7 +111,7 @@ def _embed_with_backend(texts: List[str], input_type: str = "passage") -> List[L
                 raise RuntimeError("The local ONNX embedder returned an empty vector.")
             return vectors
         timeout = float(getattr(settings, "COPILOT_TIMEOUT_SECONDS", 15.0) or 15.0)
-        return _embed_via_ml_worker(texts, input_type=input_type, timeout=min(timeout, 15.0))
+        return _embed_via_ml_worker(texts, input_type=input_type, timeout=min(timeout, 4.0))
 
     if not settings.THESYS_API_KEY:
         raise RuntimeError("THESYS_API_KEY is required for Thesys verified evidence indexing.")
@@ -311,7 +311,7 @@ def search_verified_evidence(query: str, districts: Optional[Iterable[str]], lim
         if not allowed:
             return []
         must.append({"key": "district_code", "match": {"any": allowed}})
-    with httpx.Client(timeout=5.0) as client:
+    with httpx.Client(timeout=3.0) as client:
         response = client.post(
             f"{_collection_url()}/points/search",
             headers=_headers(),

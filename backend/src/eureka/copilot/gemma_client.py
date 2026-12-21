@@ -66,7 +66,7 @@ class GemmaClient:
 
         # Persistent shared client with connection pooling & keep-alive
         self._client = httpx.AsyncClient(
-            timeout=httpx.Timeout(connect=15.0, read=60.0, write=15.0, pool=15.0),
+            timeout=httpx.Timeout(connect=2.5, read=4.5, write=2.5, pool=2.5),
             limits=httpx.Limits(max_keepalive_connections=20, max_connections=50),
         )
 
@@ -160,12 +160,8 @@ class GemmaClient:
             "Connection": "keep-alive",
         }
 
-        client_timeout = httpx.Timeout(
-            connect=15.0,
-            read=60.0,
-            write=15.0,
-            pool=15.0,
-        )
+        budget_seconds = min(float(getattr(self.settings, "COPILOT_TIMEOUT_SECONDS", 4.5) or 4.5), 4.5)
+        deadline = time.monotonic() + budget_seconds
 
         # Sanitize payload safely
         payload = json.loads(json.dumps(payload, default=str))
@@ -177,47 +173,69 @@ class GemmaClient:
         last_error = None
 
         for cur_model in candidate_models:
+            if time.monotonic() >= deadline - 0.25:
+                break
             url = f"https://generativelanguage.googleapis.com/v1beta/{cur_model}:generateContent"
             for attempt in range(max_retries + 1):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0.25:
+                    break
+                attempt_timeout = httpx.Timeout(
+                    connect=min(2.5, remaining),
+                    read=max(0.5, remaining),
+                    write=min(2.5, remaining),
+                    pool=min(2.5, remaining),
+                )
                 try:
-                    resp = await self._client.post(url, json=payload, headers=headers)
-                    
+                    resp = await self._client.post(url, json=payload, headers=headers, timeout=attempt_timeout)
+
                     if resp.status_code == 200:
                         self._record_success()
                         res_json = resp.json()
                         res_json["_model_id"] = cur_model
                         return res_json
-                    
+
                     # Non-retryable 4xx client errors (400, 401, 403, 404) must fail immediately without retry
                     if resp.status_code in (400, 401, 403, 404):
                         err_msg = redact_secrets(resp.text)
                         raise RuntimeError(f"Gemma API client error HTTP {resp.status_code} on {cur_model}: {err_msg[:200]}")
 
-                    # Retry only on 429 or 5xx with backoff
+                    # Retry only on 429 or 5xx with short bounded backoff within remaining budget
                     if resp.status_code in (429, 500, 502, 503, 504) and attempt < max_retries:
-                        backoff = (2 ** attempt) * 0.5
-                        logger.warning("%s returned HTTP %d. Retrying in %.1fs...", cur_model, resp.status_code, backoff)
-                        await asyncio.sleep(backoff)
-                        continue
+                        backoff = min(0.15 * (attempt + 1), max(0.0, deadline - time.monotonic() - 0.3))
+                        if backoff > 0.02:
+                            logger.warning("%s returned HTTP %d. Retrying in %.2fs...", cur_model, resp.status_code, backoff)
+                            await asyncio.sleep(backoff)
+                            continue
 
                     err_msg = redact_secrets(resp.text)
-                    raise RuntimeError(f"Gemma API returned HTTP {resp.status_code}: {err_msg[:200]}")
+                    last_error = RuntimeError(f"Gemma API returned HTTP {resp.status_code}: {err_msg[:200]}")
+                    if cur_model != candidate_models[-1] and (deadline - time.monotonic()) > 0.4:
+                        break
+                    self._record_failure()
+                    raise last_error
 
                 except httpx.TimeoutException as exc:
                     last_error = exc
-                    if attempt < max_retries:
-                        await asyncio.sleep(1.0)
+                    if attempt < max_retries and (deadline - time.monotonic()) > 0.4:
+                        await asyncio.sleep(min(0.15, max(0.0, deadline - time.monotonic() - 0.3)))
                         continue
-                    if cur_model != candidate_models[-1]:
+                    if cur_model != candidate_models[-1] and (deadline - time.monotonic()) > 0.4:
                         break
+                    self._record_failure()
                     raise TimeoutError("Gemma API timed out after retry bounds.") from None
                 except Exception as exc:
                     last_error = exc
-                    if attempt < max_retries and not isinstance(exc, (CopilotSecurityException, CopilotCircuitBreakerOpen)):
-                        await asyncio.sleep(1.0)
+                    if isinstance(exc, (CopilotSecurityException, CopilotCircuitBreakerOpen)):
+                        raise
+                    if "Gemma API client error HTTP" in str(exc):
+                        raise
+                    if attempt < max_retries and (deadline - time.monotonic()) > 0.4:
+                        await asyncio.sleep(min(0.15, max(0.0, deadline - time.monotonic() - 0.3)))
                         continue
-                    if cur_model != candidate_models[-1]:
+                    if cur_model != candidate_models[-1] and (deadline - time.monotonic()) > 0.4:
                         break
+                    self._record_failure()
                     clean_msg = redact_secrets(str(exc))
                     raise RuntimeError(f"GemmaClient error: {clean_msg}") from None
 

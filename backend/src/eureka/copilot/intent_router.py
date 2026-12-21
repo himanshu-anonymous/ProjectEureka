@@ -97,6 +97,49 @@ def detect_chart_view(query: str) -> str:
     return "auto"
 
 
+_GENERIC_PROFILE_TOKENS = {
+    "profile", "breakdown", "status", "overview", "summary", "dossier", "report",
+    "info", "information", "details", "detail", "score", "scores", "composite",
+    "index", "rank", "ranking", "rankings", "metric", "metrics", "pillar", "pillars",
+    "performance", "news", "district", "districts", "maharashtra", "show", "give",
+    "get", "tell", "what", "how", "many", "are", "there", "about", "is", "the",
+    "of", "for", "in", "on", "at", "to", "a", "an", "me", "my", "please", "view",
+    "chart", "bar", "pie", "donut", "doughnut", "table", "tabular", "list", "rows",
+    "data", "live", "current", "latest", "recent", "update", "updates", "today",
+    "माहिती", "स्थिती", "सद्यस्थिती", "अहवाल", "तपशील", "दाखवा", "सांगा", "किती",
+    "आहे", "आहेत", "बद्दल", "जिल्हा", "जिल्ह्याची", "जिल्ह्याचा", "जिल्ह्यात",
+    "स्कोअर", "गुण", "विभागणी", "क्रमवारी", "तक्ता", "तालिका",
+    "जानकारी", "बताओ", "बताएं", "दिखाओ", "दिखाएं", "कैसे", "कैसा", "क्या", "है",
+    "हैं", "का", "की", "के", "में", "पर", "जिला", "जिले", "स्कोर", "रैंकिंग",
+}
+
+
+def _has_topical_district_terms(query: str, district_code: str) -> bool:
+    """Return True when a district query also specifies a policy/issue/topic beyond a pure profile request."""
+    if not query or not district_code:
+        return False
+
+    from eureka.copilot.tools import ALIAS_TO_DISTRICT_CODE
+
+    stripped = normalize_numerals(query).lower()
+    stripped = re.sub(r"\bmh-?\d{1,2}\b", " ", stripped, flags=re.IGNORECASE)
+
+    # Strip district names/aliases matching the target district (or all aliases)
+    for alias in sorted(ALIAS_TO_DISTRICT_CODE.keys(), key=len, reverse=True):
+        alias_l = alias.lower()
+        if re.search(r"[a-z]", alias_l):
+            stripped = re.sub(r"\b" + re.escape(alias_l) + r"\b", " ", stripped)
+        else:
+            stripped = stripped.replace(alias_l, " ")
+
+    tokens = re.findall(r"[\w\u0900-\u097F]+", stripped)
+    substantive = [
+        tok for tok in tokens
+        if len(tok) > 1 and tok.lower() not in _GENERIC_PROFILE_TOKENS
+    ]
+    return len(substantive) > 0
+
+
 def _extract_division_name(query: str) -> Optional[str]:
     q_lower = (query or "").lower()
     for alias in sorted(_DIVISION_ALIASES.keys(), key=len, reverse=True):
@@ -229,12 +272,30 @@ def match_fast_path(
             res_l["group_by"] = "division"
             return "league_table", args_l.model_dump(), res_l
 
-    # 7. DISTRICT PROFILE (e.g. "how many news are there about thane", "ठाणे माहिती", "profile of Nashik")
+    # 7. DISTRICT PROFILE + TOPICAL QDRANT EVIDENCE FUSION
+    # Pure status/profile queries ("Show Palghar profile", "ठाणे माहिती") stay district_profile-only;
+    # topical queries ("Beed crop insurance") fuse Qdrant verified evidence via search_media_and_text.
     d_code = extract_district_from_query(query, principal)
     if d_code:
         args_p = DistrictProfileArgs(district_code=d_code)
         res_p = tool_district_profile(principal, args_p)
         res_p["view"] = preferred_view if preferred_view != "auto" else "bar"
+        if isinstance(res_p, dict) and "error" not in res_p and _has_topical_district_terms(query, d_code):
+            res_p["topical_query"] = True
+            try:
+                from eureka.copilot.retrieval_tool import SearchMediaAndTextArgs, tool_search_media_and_text
+
+                ret_res = tool_search_media_and_text(
+                    principal,
+                    SearchMediaAndTextArgs(query=query, district_code=d_code, limit=10),
+                )
+                if isinstance(ret_res, dict) and "error" not in ret_res:
+                    ret_data = ret_res.get("data") if isinstance(ret_res.get("data"), dict) else ret_res
+                    snippets = ret_data.get("snippets", []) if isinstance(ret_data, dict) else []
+                    res_p["topical_snippets"] = snippets
+                    res_p["retrieval_source_status"] = ret_res.get("source_status", "live")
+            except Exception:
+                res_p.setdefault("topical_snippets", [])
         return "district_profile", args_p.model_dump(), res_p
 
     # 8. LEADERBOARD / LEAGUE TABLE & GENERAL VISUAL CHARTS

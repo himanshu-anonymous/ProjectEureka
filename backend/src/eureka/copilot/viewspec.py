@@ -457,6 +457,27 @@ class ViewSpecBuilder:
                 StackSpec(direction="horizontal", children=kpis[:3]),
                 StackSpec(direction="horizontal", children=kpis[3:]),
             ]
+            topical_snippets = (
+                tool_result.get("topical_snippets")
+                or (data.get("topical_snippets") if isinstance(data, dict) else None)
+                or []
+            )
+            if topical_snippets:
+                snip_rows = [
+                    {
+                        "Source": str(s.get("source_table", "canonical_events")),
+                        "District": str(s.get("district_code") or d_code),
+                        "Evidence": str(s.get("snippet") or "")[:220],
+                    }
+                    for s in topical_snippets[:5]
+                ]
+                comps.append(
+                    DataTableSpec(
+                        columns=["Source", "District", "Evidence"],
+                        rows=snip_rows,
+                        caption=f"Verified Qdrant & Grounded Evidence Hits for {d_name} ({d_code})",
+                    )
+                )
             if view_mode != "table":
                 comps.append(pillar_chart)
             comps.append(table_spec)
