@@ -31,7 +31,9 @@ celery_app = Celery(
         "eureka.tasks.scoring_tasks",
         "eureka.tasks.outbox_tasks",
         "eureka.workers.extraction_tasks",
+        "eureka.processor.onnx_runtime",
         "eureka.processor.stgnn_trainer",
+        "eureka.copilot.evidence_index",
         "eureka.hermes.drafting_tasks",
     ],
 )
@@ -41,6 +43,7 @@ default_exchange = Exchange("default", type="direct")
 quad_exchange = Exchange("quad_ingestion", type="direct")
 irf_exchange = Exchange("irf_binding", type="direct")
 processor_exchange = Exchange("processor", type="direct")
+ml_inference_exchange = Exchange("ml_inference", type="direct")
 outbox_exchange = Exchange("outbox", type="direct")
 stgnn_exchange = Exchange("stgnn", type="direct")
 hermes_exchange = Exchange("hermes", type="direct")
@@ -50,6 +53,7 @@ celery_app.conf.task_queues = (
     Queue("quad_ingestion", quad_exchange, routing_key="quad_ingestion"),
     Queue("irf_binding", irf_exchange, routing_key="irf_binding"),
     Queue("processor", processor_exchange, routing_key="processor"),
+    Queue("ml_inference", ml_inference_exchange, routing_key="ml_inference"),
     Queue("outbox", outbox_exchange, routing_key="outbox"),
     Queue("stgnn", stgnn_exchange, routing_key="stgnn"),
     Queue("hermes", hermes_exchange, routing_key="hermes"),
@@ -67,7 +71,9 @@ celery_app.conf.task_routes = {
     "eureka.tasks.quad_tasks.*": {"queue": "quad_ingestion", "routing_key": "quad_ingestion"},
     "eureka.irf_binding.binding_tasks.*": {"queue": "irf_binding", "routing_key": "irf_binding"},
     "eureka.tasks.irf_tasks.*": {"queue": "irf_binding", "routing_key": "irf_binding"},
-    "eureka.processor.muril_tasks.*": {"queue": "processor", "routing_key": "processor"},
+    "eureka.processor.muril_tasks.*": {"queue": "ml_inference", "routing_key": "ml_inference"},
+    "eureka.processor.onnx_runtime.*": {"queue": "ml_inference", "routing_key": "ml_inference"},
+    "eureka.copilot.evidence_index.*": {"queue": "ml_inference", "routing_key": "ml_inference"},
     "eureka.scoring.scoring_tasks.*": {"queue": "processor", "routing_key": "processor"},
     "eureka.tasks.scoring_tasks.*": {"queue": "processor", "routing_key": "processor"},
     "eureka.conclusion.outbox_worker.*": {"queue": "outbox", "routing_key": "outbox"},

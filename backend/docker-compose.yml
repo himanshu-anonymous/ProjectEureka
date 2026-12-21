@@ -205,6 +205,52 @@ services:
       - worker
       - full
 
+  ml_worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.ml
+    container_name: eureka_ml_worker
+    restart: unless-stopped
+    command: celery -A eureka.core.celery_app.celery_app worker --loglevel=info -c 2 -Q processor,ml_inference
+    environment:
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=${POSTGRES_DB:-eureka_master}
+      - POSTGRES_USER=${POSTGRES_USER:-eureka_user}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-eureka_secure_2026}
+      - NEO4J_URI=bolt://neo4j:7687
+      - NEO4J_USER=${NEO4J_USER:-neo4j}
+      - NEO4J_PASSWORD=${NEO4J_PASSWORD:-eureka_graph_2026}
+      - REDIS_URL=redis://:${REDIS_PASSWORD:-eureka_redis_secret}@redis:6379/0
+      - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD:-eureka_redis_secret}@redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://:${REDIS_PASSWORD:-eureka_redis_secret}@redis:6379/1
+      - QDRANT_URL=http://qdrant:6333
+      - QDRANT_API_KEY=${QDRANT_API_KEY:-eureka_qdrant_secret_2026}
+      - OMP_NUM_THREADS=4
+      - ONNX_INTRA_OP_THREADS=4
+      - MURIL_ONNX_ENABLED=${MURIL_ONNX_ENABLED:-false}
+      - MURIL_MODEL_DIR=/models/muril
+      - EMBEDDINGS_MODEL_DIR=/models/embeddings
+      - STGNN_MODEL_DIR=/models/stgnn
+      - COPILOT_EMBEDDER_BACKEND=${COPILOT_EMBEDDER_BACKEND:-local_onnx}
+      - TRITON_ENABLED=false
+    volumes:
+      - ${EUREKA_MODELS_HOST_DIR:-/home/admin/eureka_models}:/models:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+        required: false
+    networks:
+      - eureka_net
+    profiles:
+      - ml
+      - ml_worker
+
   qdrant:
     image: qdrant/qdrant:v1.13.2
     container_name: eureka_qdrant

@@ -42,6 +42,14 @@ class CopilotSettings(BaseSettings):
         description="Thesys C1 OpenAI-compatible endpoint",
     )
     COPILOT_EMBED_MODEL: str = Field(default="thesys-embed", description="Thesys embedding model identifier")
+    COPILOT_EMBEDDER_BACKEND: str = Field(
+        default="auto",
+        description="Evidence embedder backend: 'local_onnx', 'thesys', or 'auto' (local_onnx when THESYS_API_KEY is absent).",
+    )
+    EMBEDDINGS_MODEL_DIR: str = Field(
+        default="/models/embeddings",
+        description="Directory containing local ONNX multilingual-e5-base model artifacts.",
+    )
     COPILOT_MEMORY_ENABLED: bool = Field(default=False, description="Enable Mem0 long-term user memory")
     COPILOT_EVIDENCE_INDEX_ENABLED: bool = Field(
         default=False,
