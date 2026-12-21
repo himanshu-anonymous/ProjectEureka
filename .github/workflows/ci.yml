@@ -59,15 +59,16 @@ jobs:
 
       - name: Install backend dependencies
         run: |
-          uv sync --frozen --project backend
-          uv run --frozen --project backend --with pytest --with pytest-asyncio python -c "import pytest, pytest_asyncio"
+          uv venv --python 3.12 backend/.venv
+          uv pip install --python backend/.venv/bin/python -r backend/requirements.txt
+          uv run --python 3.12 --no-sync --project backend python -c "import pytest, pytest_asyncio, webauthn"
 
       - name: Compile backend sources and scripts
-        run: uv run --frozen --project backend python -m compileall -q backend/src backend/scripts
+        run: uv run --python 3.12 --no-sync --project backend python -m compileall -q backend/src backend/scripts
 
       - name: Initialize isolated test database and canonical districts
         run: |
-          uv run --frozen --project backend python - <<'PY'
+          uv run --python 3.12 --no-sync --project backend python - <<'PY'
           import os
           from urllib.parse import urlparse
 
@@ -120,7 +121,7 @@ jobs:
 
       - name: Run required backend tests
         run: |
-          uv run --frozen --project backend --with pytest --with pytest-asyncio pytest -q \
+          uv run --python 3.12 --no-sync --project backend pytest -q \
             backend/tests/test_audit_security_regressions.py \
             backend/tests/test_database_safety.py \
             backend/tests/test_stgnn_live_dataset.py \
@@ -173,9 +174,9 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [[ "$BASE_SHA" =~ ^0+$ ]]; then
-            git diff --check "${GITHUB_SHA}^" "${GITHUB_SHA}"
+            git diff --check HEAD^ HEAD
           else
-            git diff --check "${BASE_SHA}...${GITHUB_SHA}"
+            git diff --check "${BASE_SHA}...HEAD"
           fi
 
       - name: Reject committed environment files

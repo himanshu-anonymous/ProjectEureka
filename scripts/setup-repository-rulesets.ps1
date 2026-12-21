@@ -42,6 +42,7 @@ $definitions = @(
                     require_code_owner_review = $false
                     require_last_push_approval = $false
                     required_review_thread_resolution = $false
+                    allowed_merge_methods = @("squash", "rebase")
                 }
             },
             @{
@@ -184,6 +185,10 @@ foreach ($definition in $definitions) {
     if ($pullRequestRule) {
         if ($pullRequestRule.parameters.required_approving_review_count -lt 1 -or $pullRequestRule.parameters.dismiss_stale_reviews_on_push -ne $true) {
             throw "Main branch pull request review requirements were not verified."
+        }
+        $allowedMergeMethods = @($pullRequestRule.parameters.allowed_merge_methods)
+        if ($allowedMergeMethods.Count -ne 2 -or $allowedMergeMethods -notcontains "squash" -or $allowedMergeMethods -notcontains "rebase" -or $allowedMergeMethods -contains "merge") {
+            throw "Main branch merge methods were not restricted to squash and rebase."
         }
     }
 
