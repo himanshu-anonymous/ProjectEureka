@@ -259,9 +259,74 @@ def test_celery_ml_inference_routing_and_cli_parser():
     assert routes["eureka.copilot.evidence_index.*"]["queue"] == "ml_inference"
     assert routes["eureka.scoring.scoring_tasks.*"]["queue"] == "processor"
 
-    args = parse_args(["--target-dir", "/tmp/models", "--models", "muril,embeddings", "--export-stgnn"])
+    args = parse_args(["--target-dir", "/tmp/models", "--models", "muril,embeddings", "--export-stgnn", "--sentiment-model", "cardiffnlp/twitter-xlm-roberta-base-sentiment"])
     assert str(args.target_dir).endswith("models")
     assert args.export_stgnn is True
+    assert args.muril_model_id == "cardiffnlp/twitter-xlm-roberta-base-sentiment"
+
+
+def test_onnx_sentiment_xlmr_without_token_type_ids_and_multilingual_lang_detection(tmp_path, monkeypatch):
+    clear_session_cache()
+    bundle_dir = tmp_path / "xlmr"
+    _create_dummy_bundle(
+        bundle_dir,
+        manifest={
+            "model": "xlm-roberta-sentiment-onnx-int8",
+            "model_id": "cardiffnlp/twitter-xlm-roberta-base-sentiment",
+            "model_file": "model.onnx",
+            "tokenizer_file": "tokenizer.json",
+            "pad_token": "<pad>",
+            "pad_id": 1,
+            "id2label": {"0": "negative", "1": "neutral", "2": "positive"},
+        },
+    )
+
+    seen_feeds = []
+    seen_loader_kwargs = []
+
+    class XlmrFakeSession:
+        def get_inputs(self):
+            return [_FakeInput("input_ids"), _FakeInput("attention_mask")]
+
+        def run(self, _outputs, feed):
+            seen_feeds.append(dict(feed))
+            assert "token_type_ids" not in feed
+            logits = np.array(
+                [
+                    [-1.0, 0.2, 3.2],   # positive (mr)
+                    [3.1, 0.1, -0.8],   # negative (hi)
+                    [-0.5, 2.8, -0.4],  # neutral (en)
+                ],
+                dtype=np.float32,
+            )
+            return [logits[: feed["input_ids"].shape[0]]]
+
+    fake_tok = _FakeTokenizer()
+    monkeypatch.setattr(
+        "eureka.processor.onnx_muril.create_cpu_session",
+        lambda _p, intra_op_num_threads=None: XlmrFakeSession(),
+    )
+    monkeypatch.setattr(
+        "eureka.processor.onnx_muril.load_hf_tokenizer",
+        lambda _p, **kwargs: seen_loader_kwargs.append(kwargs) or fake_tok,
+    )
+
+    engine = OnnxMurilSentimentEngine(model_dir=bundle_dir, intra_op_num_threads=4)
+    results = engine.analyze_batch(
+        [
+            "महाराष्ट्र शासन विकास कामे यशस्वीपणे पूर्ण झाली आहेत.",
+            "किसानों के लिए राहत राशि नहीं पहुंची और नुकसान हुआ है।",
+            "District collectorate issued routine water supply briefing.",
+        ]
+    )
+    assert seen_loader_kwargs[0]["pad_id"] == 1
+    assert seen_loader_kwargs[0]["pad_token"] == "<pad>"
+    assert len(seen_feeds) == 1
+
+    assert [r["language"] for r in results] == ["mr", "hi", "en"]
+    assert [r["label"] for r in results] == ["positive", "negative", "neutral"]
+    assert all(r["model"] == "xlm-roberta-sentiment-onnx-int8" for r in results)
+    assert all(r["provenance"] == "local_onnx" for r in results)
 
 
 def test_load_hf_tokenizer_supports_v1_compile_api(tmp_path, monkeypatch):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
@@ -23,6 +24,32 @@ logger = logging.getLogger(__name__)
 DEFAULT_MURIL_MODEL_DIR = "/models/muril"
 DEFAULT_MAX_LENGTH = 256
 CANONICAL_LABELS = ("negative", "neutral", "positive")
+_DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+_MARATHI_CHARS = ("ळ", "ऱ", "ऑ", "ॲ")
+_MARATHI_WORDS = {
+    "आहे", "आहेत", "नाही", "नाहीत", "झाले", "झाली", "झाला", "करण्यात",
+    "शासन", "जिल्ह्यातील", "जिल्हा", "येथील", "मध्ये", "मुळे", "आणि", "सर्व",
+}
+_HINDI_WORDS = {
+    "है", "हैं", "नहीं", "और", "के", "की", "को", "में", "लिए", "गई", "गया", "किसानों",
+}
+
+
+def detect_text_language(text: str) -> str:
+    """Detect Marathi ('mr'), Hindi ('hi'), or English ('en') from script and lexicon cues."""
+    cleaned = str(text or "").strip()
+    if not cleaned or not _DEVANAGARI_RE.search(cleaned):
+        return "en"
+    if any(ch in cleaned for ch in _MARATHI_CHARS):
+        return "mr"
+    tokens = set(re.findall(r"[\u0900-\u097F]+", cleaned))
+    mr_hits = len(tokens & _MARATHI_WORDS)
+    hi_hits = len(tokens & _HINDI_WORDS)
+    if mr_hits > hi_hits:
+        return "mr"
+    if hi_hits > mr_hits:
+        return "hi"
+    return "mr"
 
 
 def _softmax(logits: np.ndarray) -> np.ndarray:
@@ -114,6 +141,23 @@ class OnnxMurilSentimentEngine:
             return {int(idx): _normalize_label(label) for idx, label in raw_map.items()}
         return {0: "negative", 1: "neutral", 2: "positive"}
 
+    def _load_padding_config(self, manifest: Dict[str, Any]) -> tuple[int, str]:
+        if "pad_id" in manifest and "pad_token" in manifest:
+            return int(manifest["pad_id"]), str(manifest["pad_token"])
+        tok_cfg = self.model_dir / "tokenizer_config.json"
+        if tok_cfg.is_file():
+            cfg = json.loads(tok_cfg.read_text(encoding="utf-8"))
+            pad_tok = cfg.get("pad_token")
+            if isinstance(pad_tok, dict):
+                pad_tok = pad_tok.get("content")
+            if pad_tok == "<pad>":
+                return 1, "<pad>"
+            if pad_tok == "[PAD]":
+                return 0, "[PAD]"
+        if "xlm" in str(manifest.get("model_id", "")).lower() or "roberta" in str(manifest.get("model", "")).lower():
+            return 1, "<pad>"
+        return 0, "[PAD]"
+
     def _ensure_loaded(self) -> None:
         if self._session is not None and self._tokenizer is not None:
             return
@@ -121,16 +165,17 @@ class OnnxMurilSentimentEngine:
             if self._session is not None and self._tokenizer is not None:
                 return
             model_path, tokenizer_path, manifest = self._resolve_artifacts()
+            pad_id, pad_token = self._load_padding_config(manifest)
             tokenizer = load_hf_tokenizer(
                 tokenizer_path,
                 max_length=self.max_length,
-                pad_id=0,
-                pad_token="[PAD]",
+                pad_id=pad_id,
+                pad_token=pad_token,
             )
             if hasattr(tokenizer, "enable_truncation"):
                 tokenizer.enable_truncation(max_length=self.max_length)
             if hasattr(tokenizer, "enable_padding"):
-                tokenizer.enable_padding(pad_id=0, pad_token="[PAD]")
+                tokenizer.enable_padding(pad_id=pad_id, pad_token=pad_token)
             session = create_cpu_session(
                 model_path,
                 intra_op_num_threads=self.intra_op_num_threads,
@@ -181,12 +226,15 @@ class OnnxMurilSentimentEngine:
             "language": lang,
         }
 
-    def analyze_batch(self, texts: Sequence[str], lang: str = "mr") -> List[Dict[str, Any]]:
-        """Run batched ONNX MuRIL inference across Marathi, Hindi, and English texts."""
+    def analyze_batch(self, texts: Sequence[str], lang: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Run batched ONNX sentiment inference across Marathi, Hindi, and English texts."""
         text_list = [str(t or "").strip() for t in texts]
         if not text_list:
             return []
         self._ensure_loaded()
+
+        explicit_lang = lang.strip().lower() if lang and lang.strip().lower() not in {"", "auto"} else None
+        resolved_langs = [explicit_lang or detect_text_language(text) for text in text_list]
 
         results: List[Optional[Dict[str, Any]]] = [None] * len(text_list)
         non_empty_indices = [idx for idx, text in enumerate(text_list) if text]
@@ -199,7 +247,7 @@ class OnnxMurilSentimentEngine:
                     "polarity_score": 0.0,
                     "model": self._model_name,
                     "provenance": "local_onnx",
-                    "language": lang,
+                    "language": resolved_langs[idx],
                 }
 
         if non_empty_indices:
@@ -209,10 +257,10 @@ class OnnxMurilSentimentEngine:
             logits = np.asarray(raw_outputs[0], dtype=np.float64)
             probs_batch = _softmax(logits)
             for out_pos, orig_idx in enumerate(non_empty_indices):
-                results[orig_idx] = self._format_prediction(probs_batch[out_pos], lang=lang)
+                results[orig_idx] = self._format_prediction(probs_batch[out_pos], lang=resolved_langs[orig_idx])
 
         return [item for item in results if item is not None]
 
-    def analyze(self, text: str, lang: str = "mr") -> Dict[str, Any]:
-        """Run single-text ONNX MuRIL inference."""
+    def analyze(self, text: str, lang: Optional[str] = None) -> Dict[str, Any]:
+        """Run single-text ONNX sentiment inference."""
         return self.analyze_batch([text], lang=lang)[0]
