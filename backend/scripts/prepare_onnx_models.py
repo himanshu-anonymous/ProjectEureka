@@ -13,7 +13,8 @@ from typing import Any, Dict, Iterable, List, Optional
 
 logger = logging.getLogger("prepare_onnx_models")
 
-DEFAULT_MURIL_MODEL_ID = "google/muril-base-cased"
+DEFAULT_SENTIMENT_MODEL_ID = "cardiffnlp/twitter-xlm-roberta-base-sentiment"
+DEFAULT_MURIL_MODEL_ID = DEFAULT_SENTIMENT_MODEL_ID
 DEFAULT_EMBEDDINGS_MODEL_ID = "intfloat/multilingual-e5-base"
 
 
@@ -51,10 +52,10 @@ def _quantize_onnx_int8(fp32_path: Path, int8_path: Path) -> None:
 
 def export_muril_onnx(
     target_dir: Path,
-    model_id: str = DEFAULT_MURIL_MODEL_ID,
+    model_id: str = DEFAULT_SENTIMENT_MODEL_ID,
     opset: int = 17,
 ) -> Path:
-    """Export and INT8-quantize MuRIL sentiment classifier to ONNX + tokenizer.json."""
+    """Export and INT8-quantize the multilingual sentiment classifier to ONNX + tokenizer.json."""
     import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
@@ -63,9 +64,9 @@ def export_muril_onnx(
     fp32_path = out_dir / "model.fp32.onnx"
     int8_path = out_dir / "model.onnx"
 
-    logger.info("Loading MuRIL sequence classifier %s...", model_id)
+    logger.info("Loading sequence classifier %s...", model_id)
     tokenizer = AutoTokenizer.from_pretrained(model_id)
-    model = AutoModelForSequenceClassification.from_pretrained(model_id, num_labels=3)
+    model = AutoModelForSequenceClassification.from_pretrained(model_id)
     model.eval()
     tokenizer.save_pretrained(str(out_dir))
 
@@ -95,21 +96,27 @@ def export_muril_onnx(
         )
 
     _quantize_onnx_int8(fp32_path, int8_path)
-    fp32_path.unlink(missing_ok=True)
+    for leftover in out_dir.glob("model.fp32.onnx*"):
+        leftover.unlink(missing_ok=True)
 
     id2label = getattr(model.config, "id2label", None) or {
         0: "negative",
         1: "neutral",
         2: "positive",
     }
+    pad_token = tokenizer.pad_token or ("[PAD]" if "bert" in model_id.lower() and "roberta" not in model_id.lower() else "<pad>")
+    pad_id = int(tokenizer.pad_token_id) if tokenizer.pad_token_id is not None else 0
+    model_tag = "xlm-roberta-sentiment-onnx-int8" if "xlm" in model_id.lower() else "muril-onnx-int8"
     return write_manifest(
         out_dir,
         {
-            "model": "muril-onnx-int8",
+            "model": model_tag,
             "model_id": model_id,
             "model_file": int8_path.name,
             "tokenizer_file": "tokenizer.json",
             "quantization": "int8",
+            "pad_token": pad_token,
+            "pad_id": pad_id,
             "id2label": {str(k): str(v) for k, v in id2label.items()},
             "sha256": {
                 int8_path.name: sha256_file(int8_path),
@@ -160,7 +167,8 @@ def export_embeddings_onnx(
         )
 
     _quantize_onnx_int8(fp32_path, int8_path)
-    fp32_path.unlink(missing_ok=True)
+    for leftover in out_dir.glob("model.fp32.onnx*"):
+        leftover.unlink(missing_ok=True)
 
     hidden_size = int(getattr(model.config, "hidden_size", 768))
     return write_manifest(
@@ -271,7 +279,14 @@ def parse_args(argv: Optional[Iterable[str]] = None) -> argparse.Namespace:
         default=None,
         help="Optional PyTorch checkpoint (.pt) to load prior to exporting stgnn_model.onnx.",
     )
-    parser.add_argument("--muril-model-id", type=str, default=DEFAULT_MURIL_MODEL_ID)
+    parser.add_argument(
+        "--sentiment-model",
+        "--muril-model-id",
+        dest="muril_model_id",
+        type=str,
+        default=DEFAULT_SENTIMENT_MODEL_ID,
+        help="HuggingFace model ID or local path for 3-class sentiment export.",
+    )
     parser.add_argument("--embeddings-model-id", type=str, default=DEFAULT_EMBEDDINGS_MODEL_ID)
     parser.add_argument("--opset", type=int, default=17)
     return parser.parse_args(list(argv) if argv is not None else None)
