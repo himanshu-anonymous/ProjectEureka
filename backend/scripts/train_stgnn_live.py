@@ -289,6 +289,9 @@ def train_walk_forward_stgnn(args: argparse.Namespace) -> Dict[str, Any]:
     sample_ei = torch.tensor(dataset.edge_index, dtype=torch.long)
     sample_ew = torch.tensor(dataset.edge_weight, dtype=torch.float32)
     with torch.no_grad():
+        export_kwargs = {}
+        if "dynamo" in __import__("inspect").signature(torch.onnx.export).parameters:
+            export_kwargs["dynamo"] = False
         torch.onnx.export(
             export_model,
             (sample_x, sample_ei, sample_ew),
@@ -298,6 +301,7 @@ def train_walk_forward_stgnn(args: argparse.Namespace) -> Dict[str, Any]:
             dynamic_axes={"edge_index": {1: "num_edges"}, "edge_weight": {0: "num_edges"}},
             opset_version=17,
             do_constant_folding=True,
+            **export_kwargs,
         )
 
     mean_stgnn_rmse = round(float(np.mean([f["stgnn_test_metrics"]["rmse"] for f in fold_reports])), 4)
