@@ -27,10 +27,51 @@ export interface ResolvedOfficer {
   division?: string;
 }
 
+const DIVISION_NORMALIZE_MAP: Record<string, string> = {
+  konkan: 'Konkan',
+  'div-kon': 'Konkan',
+  director_konkan: 'Konkan',
+  mumbai: 'Mumbai',
+  'div-mum': 'Mumbai',
+  pune: 'Pune',
+  'div-pun': 'Pune',
+  kolhapur: 'Kolhapur',
+  'div-kol': 'Kolhapur',
+  latur: 'Latur',
+  'div-lat': 'Latur',
+  'chhatrapati sambhajinagar': 'Chhatrapati Sambhajinagar',
+  'chhatrapati-sambhajinagar': 'Chhatrapati Sambhajinagar',
+  sambhajinagar: 'Chhatrapati Sambhajinagar',
+  aurangabad: 'Chhatrapati Sambhajinagar',
+  'div-csn': 'Chhatrapati Sambhajinagar',
+  nashik: 'Nashik',
+  'div-nsk': 'Nashik',
+  amravati: 'Amravati',
+  'div-amt': 'Amravati',
+  nagpur: 'Nagpur',
+  'div-ngp': 'Nagpur',
+};
+
+function normalizeDivisionClaim(rawDivision?: unknown, fallbackDistrict?: string): string | undefined {
+  const raw = typeof rawDivision === 'string' ? rawDivision.trim() : '';
+  const lowered = raw.toLowerCase();
+  if (raw && lowered !== 'all' && lowered !== 'all maharashtra' && lowered !== 'maharashtra') {
+    return DIVISION_NORMALIZE_MAP[lowered] || raw;
+  }
+  if (fallbackDistrict) {
+    const meta = lookupDistrictMeta(fallbackDistrict);
+    if (meta.division && meta.division !== 'Maharashtra') {
+      return meta.division;
+    }
+  }
+  return undefined;
+}
+
 async function fetchBackendTokenFromApi(officer: {
   username: string;
   role: string;
   district_code?: string;
+  division?: string;
 }): Promise<string | null> {
   try {
     const tokenRes = await fetch(getBackendEndpoint('api/v1/auth/token'), {
@@ -40,6 +81,7 @@ async function fetchBackendTokenFromApi(officer: {
         username: officer.username,
         role: officer.role,
         district_code: officer.district_code || null,
+        division: officer.division || null,
       }),
       signal: AbortSignal.timeout(3000),
     });
@@ -52,11 +94,17 @@ async function fetchBackendTokenFromApi(officer: {
   return null;
 }
 
-async function createDirectBackendToken(officer: { username: string; role: string; district_code?: string }): Promise<string> {
+async function createDirectBackendToken(officer: {
+  username: string;
+  role: string;
+  district_code?: string;
+  division?: string;
+}): Promise<string> {
   return await new SignJWT({
     sub: officer.username,
     role: officer.role,
     district_code: officer.district_code || null,
+    division: officer.division || null,
   })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
@@ -76,14 +124,19 @@ async function resolveOfficerAndToken(
     try {
       const { payload } = await jwtVerify(cookieBackendToken, encodedFastApiSecret);
       if (payload && payload.sub && payload.role) {
-        const officer: ResolvedOfficer = {
-          username: String(payload.sub),
-          role: String(payload.role),
-          district_code: payload.district_code ? String(payload.district_code) : undefined,
-          district: payload.district ? String(payload.district) : undefined,
-          division: payload.division ? String(payload.division) : undefined,
-        };
-        return { token: cookieBackendToken, officer };
+        const roleStr = String(payload.role);
+        const divisionStr = payload.division ? String(payload.division) : undefined;
+        // Re-mint stale Division Head cookies that lack a division claim.
+        if (roleStr !== 'Division Head' || divisionStr) {
+          const officer: ResolvedOfficer = {
+            username: String(payload.sub),
+            role: roleStr,
+            district_code: payload.district_code ? String(payload.district_code) : undefined,
+            district: payload.district ? String(payload.district) : undefined,
+            division: divisionStr,
+          };
+          return { token: cookieBackendToken, officer };
+        }
       }
     } catch {}
   }
@@ -108,12 +161,15 @@ async function resolveOfficerAndToken(
         districtCode = meta.code;
       }
     }
+    const normalizedDivision =
+      normalizeDivisionClaim(u.division, rawDistrict) ||
+      (role === 'Division Head' ? 'Konkan' : undefined);
     return {
       username: u.username || 'officer',
       role,
       district_code: districtCode,
       district: rawDistrict || 'Mumbai City',
-      division: u.division || 'Konkan',
+      division: normalizedDivision,
     };
   }
 

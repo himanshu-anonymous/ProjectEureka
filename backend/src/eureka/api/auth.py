@@ -16,7 +16,12 @@ from passlib.context import CryptContext
 from pydantic import BaseModel
 
 from eureka.core.config import get_settings
-from eureka.core.reference_data import DISTRICTS, DIVISIONS, validate_district_code
+from eureka.core.reference_data import (
+    DISTRICTS,
+    DIVISIONS,
+    REVENUE_DIVISIONS,
+    validate_district_code,
+)
 from eureka.models.enums import UserRole
 
 settings = get_settings()
@@ -49,9 +54,65 @@ for _div_code, _div_name, _div_mr, _hq, _lbl in DIVISIONS:
     _codes = {d[0] for d in DISTRICTS if d[1] == _div_code}
     _DIVISION_DISTRICTS[_div_code.lower()] = set(_codes)
     _DIVISION_DISTRICTS[_div_name.lower()] = set(_codes)
+for _rev_name, _rev_codes in REVENUE_DIVISIONS.items():
+    _DIVISION_DISTRICTS.setdefault(_rev_name.lower(), set()).update(_rev_codes)
 _DIVISION_DISTRICTS.setdefault("div-kon", set()).update({"MH-01", "MH-02", "MH-12"})
 _DIVISION_DISTRICTS.setdefault("konkan", set()).update({"MH-01", "MH-02", "MH-12"})
 _DIVISION_DISTRICTS["director_konkan"] = set(_DIVISION_DISTRICTS["konkan"])
+
+_DISTRICT_TO_REVENUE_DIVISION: Dict[str, str] = {
+    code: rev_name
+    for rev_name, codes in REVENUE_DIVISIONS.items()
+    for code in codes
+}
+
+_DIVISION_CANONICAL_NAMES: Dict[str, str] = {}
+for _div_code, _div_name, *_rest in DIVISIONS:
+    _DIVISION_CANONICAL_NAMES[_div_code.lower()] = _div_name
+    _DIVISION_CANONICAL_NAMES[_div_name.lower()] = _div_name
+for _rev_name in REVENUE_DIVISIONS:
+    _DIVISION_CANONICAL_NAMES[_rev_name.lower()] = _rev_name
+_DIVISION_CANONICAL_NAMES["director_konkan"] = "Konkan"
+
+
+def resolve_division_district_codes(division: Optional[str]) -> List[str]:
+    """Return ordered canonical MH-XX district codes belonging to a division claim."""
+    div_key = (division or "").strip().lower()
+    if not div_key:
+        return []
+    allowed = _DIVISION_DISTRICTS.get(div_key)
+    if not allowed:
+        return []
+    return [d[0] for d in DISTRICTS if d[0] in allowed]
+
+
+def normalize_division_claim(
+    division: Optional[str],
+    role: UserRole,
+    district_code: Optional[str] = None,
+    username: Optional[str] = None,
+) -> Optional[str]:
+    """Normalize or infer a canonical division claim for division-scoped tokens."""
+    raw = (division or "").strip()
+    if raw and raw.lower() not in {"all", "all maharashtra", "maharashtra"}:
+        canonical = _DIVISION_CANONICAL_NAMES.get(raw.lower())
+        if canonical:
+            return canonical
+        return raw
+    if role != UserRole.DIVISION_HEAD:
+        return None
+    if district_code:
+        try:
+            code = validate_district_code(district_code)
+            if code in _DISTRICT_TO_REVENUE_DIVISION:
+                return _DISTRICT_TO_REVENUE_DIVISION[code]
+        except Exception:
+            pass
+    uname = (username or "").strip().lower()
+    for key, canonical in _DIVISION_CANONICAL_NAMES.items():
+        if key in uname:
+            return canonical
+    return None
 
 
 def parse_user_role(role_str: str) -> UserRole:

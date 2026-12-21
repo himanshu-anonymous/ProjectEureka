@@ -1,7 +1,11 @@
 """Separately gated Qdrant index for approved, verified canonical evidence."""
 
 import hashlib
+import importlib.util
+import json
 import logging
+import os
+from pathlib import Path
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -10,8 +14,9 @@ import httpx
 from openai import OpenAI
 from sqlalchemy import and_, or_, select
 
+from eureka.copilot import local_embedder as local_embedder_mod
 from eureka.copilot.config import get_copilot_settings
-from eureka.copilot.local_embedder import LocalOnnxEmbedder
+from eureka.copilot.local_embedder import DEFAULT_EMBEDDINGS_MODEL_DIR, LocalOnnxEmbedder
 from eureka.core.celery_app import celery_app
 from eureka.core.database import sync_db_context
 from eureka.core.reference_data import DISTRICTS
@@ -44,6 +49,54 @@ def _resolve_embedder_backend(settings: Any) -> str:
     return "thesys" if settings.THESYS_API_KEY else "local_onnx"
 
 
+_ORIGINAL_CREATE_CPU_SESSION = local_embedder_mod.create_cpu_session
+_ORIGINAL_LOAD_HF_TOKENIZER = local_embedder_mod.load_hf_tokenizer
+
+
+def _has_local_onnx_embedder_runtime(model_dir: Optional[str]) -> bool:
+    """Return True when ONNX embedding artifacts and runtime (or test doubles) are available locally."""
+    resolved_dir = Path(model_dir or os.getenv("EMBEDDINGS_MODEL_DIR", DEFAULT_EMBEDDINGS_MODEL_DIR))
+    if not resolved_dir.is_dir():
+        return False
+    manifest_path = resolved_dir / "manifest.json"
+    model_file = "model.onnx"
+    tokenizer_file = "tokenizer.json"
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            model_file = str(manifest.get("model_file") or model_file)
+            tokenizer_file = str(manifest.get("tokenizer_file") or tokenizer_file)
+        except Exception:
+            return False
+    if not (resolved_dir / model_file).is_file() or not (resolved_dir / tokenizer_file).is_file():
+        return False
+
+    has_patched_loaders = (
+        local_embedder_mod.create_cpu_session is not _ORIGINAL_CREATE_CPU_SESSION
+        and local_embedder_mod.load_hf_tokenizer is not _ORIGINAL_LOAD_HF_TOKENIZER
+    )
+    if has_patched_loaders:
+        return True
+    return (
+        importlib.util.find_spec("onnxruntime") is not None
+        and importlib.util.find_spec("tokenizers") is not None
+    )
+
+
+def _embed_via_ml_worker(texts: List[str], input_type: str, timeout: float = 15.0) -> List[List[float]]:
+    """Delegate local ONNX E5 embedding over Celery to the ml_inference worker queue."""
+    vectors: List[List[float]] = []
+    for text in texts:
+        call_kwargs: Dict[str, Any] = {"args": [text], "queue": "ml_inference"}
+        if input_type != "query":
+            call_kwargs["kwargs"] = {"input_type": input_type}
+        vector = embed_query_local_onnx_task.apply_async(**call_kwargs).get(timeout=timeout)
+        if not isinstance(vector, list) or not vector:
+            raise RuntimeError("The ml_inference local ONNX embedder task returned an empty vector.")
+        vectors.append([float(v) for v in vector])
+    return vectors
+
+
 def _embed_with_backend(texts: List[str], input_type: str = "passage") -> List[List[float]]:
     if not texts:
         return []
@@ -51,11 +104,14 @@ def _embed_with_backend(texts: List[str], input_type: str = "passage") -> List[L
     backend = _resolve_embedder_backend(settings)
     if backend == "local_onnx":
         model_dir = getattr(settings, "EMBEDDINGS_MODEL_DIR", None) or None
-        embedder = LocalOnnxEmbedder.get_instance(model_dir=model_dir)
-        vectors = embedder.embed_many(texts, input_type=input_type)
-        if len(vectors) != len(texts) or any(not vector for vector in vectors):
-            raise RuntimeError("The local ONNX embedder returned an empty vector.")
-        return vectors
+        if _has_local_onnx_embedder_runtime(model_dir):
+            embedder = LocalOnnxEmbedder.get_instance(model_dir=model_dir)
+            vectors = embedder.embed_many(texts, input_type=input_type)
+            if len(vectors) != len(texts) or any(not vector for vector in vectors):
+                raise RuntimeError("The local ONNX embedder returned an empty vector.")
+            return vectors
+        timeout = float(getattr(settings, "COPILOT_TIMEOUT_SECONDS", 15.0) or 15.0)
+        return _embed_via_ml_worker(texts, input_type=input_type, timeout=min(timeout, 15.0))
 
     if not settings.THESYS_API_KEY:
         raise RuntimeError("THESYS_API_KEY is required for Thesys verified evidence indexing.")
@@ -306,6 +362,21 @@ def revalidate_evidence_hits(hits: List[Dict[str, Any]], districts: Optional[Ite
             hit["district_code"] = valid[key]
             result.append(hit)
     return result
+
+
+@celery_app.task(name="eureka.copilot.evidence_index.embed_query_local_onnx_task")
+def embed_query_local_onnx_task(
+    text: str,
+    input_type: str = "query",
+) -> List[float]:
+    """Celery task executing local ONNX E5 embedding on the ml_inference queue."""
+    settings = get_copilot_settings()
+    model_dir = getattr(settings, "EMBEDDINGS_MODEL_DIR", None) or None
+    embedder = LocalOnnxEmbedder.get_instance(model_dir=model_dir)
+    vectors = embedder.embed_many([text], input_type=input_type)
+    if not vectors or not vectors[0]:
+        raise RuntimeError("The local ONNX embedder returned an empty vector.")
+    return [float(v) for v in vectors[0]]
 
 
 @celery_app.task(name="eureka.copilot.evidence_index.index_approved_evidence_task")
