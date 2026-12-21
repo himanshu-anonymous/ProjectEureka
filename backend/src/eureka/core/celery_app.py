@@ -37,6 +37,7 @@ celery_app = Celery(
         "eureka.hermes.drafting_tasks",
         "eureka.ingestion.rss_connector",
         "eureka.ingestion.whisper_stt",
+        "eureka.alerts.rules_engine",
     ],
 )
 
@@ -80,6 +81,7 @@ celery_app.conf.task_routes = {
     "eureka.copilot.evidence_index.*": {"queue": "ml_inference", "routing_key": "ml_inference"},
     "eureka.scoring.scoring_tasks.*": {"queue": "processor", "routing_key": "processor"},
     "eureka.tasks.scoring_tasks.*": {"queue": "processor", "routing_key": "processor"},
+    "eureka.alerts.rules_engine.*": {"queue": "processor", "routing_key": "processor"},
     "eureka.conclusion.outbox_worker.*": {"queue": "outbox", "routing_key": "outbox"},
     "eureka.tasks.outbox_tasks.*": {"queue": "outbox", "routing_key": "outbox"},
     "eureka.workers.extraction_tasks.*": {"queue": "processor", "routing_key": "processor"},
@@ -119,5 +121,10 @@ celery_app.conf.beat_schedule = {
         "task": "eureka.ingestion.rss_connector.poll_rss_feeds_task",
         "schedule": float(settings.RSS_POLL_INTERVAL_SECONDS),
         "options": {"queue": "quad_ingestion"},
+    },
+    "evaluate-governance-alerts-every-5m": {
+        "task": "eureka.alerts.rules_engine.evaluate_alert_rules_task",
+        "schedule": 300.0,
+        "options": {"queue": "processor"},
     },
 }

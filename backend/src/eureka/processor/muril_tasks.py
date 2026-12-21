@@ -11,6 +11,7 @@ from eureka.core.config import get_settings
 from eureka.core.database import sync_db_context
 from eureka.models.entities import CanonicalEvent, OutboxEvent
 from eureka.models.enums import AggregateType, OutboxEventStatus
+from eureka.processor.guardrails import MlPolicyGuardrail, scrub_pii
 from eureka.processor.muril_head import MuRILSentimentPipeline
 from eureka.processor.onnx_muril import OnnxMurilSentimentEngine
 
@@ -42,6 +43,9 @@ def process_muril_sentiment_task(self, canonical_event_id: str) -> Dict[str, Any
             return {"status": "error", "message": "CanonicalEvent not found"}
 
         lang_code = canonical.primary_language.value if hasattr(canonical.primary_language, "value") else str(canonical.primary_language)
+        guardrail = MlPolicyGuardrail()
+        scrubbed_summary, summary_pii_flags = scrub_pii(canonical.summary)
+
         if onnx_enabled:
             try:
                 engine = OnnxMurilSentimentEngine.get_instance()
@@ -64,38 +68,60 @@ def process_muril_sentiment_task(self, canonical_event_id: str) -> Dict[str, Any
                     "canonical_id": canonical_event_id,
                     "provenance": "local_onnx",
                 }
-            sentiment_label = onnx_result["label"]
-            polarity_score = float(onnx_result["polarity_score"])
-            confidence = float(onnx_result["score"])
-            model_name = onnx_result["model"]
-            provenance = onnx_result["provenance"]
+            guarded = guardrail.apply(onnx_result, source_text=canonical.summary)
+            sentiment_label = guarded["label"]
+            polarity_score = float(guarded["polarity_score"])
+            confidence = float(guarded["score"])
+            model_name = guarded["model"]
+            provenance = guarded["provenance"]
         else:
             result = MuRILSentimentPipeline.analyze(canonical.summary, lang=lang_code)
-            sentiment_label = result.label
-            polarity_score = result.polarity_score
-            confidence = result.confidence
-            model_name = "muril-lexicon"
-            provenance = "lexicon_fallback"
+            guarded = guardrail.apply(
+                {
+                    "label": result.label,
+                    "score": result.confidence,
+                    "polarity_score": result.polarity_score,
+                    "model": "muril-lexicon",
+                    "provenance": "lexicon_fallback",
+                    "language": result.language,
+                },
+                source_text=canonical.summary,
+            )
+            sentiment_label = guarded["label"]
+            polarity_score = float(guarded["polarity_score"])
+            confidence = float(guarded["score"])
+            model_name = guarded["model"]
+            provenance = guarded["provenance"]
+
+        guardrail_flags = sorted(set(guarded.get("guardrail_flags", []) + summary_pii_flags))
+        requires_human_review = bool(guarded.get("requires_human_review", False))
+        abstained = bool(guarded.get("abstained", False))
+        policy_version = str(guarded.get("policy_version", guardrail.policy_version))
+        decision_reason = str(guarded.get("decision_reason", ""))
 
         canonical.sentiment_label = sentiment_label
         canonical.sentiment_score = polarity_score
         canonical.last_updated_at = datetime.now(timezone.utc)
 
-        # Emit OutboxEvent to update Neo4j node
+        # Emit OutboxEvent to update Neo4j node (PII-scrubbed summary)
         outbox = OutboxEvent(
             id=uuid.uuid4(),
             aggregate_type=AggregateType.CANONICAL_EVENT,
             aggregate_id=str(canonical.id),
             event_type="UPDATED",
             payload={
-                "title": canonical.title,
-                "summary": canonical.summary,
+                "title": scrub_pii(canonical.title)[0],
+                "summary": scrubbed_summary,
                 "sentiment_label": sentiment_label,
                 "sentiment_score": polarity_score,
                 "status": canonical.status.value if hasattr(canonical.status, "value") else str(canonical.status),
                 "last_updated_at": canonical.last_updated_at.isoformat(),
                 "model": model_name,
                 "provenance": provenance,
+                "requires_human_review": requires_human_review,
+                "abstained": abstained,
+                "policy_version": policy_version,
+                "guardrail_flags": guardrail_flags,
             },
             status=OutboxEventStatus.PENDING,
             created_at=datetime.now(timezone.utc),
@@ -104,12 +130,13 @@ def process_muril_sentiment_task(self, canonical_event_id: str) -> Dict[str, Any
         session.commit()
 
         logger.info(
-            "CanonicalEvent %s classified (%s): %s (polarity: %.3f, confidence: %.2f)",
+            "CanonicalEvent %s classified (%s): %s (polarity: %.3f, confidence: %.2f, review=%s)",
             canonical_event_id,
             provenance,
             sentiment_label,
             polarity_score,
             confidence,
+            requires_human_review,
         )
 
         return {
@@ -120,4 +147,9 @@ def process_muril_sentiment_task(self, canonical_event_id: str) -> Dict[str, Any
             "confidence": confidence,
             "model": model_name,
             "provenance": provenance,
+            "abstained": abstained,
+            "requires_human_review": requires_human_review,
+            "policy_version": policy_version,
+            "guardrail_flags": guardrail_flags,
+            "decision_reason": decision_reason,
         }

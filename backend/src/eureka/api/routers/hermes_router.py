@@ -3,11 +3,11 @@
 import uuid
 import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Generator, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import Session, selectinload
 
 from eureka.api.auth import TokenData, get_current_user, require_roles
 from eureka.core.config import get_settings
@@ -25,6 +25,7 @@ from eureka.hermes.dm_pipeline_manager import (
     MAHARASHTRA_DIVISIONS,
     DISTRICT_LOOKUP,
 )
+from eureka.hermes.feedback_loop import compute_rebuttal_feedback_loop
 from eureka.hermes.orchestrator import get_hermes_orchestrator
 from eureka.llm.multilingual_translator import translate_and_normalize_indic
 from eureka.models.entities import CanonicalEvent, FactCheckTicket, HumanReviewAction
@@ -449,6 +450,43 @@ async def get_hermes_stats():
         "is_live_data": False,
         "authority": "DGIPR Maha-Command Center, Mantralaya",
     }
+
+
+def get_sync_db() -> Generator[Session, None, None]:
+    """Yield a transactional sync DB session for feedback-loop queries."""
+    with sync_db_context() as session:
+        yield session
+
+
+@router.get("/feedback-loop", summary="Post-Rebuttal Sentiment Feedback Loop Deltas")
+def get_rebuttal_feedback_loop(
+    district_code: Optional[str] = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_sync_db),
+    current_user: TokenData = Depends(
+        require_roles(
+            [
+                UserRole.DG_STATE_ADMIN,
+                UserRole.DIVISION_HEAD,
+                UserRole.DISTRICT_COLLECTOR,
+                UserRole.DIO_DESK,
+            ]
+        )
+    ),
+) -> Dict[str, Any]:
+    """Return 24h and 72h post-rebuttal district sentiment deltas scoped to user role."""
+    scoped_districts = (
+        [_canonical_district_for_user(current_user, district_code)]
+        if district_code
+        else _allowed_district_codes(current_user)
+    )
+    return compute_rebuttal_feedback_loop(
+        db,
+        district_codes=scoped_districts,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.get("/districts", summary="Query All 36 Maharashtra Districts Database Data")

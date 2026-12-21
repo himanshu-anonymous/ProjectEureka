@@ -171,6 +171,22 @@ class Settings(BaseSettings):
         default=600,
         description="Interval in seconds for scheduled RSS feed polling.",
     )
+    ML_CONFIDENCE_THRESHOLD: float = Field(
+        default=0.55,
+        description="Confidence threshold below which ML sentiment predictions abstain for human review.",
+    )
+    ALERT_NEGATIVE_RATIO_THRESHOLD: float = Field(
+        default=0.60,
+        description="Rolling negative event ratio threshold for district sentiment spike alerts.",
+    )
+    ALERT_LOOKBACK_HOURS: int = Field(
+        default=24,
+        description="Rolling window in hours for custom governance alert evaluation.",
+    )
+    ALERT_SLA_WARNING_MINUTES: int = Field(
+        default=70,
+        description="Open rumor age in minutes before flagging 90-minute SLA breach risk.",
+    )
     SEMIF_OPENJEV_ENDPOINT: Optional[str] = Field(default=None)
     TRITON_SERVER_URL: str = Field(default="localhost:8001", description="Triton inference server gRPC endpoint")
     TRITON_ENABLED: bool = Field(default=True, description="Enable Triton gRPC inference offload")
