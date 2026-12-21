@@ -7,6 +7,7 @@ import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { getDistrictName } from '@/lib/dataLocalization';
 import { OCRFilterPills } from './OCRFilterPills';
 import { OCRFeedItem } from './OCRFeedItem';
+import { PrintClippingIntakeModal } from '@/components/ingestion/PrintClippingIntakeModal';
 
 export const OCRFeed: React.FC = () => {
   const {
@@ -31,6 +32,7 @@ export const OCRFeed: React.FC = () => {
   const [filterBySelectedDistrict, setFilterBySelectedDistrict] = useState<boolean>(false);
   const [autoStream, setAutoStream] = useState<boolean>(false);
   const [isSimulating, setIsSimulating] = useState<boolean>(false);
+  const [intakeModalOpen, setIntakeModalOpen] = useState<boolean>(false);
 
   // Auto-stream simulation effect
   useEffect(() => {
@@ -112,6 +114,15 @@ export const OCRFeed: React.FC = () => {
                 ? (language === 'mr' ? 'स्वयंचलित प्रवाह: सुरू' : 'Auto Stream: ON')
                 : (language === 'mr' ? 'स्वयंचलित प्रवाह: बंद' : 'Auto Stream: OFF')}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIntakeModalOpen(true)}
+            className="flex items-center gap-1 px-2.5 py-1 border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 rounded text-[11px] font-semibold transition-colors shadow-2xs cursor-pointer"
+          >
+            <MaterialIcon name="image" size="xs" />
+            <span>{language === 'mr' ? 'कात्रण OCR अपलोड' : 'Upload Clipping (OCR)'}</span>
           </button>
 
           <button
@@ -228,6 +239,11 @@ export const OCRFeed: React.FC = () => {
         </span>
         <span className="font-mono text-emerald-700 font-semibold">{language === 'mr' ? 'पडताळणी अचूकता: ९४.२%' : 'Verification Accuracy: 94.2%'}</span>
       </div>
+
+      <PrintClippingIntakeModal
+        isOpen={intakeModalOpen}
+        onClose={() => setIntakeModalOpen(false)}
+      />
     </div>
   );
 };

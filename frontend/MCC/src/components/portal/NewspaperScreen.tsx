@@ -3,6 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import { PrintClippingIntakeModal } from '@/components/ingestion/PrintClippingIntakeModal';
 
 export interface NewspaperArticle {
   id: string;
@@ -589,6 +590,7 @@ export const NewspaperScreen: React.FC = () => {
   const [zoomLevel, setZoomLevel] = useState<number>(100);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [viewMode, setViewMode] = useState<'broadsheet' | 'clippings'>('broadsheet');
+  const [intakeModalOpen, setIntakeModalOpen] = useState<boolean>(false);
 
   const currentPub = useMemo(() => {
     return NEWSPAPER_PUBLICATIONS.find((p) => p.id === selectedPubId) ?? NEWSPAPER_PUBLICATIONS[0];
@@ -1200,6 +1202,16 @@ export const NewspaperScreen: React.FC = () => {
             <MaterialIcon name="description" size="xs" />
             <span className="hidden sm:inline">{language === 'mr' ? 'मुद्रित करा' : 'Print'}</span>
           </button>
+
+          {/* Upload Print Clipping OCR Button */}
+          <button
+            type="button"
+            onClick={() => setIntakeModalOpen(true)}
+            className="h-9 px-3 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
+          >
+            <MaterialIcon name="image" size="xs" />
+            <span>{language === 'mr' ? 'कात्रण OCR नोंदणी' : 'Ingest Print Clipping'}</span>
+          </button>
         </div>
       </div>
 
@@ -1734,6 +1746,11 @@ export const NewspaperScreen: React.FC = () => {
           </div>
         </div>
       )}
+
+      <PrintClippingIntakeModal
+        isOpen={intakeModalOpen}
+        onClose={() => setIntakeModalOpen(false)}
+      />
     </div>
   );
 };

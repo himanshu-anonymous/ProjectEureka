@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { ClickableEndpoint } from '@/components/commandCenter/TelemetryOperationsView';
+import { PrintClippingIntakeModal } from '@/components/ingestion/PrintClippingIntakeModal';
 
 interface IngestionSourceConfig {
   id: string;
@@ -18,6 +19,7 @@ interface IngestionSourceConfig {
 export const RawIngestionView: React.FC = () => {
   const { language } = useDashboardStore();
   const [retriedIds, setRetriedIds] = useState<string[]>([]);
+  const [intakeModalOpen, setIntakeModalOpen] = useState<boolean>(false);
 
   // 1. Source Configurations
   const [sources] = useState<IngestionSourceConfig[]>([
@@ -133,10 +135,11 @@ export const RawIngestionView: React.FC = () => {
           </div>
           <button
             type="button"
+            onClick={() => setIntakeModalOpen(true)}
             className="px-3 py-1.5 rounded bg-gov-primary text-white hover:bg-gov-primary-dark text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
           >
-            <MaterialIcon name="add" size="xs" />
-            <span>Connect New Ingestion Source</span>
+            <MaterialIcon name="image" size="xs" />
+            <span>Ingest Print Clipping (OCR)</span>
           </button>
         </div>
 
@@ -350,6 +353,11 @@ export const RawIngestionView: React.FC = () => {
           </table>
         </div>
       </div>
+
+      <PrintClippingIntakeModal
+        isOpen={intakeModalOpen}
+        onClose={() => setIntakeModalOpen(false)}
+      />
     </div>
   );
 };
