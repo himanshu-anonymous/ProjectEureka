@@ -151,6 +151,26 @@ class Settings(BaseSettings):
         default=4,
         description="CPU intra-op threads per ONNX Runtime session.",
     )
+    WHISPER_MODEL_DIR: str = Field(
+        default="/models/whisper",
+        description="Directory containing faster-whisper CTranslate2 model artifacts.",
+    )
+    WHISPER_MODEL_SIZE: str = Field(
+        default="small",
+        description="Default faster-whisper model size identifier.",
+    )
+    WHISPER_COMPUTE_TYPE: str = Field(
+        default="int8",
+        description="CTranslate2 compute precision for self-hosted Whisper CPU inference.",
+    )
+    RSS_FEEDS_JSON: Optional[str] = Field(
+        default=None,
+        description="Optional JSON array or comma-separated RSS feed configurations.",
+    )
+    RSS_POLL_INTERVAL_SECONDS: int = Field(
+        default=600,
+        description="Interval in seconds for scheduled RSS feed polling.",
+    )
     SEMIF_OPENJEV_ENDPOINT: Optional[str] = Field(default=None)
     TRITON_SERVER_URL: str = Field(default="localhost:8001", description="Triton inference server gRPC endpoint")
     TRITON_ENABLED: bool = Field(default=True, description="Enable Triton gRPC inference offload")
