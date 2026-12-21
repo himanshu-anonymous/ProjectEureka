@@ -459,10 +459,14 @@ def train_and_calibrate_muril(args: argparse.Namespace) -> Dict[str, Any]:
     test_logits, test_y = _collect_logits(test_loader)
 
     calibration = fit_temperature_scaling(val_logits, val_y)
+    val_probs = softmax_np(val_logits, temperature=calibration["temperature"])
     test_probs = softmax_np(test_logits, temperature=calibration["temperature"])
     sweep = sweep_selective_threshold(test_probs, test_y, target_accuracy=args.target_selective_accuracy)
+    val_raw_acc = float(np.mean(np.argmax(val_probs, axis=-1) == val_y)) if len(val_y) else 0.0
+    test_raw_acc = float(np.mean(np.argmax(test_probs, axis=-1) == test_y)) if len(test_y) else 0.0
 
     # Export ONNX FP32 -> INT8 on CPU for clean deployment compatibility
+    tokenizer.save_pretrained(out_dir)
     model_cpu = best_model.to("cpu").eval()
     sample = tokenizer(["महाराष्ट्र शासन विकास कार्य"], padding="max_length", truncation=True, max_length=min(32, args.max_length), return_tensors="pt")
     input_names = ["input_ids", "attention_mask"]
@@ -519,7 +523,9 @@ def train_and_calibrate_muril(args: argparse.Namespace) -> Dict[str, Any]:
         "base_model": args.base_model,
         "dataset_sizes": {"train": len(train_idx), "val": len(val_idx), "test": len(test_idx)},
         "best_val_macro_f1": round(best_f1, 6),
+        "val_raw_accuracy": round(val_raw_acc, 6),
         "test_macro_f1": round(float(f1_score(test_y, np.argmax(test_probs, axis=-1), average="macro")), 6),
+        "test_raw_accuracy": round(test_raw_acc, 6),
         "calibration": calibration,
         "selective_threshold_sweep": sweep,
         "output_dir": str(out_dir),

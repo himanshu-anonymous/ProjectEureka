@@ -188,24 +188,35 @@ def train_walk_forward_stgnn(args: argparse.Namespace) -> Dict[str, Any]:
     if str(eureka_src) not in sys.path:
         sys.path.insert(0, str(eureka_src))
 
-    from eureka.core.database import sync_db_context
-    from eureka.processor.stgnn_dataset import EurekaTemporalDatasetBuilder
+    from eureka.processor.stgnn_dataset import EurekaTemporalDatasetBuilder, StaticGraphTemporalSignal
     from eureka.processor.stgnn_model import EurekaA3TGCN
     from eureka.processor.stgnn_trainer import StGNNTrainer
 
-    with sync_db_context() as session:
-        anchor_ts = _resolve_as_of_timestamp(args.as_of, session)
-        builder = EurekaTemporalDatasetBuilder(
-            periods=args.periods,
-            forecast_horizon_hours=args.horizon_hours,
-            driver_service=None,
+    anchor_ts = None
+    if getattr(args, "npz_path", None) is not None:
+        loaded = np.load(args.npz_path)
+        dataset = StaticGraphTemporalSignal(
+            edge_index=loaded["edge_index"],
+            edge_weight=loaded["edge_weight"],
+            features=list(loaded["features"]),
+            targets=list(loaded["targets"]),
         )
-        dataset = builder.build_dataset_from_postgres(
-            num_snapshots=args.num_snapshots,
-            bucket_hours=args.bucket_hours,
-            now=anchor_ts,
-            session=session,
-        )
+    else:
+        from eureka.core.database import sync_db_context
+
+        with sync_db_context() as session:
+            anchor_ts = _resolve_as_of_timestamp(args.as_of, session)
+            builder = EurekaTemporalDatasetBuilder(
+                periods=args.periods,
+                forecast_horizon_hours=args.horizon_hours,
+                driver_service=None,
+            )
+            dataset = builder.build_dataset_from_postgres(
+                num_snapshots=args.num_snapshots,
+                bucket_hours=args.bucket_hours,
+                now=anchor_ts,
+                session=session,
+            )
 
     snapshots = list(dataset)
     folds = build_walk_forward_folds(
@@ -291,6 +302,10 @@ def train_walk_forward_stgnn(args: argparse.Namespace) -> Dict[str, Any]:
 
     mean_stgnn_rmse = round(float(np.mean([f["stgnn_test_metrics"]["rmse"] for f in fold_reports])), 4)
     mean_base_rmse = round(float(np.mean([f["persistence_baseline_metrics"]["rmse"] for f in fold_reports])), 4)
+    mean_stgnn_mae = round(float(np.mean([f["stgnn_test_metrics"]["mae"] for f in fold_reports])), 4)
+    mean_base_mae = round(float(np.mean([f["persistence_baseline_metrics"]["mae"] for f in fold_reports])), 4)
+    mean_stgnn_spearman = round(float(np.mean([f["stgnn_test_metrics"]["spearman"] for f in fold_reports])), 4)
+    mean_stgnn_topk = round(float(np.mean([f["stgnn_test_metrics"]["top_k_recall"] for f in fold_reports])), 4)
     manifest = {
         "model": "stgnn-a3tgcn-onnx",
         "model_file": onnx_path.name,
@@ -317,11 +332,15 @@ def train_walk_forward_stgnn(args: argparse.Namespace) -> Dict[str, Any]:
     report = {
         "total_snapshots": len(snapshots),
         "bucket_hours": args.bucket_hours,
-        "as_of": anchor_ts.isoformat() if anchor_ts else "now",
+        "as_of": anchor_ts.isoformat() if anchor_ts else "npz",
         "folds": fold_reports,
         "best_test_rmse": best_test_rmse,
         "mean_stgnn_rmse": mean_stgnn_rmse,
         "mean_persistence_rmse": mean_base_rmse,
+        "mean_stgnn_mae": mean_stgnn_mae,
+        "mean_persistence_mae": mean_base_mae,
+        "mean_stgnn_spearman": mean_stgnn_spearman,
+        "mean_stgnn_top_k_recall": mean_stgnn_topk,
         "onnx_model_path": str(onnx_path),
     }
     (out_dir / "stgnn_eval_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
@@ -331,6 +350,7 @@ def train_walk_forward_stgnn(args: argparse.Namespace) -> Dict[str, Any]:
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Train EurekaA3TGCN via walk-forward CV and export ONNX.")
     parser.add_argument("--output-dir", type=Path, default=Path("/models/stgnn"))
+    parser.add_argument("--npz-path", type=Path, default=None, help="Optional offline .npz exported snapshots path.")
     parser.add_argument("--num-snapshots", type=int, default=40)
     parser.add_argument("--bucket-hours", type=int, default=24)
     parser.add_argument("--periods", type=int, default=12)
