@@ -115,7 +115,12 @@ class LocalOnnxEmbedder:
             manifest = read_model_manifest(self.model_dir)
             model_path = self.model_dir / manifest.get("model_file", "model.onnx")
             tokenizer_path = self.model_dir / manifest.get("tokenizer_file", "tokenizer.json")
-            tokenizer = load_hf_tokenizer(tokenizer_path)
+            tokenizer = load_hf_tokenizer(
+                tokenizer_path,
+                max_length=self.max_length,
+                pad_id=1,
+                pad_token="<pad>",
+            )
             if hasattr(tokenizer, "enable_truncation"):
                 tokenizer.enable_truncation(max_length=self.max_length)
             if hasattr(tokenizer, "enable_padding"):
