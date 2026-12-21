@@ -74,18 +74,42 @@ def create_cpu_session(
     return session
 
 
-def load_hf_tokenizer(tokenizer_path: str | Path) -> Any:
-    """Load a standalone HuggingFace tokenizers JSON file without requiring transformers."""
+def load_hf_tokenizer(
+    tokenizer_path: str | Path,
+    max_length: Optional[int] = None,
+    pad_id: int = 0,
+    pad_token: str = "[PAD]",
+) -> Any:
+    """Load and configure a HuggingFace tokenizers JSON file (supports 0.x and 1.0+ APIs)."""
     path = Path(tokenizer_path)
     if not path.is_file():
         raise FileNotFoundError(f"Tokenizer artifact missing at {path}")
     try:
+        import tokenizers
         from tokenizers import Tokenizer
     except ImportError as exc:
         raise RuntimeError(
             "tokenizers package is required for local ONNX tokenization."
         ) from exc
-    return Tokenizer.from_file(str(path))
+
+    tok = Tokenizer.from_file(str(path))
+    if hasattr(tok, "enable_truncation"):
+        if max_length is not None:
+            tok.enable_truncation(max_length=max_length)
+        if hasattr(tok, "enable_padding"):
+            tok.enable_padding(pad_id=pad_id, pad_token=pad_token)
+        return tok
+
+    # tokenizers >= 1.0.0 uses declarative Truncation/Padding + compile()
+    if hasattr(tok, "compile"):
+        trunc_cls = getattr(tokenizers, "Truncation", None)
+        pad_cls = getattr(tokenizers, "Padding", None)
+        if max_length is not None and trunc_cls is not None:
+            tok.truncation = trunc_cls(max_length=max_length)
+        if pad_cls is not None:
+            tok.padding = pad_cls(pad_id=pad_id, pad_token=pad_token)
+        return tok.compile()
+    return tok
 
 
 def read_model_manifest(model_dir: str | Path) -> Dict[str, Any]:

@@ -78,7 +78,7 @@ def test_onnx_muril_softmax_batching_and_lazy_cache(tmp_path, monkeypatch):
         "eureka.processor.onnx_muril.create_cpu_session",
         lambda path, intra_op_num_threads=None: session_calls.append((path, intra_op_num_threads)) or fake_session,
     )
-    monkeypatch.setattr("eureka.processor.onnx_muril.load_hf_tokenizer", lambda _p: fake_tok)
+    monkeypatch.setattr("eureka.processor.onnx_muril.load_hf_tokenizer", lambda *_a, **_kw: fake_tok)
 
     engine = OnnxMurilSentimentEngine(model_dir=bundle_dir, intra_op_num_threads=4)
     batch = engine.analyze_batch(
@@ -172,7 +172,7 @@ def test_local_onnx_embedder_e5_prefixes_mean_pool_l2_and_evidence_index(tmp_pat
             return [hidden]
 
     monkeypatch.setattr("eureka.copilot.local_embedder.create_cpu_session", lambda _p, intra_op_num_threads=None: FakeEmbedSession())
-    monkeypatch.setattr("eureka.copilot.local_embedder.load_hf_tokenizer", lambda _p: fake_tok)
+    monkeypatch.setattr("eureka.copilot.local_embedder.load_hf_tokenizer", lambda *_a, **_kw: fake_tok)
 
     embedder = LocalOnnxEmbedder(model_dir=emb_dir)
     passage_vecs = embedder.embed_passages(["Beed crop insurance verified", "passage: Already prefixed"])
@@ -262,3 +262,38 @@ def test_celery_ml_inference_routing_and_cli_parser():
     args = parse_args(["--target-dir", "/tmp/models", "--models", "muril,embeddings", "--export-stgnn"])
     assert str(args.target_dir).endswith("models")
     assert args.export_stgnn is True
+
+
+def test_load_hf_tokenizer_supports_v1_compile_api(tmp_path, monkeypatch):
+    import sys
+    import types
+    from eureka.processor.onnx_runtime import load_hf_tokenizer
+
+    tok_file = tmp_path / "tokenizer.json"
+    tok_file.write_text("{}", encoding="utf-8")
+
+    class FakeCompiled:
+        def encode_batch(self, texts):
+            return [_FakeEncoded(4) for _ in texts]
+
+    class FakeV1Tokenizer:
+        def __init__(self):
+            self.truncation = None
+            self.padding = None
+
+        @classmethod
+        def from_file(cls, _path):
+            return cls()
+
+        def compile(self):
+            return FakeCompiled()
+
+    fake_mod = types.ModuleType("tokenizers")
+    fake_mod.Tokenizer = FakeV1Tokenizer
+    fake_mod.Truncation = lambda max_length: ("trunc", max_length)
+    fake_mod.Padding = lambda pad_id, pad_token: ("pad", pad_id, pad_token)
+    monkeypatch.setitem(sys.modules, "tokenizers", fake_mod)
+
+    compiled = load_hf_tokenizer(tok_file, max_length=256, pad_id=0, pad_token="[PAD]")
+    assert isinstance(compiled, FakeCompiled)
+    assert len(compiled.encode_batch(["test"])) == 1

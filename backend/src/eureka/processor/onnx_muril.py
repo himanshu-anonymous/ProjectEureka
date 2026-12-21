@@ -121,7 +121,12 @@ class OnnxMurilSentimentEngine:
             if self._session is not None and self._tokenizer is not None:
                 return
             model_path, tokenizer_path, manifest = self._resolve_artifacts()
-            tokenizer = load_hf_tokenizer(tokenizer_path)
+            tokenizer = load_hf_tokenizer(
+                tokenizer_path,
+                max_length=self.max_length,
+                pad_id=0,
+                pad_token="[PAD]",
+            )
             if hasattr(tokenizer, "enable_truncation"):
                 tokenizer.enable_truncation(max_length=self.max_length)
             if hasattr(tokenizer, "enable_padding"):
