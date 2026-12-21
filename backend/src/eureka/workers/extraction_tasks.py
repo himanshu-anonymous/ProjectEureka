@@ -403,3 +403,25 @@ def extract_entities_and_claims_task(self, batch_size: int = 50, max_records: in
         "status": "completed",
         "records_extracted": results,
     }
+
+
+@celery_app.task(
+    bind=True,
+    name="eureka.workers.extraction_tasks.extract_transcript_segments_task",
+    max_retries=3,
+    default_retry_delay=10,
+)
+def extract_transcript_segments_task(self, batch_size: int = 50, max_records: int = 200) -> Dict[str, Any]:
+    """Extract entities and claims specifically from newly persisted transcript_segments rows."""
+    with sync_db_context() as session:
+        count = run_table_extraction(
+            session=session,
+            table_name="transcript_segments",
+            batch_size=batch_size,
+            max_records=max_records,
+        )
+    return {
+        "status": "completed",
+        "table": "transcript_segments",
+        "records_extracted": count,
+    }

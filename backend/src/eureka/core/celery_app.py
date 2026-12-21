@@ -35,6 +35,8 @@ celery_app = Celery(
         "eureka.processor.stgnn_trainer",
         "eureka.copilot.evidence_index",
         "eureka.hermes.drafting_tasks",
+        "eureka.ingestion.rss_connector",
+        "eureka.ingestion.whisper_stt",
     ],
 )
 
@@ -69,6 +71,8 @@ celery_app.conf.task_routes = {
     "eureka.workers.neo4j_tasks.*": {"queue": "default", "routing_key": "default"},
     "eureka.quad_ingestion.tasks.*": {"queue": "quad_ingestion", "routing_key": "quad_ingestion"},
     "eureka.tasks.quad_tasks.*": {"queue": "quad_ingestion", "routing_key": "quad_ingestion"},
+    "eureka.ingestion.rss_connector.*": {"queue": "quad_ingestion", "routing_key": "quad_ingestion"},
+    "eureka.ingestion.whisper_stt.*": {"queue": "ml_inference", "routing_key": "ml_inference"},
     "eureka.irf_binding.binding_tasks.*": {"queue": "irf_binding", "routing_key": "irf_binding"},
     "eureka.tasks.irf_tasks.*": {"queue": "irf_binding", "routing_key": "irf_binding"},
     "eureka.processor.muril_tasks.*": {"queue": "ml_inference", "routing_key": "ml_inference"},
@@ -110,5 +114,10 @@ celery_app.conf.beat_schedule = {
         "task": "eureka.scoring.scoring_tasks.calculate_composite_index_task",
         "schedule": 900.0,  # 15 minutes
         "options": {"queue": "processor"},
+    },
+    "poll-multichannel-rss-feeds": {
+        "task": "eureka.ingestion.rss_connector.poll_rss_feeds_task",
+        "schedule": float(settings.RSS_POLL_INTERVAL_SECONDS),
+        "options": {"queue": "quad_ingestion"},
     },
 }
