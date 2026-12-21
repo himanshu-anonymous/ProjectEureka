@@ -480,9 +480,6 @@ def train_and_calibrate_muril(args: argparse.Namespace) -> Dict[str, Any]:
     fp32_onnx = out_dir / "model.fp32.onnx"
     int8_onnx = out_dir / "model.onnx"
     with torch.no_grad():
-        export_kwargs = {}
-        if "dynamo" in __import__("inspect").signature(torch.onnx.export).parameters:
-            export_kwargs["dynamo"] = False
         torch.onnx.export(
             model_cpu,
             tuple(onnx_args),
@@ -492,7 +489,6 @@ def train_and_calibrate_muril(args: argparse.Namespace) -> Dict[str, Any]:
             dynamic_axes=dynamic_axes,
             opset_version=17,
             do_constant_folding=True,
-            **export_kwargs,
         )
     quantize_dynamic(model_input=str(fp32_onnx), model_output=str(int8_onnx), weight_type=QuantType.QInt8)
     for leftover in out_dir.glob("model.fp32.onnx*"):
