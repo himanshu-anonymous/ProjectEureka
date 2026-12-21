@@ -13,6 +13,7 @@ MANDATORY CONSTRAINTS:
 import asyncio
 import hashlib
 import hmac
+import importlib.util
 import logging
 import re
 from typing import Any, Dict, List, Optional
@@ -143,10 +144,20 @@ class CopilotMemoryManager:
         if self._mem0_instance is not None:
             return self._mem0_instance
 
+        if not self.settings.THESYS_API_KEY or not str(self.settings.THESYS_API_KEY).strip():
+            logger.debug("Skipping Mem0 initialization: THESYS_API_KEY is unset.")
+            self._init_failed = True
+            return None
+
+        if importlib.util.find_spec("mem0") is None:
+            logger.debug("Skipping Mem0 initialization: mem0 package is not installed.")
+            self._init_failed = True
+            return None
+
         try:
             from mem0 import Memory
 
-            thesys_key = self.settings.THESYS_API_KEY or "dummy_thesys_key"
+            thesys_key = str(self.settings.THESYS_API_KEY).strip()
             gemini_key = self.settings.get_effective_gemini_key() or "dummy_gemini_key"
 
             config = {

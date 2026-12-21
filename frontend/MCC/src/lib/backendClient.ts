@@ -10,35 +10,21 @@ import {
   SourceDetailData,
 } from '@/types/dashboard';
 import { getServerDistricts, getServerIncidents, getServerOverviewMetrics, updateServerIncidentAction } from './serverData';
+import {
+  BackendHttpError,
+  getBackendBaseUrl,
+  getBackendEndpoint,
+  fetchDistrictSectionOrThrowAuth,
+  getDistrictPositions,
+} from './districtSectionClient';
 
-/**
- * Resolves the internal backend service URL at request runtime.
- * Prioritizes Vercel Service Binding (process.env.BACKEND_URL), then FASTAPI_BACKEND_URL,
- * with 'http://127.0.0.1:8000' as local fallback.
- */
-export function getBackendBaseUrl(): string {
-  if (typeof window !== 'undefined') {
-    return window.location.origin;
-  }
-  let url = (process.env.BACKEND_URL || process.env.FASTAPI_BACKEND_URL || 'http://127.0.0.1:8000').trim();
-  if (url && !url.startsWith('http://') && !url.startsWith('https://')) {
-    url = `https://${url}`;
-  }
-  return url.replace(/\/$/, '');
-}
-
-/**
- * Builds a full target URL to the backend service using the bound URL safely.
- */
-export function getBackendEndpoint(endpointPath: string): URL {
-  const base = getBackendBaseUrl() || 'http://127.0.0.1:8000';
-  const cleanPath = endpointPath.startsWith('/') ? endpointPath.slice(1) : endpointPath;
-  try {
-    return new URL(cleanPath, base.endsWith('/') ? base : base + '/');
-  } catch {
-    return new URL(`http://127.0.0.1:8000/${cleanPath}`);
-  }
-}
+export {
+  BackendHttpError,
+  getBackendBaseUrl,
+  getBackendEndpoint,
+  fetchDistrictSectionOrThrowAuth,
+  getDistrictPositions,
+};
 
 export const FASTAPI_BACKEND_URL = process.env.BACKEND_URL || process.env.FASTAPI_BACKEND_URL || 'http://127.0.0.1:8000';
 
@@ -436,31 +422,7 @@ export async function getLiveTickerItems(): Promise<{
   };
 }
 
-export async function getDistrictPositions(
-  districtCode: string,
-  token?: string
-): Promise<{ status: string; district_code: string; total_positions: number; positions: DistrictPositionData[]; provenance: string }> {
-  try {
-    const endpoint = getBackendEndpoint(`/api/v1/districts/${districtCode}/positions`);
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-    const res = await fetch(endpoint.toString(), {
-      next: { revalidate: 60 },
-      headers,
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch {}
-
-  return {
-    status: 'success',
-    district_code: districtCode,
-    total_positions: 0,
-    provenance: 'synthetic',
-    positions: [],
-  };
-}
+// District positions fetcher is implemented in ./districtSectionClient and re-exported above.
 
 export async function getStatewideHoardings(
   filter?: { district?: string; department?: string; scheme?: string },

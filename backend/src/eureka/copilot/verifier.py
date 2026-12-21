@@ -18,6 +18,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 from pydantic import BaseModel, Field
 
@@ -424,8 +425,8 @@ class ClaimVerifier:
             if not has_cause:
                 return False, "Fabricated cause or unverified speculation detected."
 
-        # If LLM client is available, run second model pass
-        if self._gemma_client:
+        # If LLM client is available and its circuit breaker is closed, run second model pass
+        if self._gemma_client and time.time() >= getattr(self._gemma_client, "_circuit_open_until", 0.0):
             try:
                 evidence_summary = "\n".join(
                     f"[{it.id}] Entity: {it.entity}, Metric: {it.metric}={it.value}, Details: {json.dumps(it.raw_data, default=str)[:200]}"

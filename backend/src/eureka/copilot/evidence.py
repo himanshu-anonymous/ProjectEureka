@@ -219,6 +219,25 @@ def build_evidence_pack_from_tool_data(
                 source_url=f"/district/{d_code}",
                 raw_data=data,
             )
+        topical_snippets = (
+            tool_data.get("topical_snippets")
+            if isinstance(tool_data, dict)
+            else None
+        ) or (data.get("topical_snippets") if isinstance(data, dict) else None) or []
+        for snip in topical_snippets[:8]:
+            snip_dc = snip.get("district_code") or d_code
+            title = snip.get("title") or snip.get("source_table") or "Verified evidence"
+            pack.add_item(
+                entity=f"{title} ({snip_dc})" if snip_dc else title,
+                metric="text_snippet",
+                value=snip.get("snippet"),
+                source_table=snip.get("source_table", "canonical_events"),
+                source_id=str(snip.get("source_id", "snip")),
+                as_of=snip.get("as_of", as_of),
+                source_status=snip.get("source_status", source_status),
+                source_url=snip.get("url"),
+                raw_data=snip,
+            )
         pillars = data.get("pillars", {})
         for p_name, p_val in pillars.items():
             pack.add_item(

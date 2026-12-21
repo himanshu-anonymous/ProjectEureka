@@ -103,7 +103,13 @@ def _resolve_fallback_tool_and_data(user_query: str, principal: CopilotPrincipal
         except Exception as e:
             logger.warning("Fallback statewide active_rumors failed: %s", e)
 
-    is_text_search = any(w in q_lower for w in ["news", "media", "press", "clipping", "scheme", "ladki bahin", "योजना", "बातमी", "वृत्त", "शोध", "search", "अहवाल"])
+    is_text_search = any(w in q_lower for w in [
+        "news", "media", "press", "clipping", "scheme", "ladki bahin",
+        "crop", "insurance", "farmer", "water", "drought", "subsidy", "msp",
+        "irrigation", "loan", "flood", "health", "education", "road", "metro",
+        "power", "electricity", "policy", "issue", "grievance",
+        "योजना", "बातमी", "वृत्त", "शोध", "search", "अहवाल", "विमा", "पीक", "पाणी", "शेतकरी",
+    ])
     if is_text_search:
         try:
             from eureka.copilot.retrieval_tool import tool_search_media_and_text, SearchMediaAndTextArgs
@@ -246,6 +252,14 @@ async def copilot_query(
                     "tool_status": "success" if "error" not in f_data else "error",
                     "duration_ms": 1,
                 })
+                if isinstance(f_data, dict) and f_data.get("topical_query"):
+                    tools_called_names.append("search_media_and_text")
+                    executed_tool_calls_audit.append({
+                        "tool_name": "search_media_and_text",
+                        "tool_args": {"query": user_query, "district_code": f_args.get("district_code")},
+                        "tool_status": "success",
+                        "duration_ms": 1,
+                    })
                 yield f"event: status\ndata: {json.dumps({'step': 'tool_call', 'tool': f_tool, 'args': f_args, 'provenance': 'fast_path'}, default=str)}\n\n"
 
                 # Build initial evidence pack from fast-path tool data
@@ -267,14 +281,14 @@ async def copilot_query(
                     first_byte_ms = max(0.1, round((time.time() - start_time) * 1000, 2))
                 yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'fast_path'})}\n\n"
 
-                # 2d Background upgrade with 6s deadline
+                # 2d Background upgrade with bounded 4.5s / 3.5s deadline
                 if settings.COPILOT_UI_ENGINE == "c1":
                     try:
                         t_c1_start = time.time()
                         c1_client = C1Client()
                         c1_res = await asyncio.wait_for(
                             c1_client.generate_ui(f_tool, f_data, user_query, language=lang),
-                            timeout=6.0,
+                            timeout=4.5,
                         )
                         c1_time_ms = round((time.time() - t_c1_start) * 1000, 2)
                         if c1_res:
@@ -307,7 +321,7 @@ async def copilot_query(
                                 system_instruction=sys_prompt,
                                 user_id=principal.username,
                             ),
-                            timeout=5.0,
+                            timeout=3.5,
                         )
                         model_calls_ms += (time.time() - t_narrative_start) * 1000
                         candidates = upgrade_resp.get("candidates", [])
@@ -334,15 +348,22 @@ async def copilot_query(
 
             turn_count = 0
             max_turns = 0 if (fast_path_used or ver_result.abstained) else 4
+            llm_total_budget_s = 5.0
 
             while turn_count < max_turns:
+                remaining_llm_s = max(0.5, llm_total_budget_s - (model_calls_ms / 1000.0))
+                if model_calls_ms / 1000.0 >= llm_total_budget_s:
+                    break
                 turn_count += 1
                 t_model_start = time.time()
-                response = await _gemma_client.generate(
-                    contents=contents,
-                    system_instruction=sys_prompt,
-                    tools=tool_declarations,
-                    user_id=principal.username,
+                response = await asyncio.wait_for(
+                    _gemma_client.generate(
+                        contents=contents,
+                        system_instruction=sys_prompt,
+                        tools=tool_declarations,
+                        user_id=principal.username,
+                    ),
+                    timeout=remaining_llm_s,
                 )
                 model_calls_ms += (time.time() - t_model_start) * 1000
 
@@ -435,7 +456,7 @@ async def copilot_query(
                 })
                 tools_called_names.append(fallback_tool_name)
 
-            if not ver_result.abstained:
+            if not fast_path_used and not ver_result.abstained:
                 # Build comprehensive EvidencePack from all executed tools
                 evidence_pack = EvidencePack(scope=principal.role)
                 for t_name, t_data in zip(tools_called_names, executed_tools_data):
@@ -496,10 +517,14 @@ async def copilot_query(
                     )
                     t_claim_start = time.time()
                     try:
-                        claim_resp = await _gemma_client.generate(
-                            contents=[{"role": "user", "parts": [{"text": claim_prompt}]}],
-                            system_instruction=sys_prompt,
-                            user_id=principal.username,
+                        claim_timeout_s = max(0.5, min(3.5, 5.5 - (model_calls_ms / 1000.0)))
+                        claim_resp = await asyncio.wait_for(
+                            _gemma_client.generate(
+                                contents=[{"role": "user", "parts": [{"text": claim_prompt}]}],
+                                system_instruction=sys_prompt,
+                                user_id=principal.username,
+                            ),
+                            timeout=claim_timeout_s,
                         )
                         model_calls_ms += (time.time() - t_claim_start) * 1000
                         c_parts = claim_resp.get("candidates", [{}])[0].get("content", {}).get("parts", [])
@@ -544,9 +569,10 @@ async def copilot_query(
                         ver_result = await _claim_verifier.verify_claims(claims_obj, evidence_pack, language=lang, user_query=user_query)
                     except Exception as c_err:
                         logger.warning("Claim generation failed: %s", c_err)
+                        fallback_used = True
                         if evidence_pack.items:
-                            auto_claims = []
-                            for it in evidence_pack.items[:10]:
+                            det_claims = []
+                            for it in evidence_pack.items[:8]:
                                 if it.metric and it.value is not None:
                                     c_text = f"{it.entity} {it.metric.replace('_', ' ').title()}: {it.value} [{it.id}]"
                                     numbers = []
@@ -554,13 +580,22 @@ async def copilot_query(
                                         numbers.append({"value": float(it.value), "evidence": it.id})
                                     except (ValueError, TypeError):
                                         pass
-                                    auto_claims.append({
-                                        "text": c_text,
-                                        "evidence": [it.id],
-                                        "numbers": numbers,
-                                    })
-                            claims_obj = {"claims": auto_claims, "gaps": [], "follow_ups": []}
-                            ver_result = await _claim_verifier.verify_claims(claims_obj, evidence_pack, language=lang, user_query=user_query)
+                                    det_claims.append(
+                                        VerifiedClaim(
+                                            text=c_text,
+                                            evidence=[it.id],
+                                            numbers=numbers,
+                                            status="verified",
+                                        )
+                                    )
+                            ver_result = VerificationResult(
+                                abstained=not bool(det_claims),
+                                claims=det_claims,
+                                gaps=[],
+                                follow_ups=[],
+                                confidence="Medium" if det_claims else "Low",
+                                evidence_pack_ids=[it.id for it in evidence_pack.items],
+                            )
                         else:
                             ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
 
@@ -646,7 +681,7 @@ async def copilot_query(
                 ver_result.claims = auto_claims
                 ver_result.confidence = "High"
                 if fast_path_used and "[E1]" not in final_markup:
-                    summary_facts = " | ".join(c.text for c in auto_claims[:3])
+                    summary_facts = " | ".join(c.text for c in auto_claims[:4])
                     final_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(summary_facts.strip())} />"
                     yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'auto_grounding', 'replace': True})}\n\n"
 
@@ -726,19 +761,22 @@ async def copilot_query(
 
         run_id = uuid.uuid4()
         try:
-            recorded_run_id = await record_agent_run(
-                principal_id=principal.username,
-                principal_role=principal.role,
-                model_id=settings.COPILOT_MODEL,
-                prompt_version_hash=prompt_hash,
-                user_query=user_query,
-                language=lang,
-                tools_called=executed_tool_calls_audit,
-                validation_result=validation_result,
-                fallback_used=fallback_used,
-                latency_ms=total_latency,
-                tool_executions=executed_tool_calls_audit,
-                stage_timings=stage_timings,
+            recorded_run_id = await asyncio.wait_for(
+                record_agent_run(
+                    principal_id=principal.username,
+                    principal_role=principal.role,
+                    model_id=settings.COPILOT_MODEL,
+                    prompt_version_hash=prompt_hash,
+                    user_query=user_query,
+                    language=lang,
+                    tools_called=executed_tool_calls_audit,
+                    validation_result=validation_result,
+                    fallback_used=fallback_used,
+                    latency_ms=total_latency,
+                    tool_executions=executed_tool_calls_audit,
+                    stage_timings=stage_timings,
+                ),
+                timeout=1.0,
             )
             if recorded_run_id:
                 run_id = recorded_run_id
