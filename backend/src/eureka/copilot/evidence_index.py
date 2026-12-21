@@ -11,6 +11,8 @@ from openai import OpenAI
 from sqlalchemy import and_, or_, select
 
 from eureka.copilot.config import get_copilot_settings
+from eureka.copilot.local_embedder import LocalOnnxEmbedder
+from eureka.core.celery_app import celery_app
 from eureka.core.database import sync_db_context
 from eureka.core.reference_data import DISTRICTS
 from eureka.models.enums import CanonicalEventStatus, VerificationStatus
@@ -33,10 +35,30 @@ def _headers() -> Dict[str, str]:
     return {"api-key": api_key} if api_key else {}
 
 
-def _embed_many(texts: List[str]) -> List[List[float]]:
+def _resolve_embedder_backend(settings: Any) -> str:
+    raw = str(getattr(settings, "COPILOT_EMBEDDER_BACKEND", "auto") or "auto").strip().lower()
+    if raw == "local_onnx":
+        return "local_onnx"
+    if raw == "thesys":
+        return "thesys"
+    return "thesys" if settings.THESYS_API_KEY else "local_onnx"
+
+
+def _embed_with_backend(texts: List[str], input_type: str = "passage") -> List[List[float]]:
+    if not texts:
+        return []
     settings = get_copilot_settings()
+    backend = _resolve_embedder_backend(settings)
+    if backend == "local_onnx":
+        model_dir = getattr(settings, "EMBEDDINGS_MODEL_DIR", None) or None
+        embedder = LocalOnnxEmbedder.get_instance(model_dir=model_dir)
+        vectors = embedder.embed_many(texts, input_type=input_type)
+        if len(vectors) != len(texts) or any(not vector for vector in vectors):
+            raise RuntimeError("The local ONNX embedder returned an empty vector.")
+        return vectors
+
     if not settings.THESYS_API_KEY:
-        raise RuntimeError("THESYS_API_KEY is required for verified evidence indexing.")
+        raise RuntimeError("THESYS_API_KEY is required for Thesys verified evidence indexing.")
     client = OpenAI(
         base_url=settings.C1_BASE_URL,
         api_key=settings.THESYS_API_KEY,
@@ -50,7 +72,16 @@ def _embed_many(texts: List[str]) -> List[List[float]]:
     return vectors
 
 
+def _embed_many(texts: List[str]) -> List[List[float]]:
+    return _embed_with_backend(texts, input_type="passage")
+
+
+_ORIGINAL_EMBED_MANY = _embed_many
+
+
 def _embed(text: str) -> List[float]:
+    if _embed_many is _ORIGINAL_EMBED_MANY:
+        return _embed_with_backend([text], input_type="query")[0]
     return _embed_many([text])[0]
 
 
@@ -275,3 +306,12 @@ def revalidate_evidence_hits(hits: List[Dict[str, Any]], districts: Optional[Ite
             hit["district_code"] = valid[key]
             result.append(hit)
     return result
+
+
+@celery_app.task(name="eureka.copilot.evidence_index.index_approved_evidence_task")
+def index_approved_evidence_task(
+    limit: int = 100,
+    cursor: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
+    """Celery task wrapper for bounded verified-evidence indexing on the ml_inference queue."""
+    return index_approved_evidence_batch(limit=limit, cursor=cursor)

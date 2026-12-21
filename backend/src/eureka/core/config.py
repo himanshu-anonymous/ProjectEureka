@@ -135,6 +135,22 @@ class Settings(BaseSettings):
 
     # ML, NLP & Triton Inference
     MURIL_MODEL_ID: str = Field(default="google/muril-base-cased")
+    MURIL_ONNX_ENABLED: bool = Field(
+        default=False,
+        description="Use self-hosted INT8 ONNX MuRIL engine instead of lexicon heuristics.",
+    )
+    MURIL_MODEL_DIR: str = Field(
+        default="/models/muril",
+        description="Directory containing quantized MuRIL model.onnx and tokenizer.json.",
+    )
+    STGNN_MODEL_DIR: str = Field(
+        default="/models/stgnn",
+        description="Directory containing exported stgnn_model.onnx and manifest.json.",
+    )
+    ONNX_INTRA_OP_THREADS: int = Field(
+        default=4,
+        description="CPU intra-op threads per ONNX Runtime session.",
+    )
     SEMIF_OPENJEV_ENDPOINT: Optional[str] = Field(default=None)
     TRITON_SERVER_URL: str = Field(default="localhost:8001", description="Triton inference server gRPC endpoint")
     TRITON_ENABLED: bool = Field(default=True, description="Enable Triton gRPC inference offload")
