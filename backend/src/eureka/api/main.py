@@ -90,6 +90,7 @@ from eureka.api.routers.foundation_router import router as foundation_router
 from eureka.api.routers.webauthn_router import router as webauthn_router
 from eureka.api.routers.transcription_router import router as transcription_router
 from eureka.ingestion.print_ocr import router as print_ocr_router
+from eureka.api.routers.alerts_router import router as alerts_router
 
 app.include_router(health.router)
 app.include_router(quad.router)
@@ -104,4 +105,5 @@ app.include_router(foundation_router)
 app.include_router(webauthn_router)
 app.include_router(transcription_router)
 app.include_router(print_ocr_router)
+app.include_router(alerts_router)
 

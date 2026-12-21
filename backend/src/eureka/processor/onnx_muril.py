@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
 
+from eureka.processor.guardrails import MlPolicyGuardrail
 from eureka.processor.onnx_runtime import (
     create_cpu_session,
     load_hf_tokenizer,
@@ -93,6 +94,7 @@ class OnnxMurilSentimentEngine:
         self._tokenizer: Any = None
         self._id2label: Dict[int, str] = {0: "negative", 1: "neutral", 2: "positive"}
         self._model_name: str = "muril-onnx-int8"
+        self._guardrail = MlPolicyGuardrail()
 
     @classmethod
     def get_instance(
@@ -216,15 +218,17 @@ class OnnxMurilSentimentEngine:
 
         rounded_scores = {k: round(float(v), 4) for k, v in scores.items()}
         polarity = round(float(scores.get("positive", 0.0) - scores.get("negative", 0.0)), 4)
-        return {
-            "label": top_label,
-            "score": round(float(probs[top_idx]), 4),
-            "scores": rounded_scores,
-            "polarity_score": polarity,
-            "model": self._model_name,
-            "provenance": "local_onnx",
-            "language": lang,
-        }
+        return self._guardrail.apply(
+            {
+                "label": top_label,
+                "score": round(float(probs[top_idx]), 4),
+                "scores": rounded_scores,
+                "polarity_score": polarity,
+                "model": self._model_name,
+                "provenance": "local_onnx",
+                "language": lang,
+            }
+        )
 
     def analyze_batch(self, texts: Sequence[str], lang: Optional[str] = None) -> List[Dict[str, Any]]:
         """Run batched ONNX sentiment inference across Marathi, Hindi, and English texts."""
@@ -240,15 +244,17 @@ class OnnxMurilSentimentEngine:
         non_empty_indices = [idx for idx, text in enumerate(text_list) if text]
         for idx, text in enumerate(text_list):
             if not text:
-                results[idx] = {
-                    "label": "neutral",
-                    "score": 1.0,
-                    "scores": {"positive": 0.0, "negative": 0.0, "neutral": 1.0},
-                    "polarity_score": 0.0,
-                    "model": self._model_name,
-                    "provenance": "local_onnx",
-                    "language": resolved_langs[idx],
-                }
+                results[idx] = self._guardrail.apply(
+                    {
+                        "label": "neutral",
+                        "score": 1.0,
+                        "scores": {"positive": 0.0, "negative": 0.0, "neutral": 1.0},
+                        "polarity_score": 0.0,
+                        "model": self._model_name,
+                        "provenance": "local_onnx",
+                        "language": resolved_langs[idx],
+                    }
+                )
 
         if non_empty_indices:
             batch_texts = [text_list[idx] for idx in non_empty_indices]
