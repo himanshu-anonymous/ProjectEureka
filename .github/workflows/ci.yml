@@ -1,0 +1,213 @@
+name: Repository CI
+
+on:
+  pull_request:
+    branches: [main, staging]
+  push:
+    branches: [main, staging]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-ci:
+    name: backend-ci
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: eureka_test
+          POSTGRES_USER: test_user
+          POSTGRES_PASSWORD: test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test_user -d eureka_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      ENVIRONMENT: test
+      DATABASE_URL: postgresql+psycopg2://test_user:test_password@127.0.0.1:5432/eureka_test
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: eureka_test
+      POSTGRES_USER: test_user
+      POSTGRES_PASSWORD: test_password
+      ALLOW_SQLITE_FALLBACK: "false"
+      PYTHONPATH: backend/src:src
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install backend dependencies
+        run: |
+          uv venv --python 3.12 backend/.venv
+          uv pip install --python backend/.venv/bin/python -r backend/requirements.txt
+          uv run --python 3.12 --no-sync --project backend python -c "import pytest, pytest_asyncio, webauthn"
+
+      - name: Compile backend sources and scripts
+        run: uv run --python 3.12 --no-sync --project backend python -m compileall -q backend/src backend/scripts
+
+      - name: Initialize isolated test database and canonical districts
+        run: |
+          uv run --python 3.12 --no-sync --project backend python - <<'PY'
+          import os
+          from urllib.parse import urlparse
+
+          database_url = os.environ["DATABASE_URL"]
+          parsed_url = urlparse(database_url)
+          if (
+              os.environ.get("ENVIRONMENT") != "test"
+              or parsed_url.hostname != "127.0.0.1"
+              or parsed_url.path != "/eureka_test"
+          ):
+              raise RuntimeError("Refusing to initialize a database that is not the isolated CI test database.")
+
+          from sqlalchemy.orm import sessionmaker
+          from eureka.core.database import sync_engine
+          from eureka.core.reference_data import DISTRICTS, DIVISIONS
+          from eureka.db.models import Base as MediaBase
+          from eureka.models.orm import Base, District, Division
+
+          Base.metadata.create_all(bind=sync_engine)
+          MediaBase.metadata.create_all(bind=sync_engine)
+          Session = sessionmaker(bind=sync_engine)
+          with Session.begin() as session:
+              for index, (code, name_en, name_mr, hq_code, _sheet_label) in enumerate(DIVISIONS, start=1):
+                  session.merge(
+                      Division(
+                          division_code=code,
+                          name_en=name_en,
+                          name_mr=name_mr,
+                          hq_district_code=hq_code,
+                          display_order=index,
+                      )
+                  )
+              for index, (code, division_code, name_en, name_mr, former_name) in enumerate(DISTRICTS, start=1):
+                  session.merge(
+                      District(
+                          district_code=code,
+                          division_code=division_code,
+                          name_en=name_en,
+                          name_mr=name_mr,
+                          former_name_en=former_name,
+                          display_order=index,
+                      )
+                  )
+              if session.query(District).count() != 36:
+                  raise RuntimeError("CI database does not contain exactly 36 canonical districts.")
+
+          print("Initialized the isolated CI database with 36 canonical districts.")
+          print("Hermes test tickets are created and cleaned up by the selected test fixture.")
+          PY
+
+      - name: Run required backend tests
+        run: |
+          uv run --python 3.12 --no-sync --project backend pytest -q \
+            backend/tests/test_audit_security_regressions.py \
+            backend/tests/test_database_safety.py \
+            backend/tests/test_stgnn_live_dataset.py \
+            backend/tests/test_hermes_and_qdrant_tracks.py \
+            backend/tests/test_hermes_pipeline.py
+
+  frontend-mcc-ci:
+    name: frontend-mcc-ci
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend/MCC
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v6
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/MCC/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npx tsc --noEmit
+
+      - name: Set up Node.js 22 for the TypeScript-aware test runner
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Run tests
+        run: npm test
+
+  hygiene-and-secrets:
+    name: hygiene-and-secrets
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository history
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Check patch whitespace
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$BASE_SHA" =~ ^0+$ ]]; then
+            git diff --check HEAD^ HEAD
+          else
+            git diff --check "${BASE_SHA}...HEAD"
+          fi
+
+      - name: Reject committed environment files
+        run: |
+          python - <<'PY'
+          import subprocess
+          import sys
+
+          tracked = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
+          allowed_suffixes = (".example", ".sample", ".template")
+          matches = [
+              path for path in tracked
+              if path
+              and (
+                  path.rsplit("/", 1)[-1] == ".env"
+                  or (
+                      path.rsplit("/", 1)[-1].startswith(".env.")
+                      and not path.rsplit("/", 1)[-1].endswith(allowed_suffixes)
+                  )
+              )
+          ]
+          if matches:
+              print("Tracked environment files are not allowed:")
+              print("\n".join(matches))
+              sys.exit(1)
+          print("No committed environment files found.")
+          PY
+
+      - name: Scan for hardcoded secrets
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
