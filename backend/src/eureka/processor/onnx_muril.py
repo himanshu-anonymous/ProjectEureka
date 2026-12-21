@@ -94,6 +94,7 @@ class OnnxMurilSentimentEngine:
         self._tokenizer: Any = None
         self._id2label: Dict[int, str] = {0: "negative", 1: "neutral", 2: "positive"}
         self._model_name: str = "muril-onnx-int8"
+        self._temperature: float = 1.0
         self._guardrail = MlPolicyGuardrail()
 
     @classmethod
@@ -184,6 +185,12 @@ class OnnxMurilSentimentEngine:
             )
             self._id2label = self._load_label_map(manifest)
             self._model_name = str(manifest.get("model", "muril-onnx-int8"))
+            raw_temp = manifest.get("temperature", 1.0)
+            try:
+                parsed_temp = float(raw_temp)
+            except (TypeError, ValueError):
+                parsed_temp = 1.0
+            self._temperature = parsed_temp if parsed_temp > 0.0 else 1.0
             self._tokenizer = tokenizer
             self._session = session
 
@@ -261,6 +268,8 @@ class OnnxMurilSentimentEngine:
             feed = self._encode_batch(batch_texts)
             raw_outputs = self._session.run(None, feed)
             logits = np.asarray(raw_outputs[0], dtype=np.float64)
+            if self._temperature != 1.0:
+                logits = logits / self._temperature
             probs_batch = _softmax(logits)
             for out_pos, orig_idx in enumerate(non_empty_indices):
                 results[orig_idx] = self._format_prediction(probs_batch[out_pos], lang=resolved_langs[orig_idx])
