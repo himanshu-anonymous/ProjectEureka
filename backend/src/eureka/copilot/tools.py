@@ -859,7 +859,7 @@ COPILOT_TOOLS_MAP = {
 
 
 def get_copilot_function_declarations() -> List[Dict[str, Any]]:
-    """Return OpenAPI function calling specifications for the 10 governed tools."""
+    """Return OpenAPI function calling specifications for the 16 governed tools."""
     return [
         {
             "name": "league_table",
@@ -990,6 +990,22 @@ def get_copilot_function_declarations() -> List[Dict[str, Any]]:
                     "days": {"type": "integer", "description": "Lookback window in days (default 30)"},
                 },
                 "required": ["query"],
+            },
+        },
+        {
+            "name": "extreme_compare_districts",
+            "description": "Deep analytical comparison across 2 to 5 authorized districts with event volume, sentiment polarity, crisis alerts, STGNN risk, and recurring themes.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "district_codes": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "List of 2 to 5 district codes or names",
+                    },
+                    "window_days": {"type": "integer", "description": "Lookback window in days (1-90, default 30)"},
+                },
+                "required": ["district_codes"],
             },
         },
         {

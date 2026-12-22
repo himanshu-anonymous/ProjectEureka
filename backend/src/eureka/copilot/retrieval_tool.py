@@ -37,6 +37,7 @@ from eureka.copilot.evidence_index import search_verified_evidence, revalidate_e
 
 _ORIGINAL_SEARCH_VERIFIED_EVIDENCE = search_verified_evidence
 _ORIGINAL_REVALIDATE_EVIDENCE_HITS = revalidate_evidence_hits
+_ORIGINAL_SYNC_DB_CONTEXT = sync_db_context
 
 logger = logging.getLogger("eureka.copilot.retrieval_tool")
 
@@ -200,6 +201,7 @@ def tool_search_media_and_text(
         search_verified_evidence is not _ORIGINAL_SEARCH_VERIFIED_EVIDENCE
         or revalidate_evidence_hits is not _ORIGINAL_REVALIDATE_EVIDENCE_HITS
     )
+    db_patched = sync_db_context is not _ORIGINAL_SYNC_DB_CONTEXT
 
     if settings.COPILOT_EVIDENCE_INDEX_ENABLED and dense_patched:
         try:
@@ -222,42 +224,43 @@ def tool_search_media_and_text(
         except Exception:
             logger.exception("Patched verified evidence search failed; continuing with hybrid_retrieve.")
 
-    try:
-        from eureka.copilot.hybrid_retriever import hybrid_retrieve
+    if not db_patched or dense_patched:
+        try:
+            from eureka.copilot.hybrid_retriever import hybrid_retrieve
 
-        hyb = hybrid_retrieve(
-            principal,
-            raw_query,
-            district_code=args.district_code,
-            division=args.division,
-            limit=min(max(args.limit or 10, 1), 25),
-            use_dense=False if dense_patched else None,
-            use_celery_reranker=False,
-        )
-        if isinstance(hyb, dict) and not hyb.get("error"):
-            for hit in hyb.get("hits", []):
-                src_tbl = str(hit.get("source_type") or hit.get("source_table") or "canonical_events")
-                src_id = str(hit.get("source_id") or "")
-                key = (src_tbl, src_id)
-                if key in seen_keys:
-                    continue
-                seen_keys.add(key)
-                candidate_snippets.append({
-                    "source_table": src_tbl,
-                    "source_id": src_id,
-                    "date": hit.get("as_of") or as_of,
-                    "url": hit.get("url") or f"/{src_tbl}/{src_id}",
-                    "title": hit.get("title") or "Verified evidence",
-                    "snippet": hit.get("snippet") or _extract_snippet(hit.get("text", ""), keywords),
-                    "district_code": hit.get("district_code"),
-                    "score": float(hit.get("score", 0.0)),
-                    "channels": hit.get("channels", []),
-                    "rrf_score": hit.get("rrf_score"),
-                })
-            if candidate_snippets:
-                status = "live"
-    except Exception:
-        logger.debug("3-way hybrid_retrieve unavailable; falling back to bounded PostgreSQL lexical search.")
+            hyb = hybrid_retrieve(
+                principal,
+                raw_query,
+                district_code=args.district_code,
+                division=args.division,
+                limit=min(max(args.limit or 10, 1), 25),
+                use_dense=False if dense_patched else None,
+                use_celery_reranker=False,
+            )
+            if isinstance(hyb, dict) and not hyb.get("error"):
+                for hit in hyb.get("hits", []):
+                    src_tbl = str(hit.get("source_type") or hit.get("source_table") or "canonical_events")
+                    src_id = str(hit.get("source_id") or "")
+                    key = (src_tbl, src_id)
+                    if key in seen_keys:
+                        continue
+                    seen_keys.add(key)
+                    candidate_snippets.append({
+                        "source_table": src_tbl,
+                        "source_id": src_id,
+                        "date": hit.get("as_of") or as_of,
+                        "url": hit.get("url") or f"/{src_tbl}/{src_id}",
+                        "title": hit.get("title") or "Verified evidence",
+                        "snippet": hit.get("snippet") or _extract_snippet(hit.get("text", ""), keywords),
+                        "district_code": hit.get("district_code"),
+                        "score": float(hit.get("score", 0.0)),
+                        "channels": hit.get("channels", []),
+                        "rrf_score": hit.get("rrf_score"),
+                    })
+                if candidate_snippets:
+                    status = "live"
+        except Exception:
+            logger.debug("3-way hybrid_retrieve unavailable; falling back to bounded PostgreSQL lexical search.")
 
     # 4. Bounded PostgreSQL lexical fallback. Transcript segments have no district
     # relation, so they are included only for statewide roles.
@@ -320,6 +323,7 @@ def tool_search_media_and_text(
             status = "live"
         except Exception:
             logger.exception("Bounded PostgreSQL lexical search failed.")
+            status = "demo"
 
     # Sort candidates by score descending
     candidate_snippets.sort(key=lambda s: s["score"], reverse=True)
