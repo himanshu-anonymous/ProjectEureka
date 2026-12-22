@@ -233,6 +233,10 @@ services:
       - MURIL_MODEL_DIR=/models/muril
       - EMBEDDINGS_MODEL_DIR=/models/embeddings
       - STGNN_MODEL_DIR=/models/stgnn
+      - WHISPER_MODEL_DIR=/models/whisper
+      - WHISPER_MODEL_SIZE=${WHISPER_MODEL_SIZE:-small}
+      - WHISPER_COMPUTE_TYPE=${WHISPER_COMPUTE_TYPE:-int8}
+      - OCR_LANGUAGES=${OCR_LANGUAGES:-mar+hin+eng}
       - COPILOT_EMBEDDER_BACKEND=${COPILOT_EMBEDDER_BACKEND:-local_onnx}
       - TRITON_ENABLED=false
     volumes:
