@@ -95,15 +95,41 @@ jobs:
             sleep 1
           done
           
-          # Initialize all 36 tables across ORM and DB models
+          # Initialize all relational tables and seed canonical reference + foundation demo data
           uv run python -c "
           from sqlalchemy import create_engine
-          from eureka.models.orm import Base as OrmBase
+          from sqlalchemy.orm import sessionmaker
+          from eureka.models.orm import Base as OrmBase, District, Division
           from eureka.db.models import Base as DbBase
+          from eureka.core.reference_data import DISTRICTS, DIVISIONS
+          from scripts.seed_demo_dashboard import seed_demo_data
+
           engine = create_engine('postgresql://postgres:postgres@127.0.0.1:5432/eureka_db')
           OrmBase.metadata.create_all(bind=engine)
           DbBase.metadata.create_all(bind=engine)
-          print('All relational tables created successfully!')
+
+          Session = sessionmaker(bind=engine)
+          with Session.begin() as session:
+              for idx, (code, name_en, name_mr, hq_code, _sheet_label) in enumerate(DIVISIONS, start=1):
+                  session.merge(Division(
+                      division_code=code,
+                      name_en=name_en,
+                      name_mr=name_mr,
+                      hq_district_code=hq_code,
+                      display_order=idx,
+                  ))
+              for idx, (code, division_code, name_en, name_mr, former_name) in enumerate(DISTRICTS, start=1):
+                  session.merge(District(
+                      district_code=code,
+                      division_code=division_code,
+                      name_en=name_en,
+                      name_mr=name_mr,
+                      former_name_en=former_name,
+                      display_order=idx,
+                  ))
+
+          seed_demo_data(engine=engine)
+          print('All relational tables created and seeded successfully!')
           "
 
       - name: Run Comprehensive Backend Test Suite

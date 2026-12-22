@@ -1,5 +1,7 @@
 """Unit tests for Meeting Changes data foundation endpoints (Items 4, 5, 12)."""
 
+import sys
+from pathlib import Path
 import pytest
 from unittest.mock import patch
 from fastapi.testclient import TestClient
@@ -7,6 +9,39 @@ from fastapi.testclient import TestClient
 from eureka.api.auth import create_access_token
 from eureka.api.main import app
 from eureka.models.enums import UserRole
+
+
+@pytest.fixture(scope="module", autouse=True)
+def ensure_foundation_test_data():
+    """Ensure synthetic foundation tables are idempotently seeded in test environments."""
+    from eureka.api.routers import foundation_router
+    from eureka.core.config import get_settings
+    from eureka.models.entities import Clipping, DistrictPosition, SchemeHoarding, TickerItem
+
+    env = (get_settings().ENVIRONMENT or "").strip().lower()
+    if env not in {"development", "dev", "test", "demo", "local"}:
+        return
+    try:
+        engine, session_local = foundation_router.get_engine()
+    except Exception:
+        return
+
+    with session_local() as session:
+        pos_count = session.query(DistrictPosition).count()
+        needs_seed = (
+            pos_count == 0
+            or session.query(TickerItem).count() == 0
+            or session.query(SchemeHoarding).count() == 0
+            or session.query(Clipping).count() == 0
+        )
+
+    if needs_seed:
+        backend_dir = Path(__file__).resolve().parents[1]
+        if str(backend_dir) not in sys.path:
+            sys.path.insert(0, str(backend_dir))
+        from scripts.seed_demo_dashboard import seed_demo_data
+
+        seed_demo_data(force=pos_count > 0, engine=engine)
 
 
 @pytest.fixture

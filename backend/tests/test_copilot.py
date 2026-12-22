@@ -424,7 +424,7 @@ def test_viewspec_builder_and_fallback():
 # ============================================================================
 
 def test_all_10_tools_declared_and_mapped():
-    """Verify all governed read-only tools are present in catalog and declarations."""
+    """Verify all 16 governed read-only tools are present in catalog and declarations."""
     expected_tools = {
         "league_table",
         "district_profile",
@@ -437,6 +437,11 @@ def test_all_10_tools_declared_and_mapped():
         "division_rollup",
         "dossier_summary",
         "search_media_and_text",
+        "extreme_compare_districts",
+        "graph_spillover_analysis",
+        "temporal_anomaly_drilldown",
+        "rebuttal_impact_audit",
+        "scheme_grievance_matrix",
     }
     
     assert set(COPILOT_TOOLS_MAP.keys()) == expected_tools
@@ -798,9 +803,11 @@ def test_visual_graphs_all_tools_and_routes():
     assert len(line_comps[0].data) > 0
     assert any(pt["score"] > 0 for pt in line_comps[0].data)
 
-    # 2. Compare query -> compare_districts + BarChart
+    # 2. Compare query -> extreme_compare_districts + BarChart
     c_match = match_fast_path("Compare Nashik and Pune", principal)
-    assert c_match is not None and c_match[0] == "compare_districts"
+    assert c_match is not None and c_match[0] == "extreme_compare_districts"
+    assert c_match[1]["district_codes"] == ["MH-21", "MH-07"]
+    assert c_match[1]["window_days"] == 30
     c_vspec = ViewSpecBuilder.build_from_tool_result(c_match[0], c_match[2])
     assert any(c.component == "BarChart" for c in c_vspec.components)
 
