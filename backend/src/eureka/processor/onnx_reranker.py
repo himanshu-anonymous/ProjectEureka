@@ -160,7 +160,7 @@ class OnnxRerankerEngine:
             except Exception:
                 pass
         hint = f"{manifest.get('model_id', '')} {manifest.get('model', '')}".lower()
-        if any(tag in hint for tag in ("xlm", "roberta", "bge-reranker-v2-m3")):
+        if any(tag in hint for tag in ("xlm", "roberta", "bge-reranker-v2-m3", "mmarco", "mminilmv2")):
             return 1, "<pad>"
         return 0, "[PAD]"
 
