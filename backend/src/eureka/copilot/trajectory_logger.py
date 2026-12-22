@@ -54,6 +54,8 @@ def log_trajectory(
     policy_version: Optional[str] = None,
     policy_checks_passed: Optional[bool] = None,
     guardrail_interventions: Optional[Sequence[str]] = None,
+    reranker_used: Optional[bool] = None,
+    reranker_model: Optional[str] = None,
 ) -> Optional[Path]:
     """Write a single PII-scrubbed JSONL trajectory entry when enabled.
 
@@ -85,6 +87,10 @@ def log_trajectory(
             record["policy_checks_passed"] = bool(policy_checks_passed)
         if guardrail_interventions is not None:
             record["guardrail_interventions"] = [str(i) for i in guardrail_interventions]
+        if reranker_used is not None:
+            record["reranker_used"] = bool(reranker_used)
+        if reranker_model is not None:
+            record["reranker_model"] = str(reranker_model)
 
         out_path = _resolve_log_path()
         out_path.parent.mkdir(parents=True, exist_ok=True)

@@ -55,6 +55,10 @@ class CopilotSettings(BaseSettings):
         default=False,
         description="Enable the separate Qdrant index for verified evidence.",
     )
+    COPILOT_USE_CELERY_RERANKER: bool = Field(
+        default=True,
+        description="Enable Celery ml_inference queue dispatch for CPU ONNX cross-encoder reranking (gracefully falls back to RRF when unavailable).",
+    )
     ENVIRONMENT: str = Field(default_factory=lambda: os.getenv("ENVIRONMENT", "development"))
     APP_ENV: str = Field(default_factory=lambda: os.getenv("APP_ENV", ""))
     

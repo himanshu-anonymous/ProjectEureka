@@ -871,3 +871,212 @@ def test_pii_scrubbed_rsi_trajectory_logging(monkeypatch, tmp_path):
     assert rec["scope"] == "MH-03"
     assert rec["tools_called"] == ["rebuttal_impact_audit", "hybrid_retriever"]
     assert rec["validation_status"] == "verified"
+
+
+# ---------------------------------------------------------------------------
+# 6. Router -> hybrid_retrieve Celery Reranker Flag & Metadata Stamping
+# ---------------------------------------------------------------------------
+
+
+def _setup_router_reranker_test(
+    monkeypatch,
+    SessionLocal,
+    ids: Dict[str, str],
+    *,
+    use_celery_reranker: bool,
+    traj_file: Path,
+):
+    @contextmanager
+    def _fake_db_ctx():
+        with SessionLocal() as sess:
+            yield sess
+
+    async def _fast_audit(**_kwargs):
+        return uuid.uuid4()
+
+    test_settings = CopilotSettings(
+        COPILOT_ENABLED=True,
+        COPILOT_UI_ENGINE="deterministic",
+        COPILOT_MEMORY_ENABLED=False,
+        COPILOT_EVIDENCE_INDEX_ENABLED=True,
+        COPILOT_USE_CELERY_RERANKER=use_celery_reranker,
+        COPILOT_TRAJECTORY_LOG_ENABLED=True,
+        COPILOT_TRAJECTORY_LOG_PATH=str(traj_file),
+        COPILOT_TIMEOUT_SECONDS=2.0,
+    )
+
+    monkeypatch.setattr(copilot_router, "get_copilot_settings", lambda: test_settings)
+    monkeypatch.setattr(hybrid_retriever, "get_copilot_settings", lambda: test_settings)
+    monkeypatch.setattr(retrieval_tool, "get_copilot_settings", lambda: test_settings)
+    monkeypatch.setattr(memory_mod, "get_copilot_settings", lambda: test_settings)
+    monkeypatch.setattr(trajectory_logger, "get_copilot_settings", lambda: test_settings)
+    monkeypatch.delenv("COPILOT_TRAJECTORY_LOG_ENABLED", raising=False)
+    monkeypatch.delenv("COPILOT_TRAJECTORY_LOG_PATH", raising=False)
+
+    monkeypatch.setattr(analytical_tools, "sync_db_context", _fake_db_ctx)
+    monkeypatch.setattr(hybrid_retriever, "sync_db_context", _fake_db_ctx)
+    monkeypatch.setattr(agent_tools_mod, "sync_db_context", _fake_db_ctx)
+    monkeypatch.setattr(subgraph_mod, "sync_db_context", _fake_db_ctx)
+    monkeypatch.setattr(tools_mod, "get_source_status", lambda: "demo")
+    monkeypatch.setattr(copilot_router, "record_agent_run", _fast_audit)
+    monkeypatch.setattr(
+        analytical_tools,
+        "_fetch_live_stgnn_risk_map",
+        lambda _sess: (
+            {
+                "MH-03": {"risk_score": 0.41, "risk_level": "MEDIUM", "provenance": "local_onnx", "model": "stgnn"},
+                "MH-05": {"risk_score": 0.29, "risk_level": "MEDIUM", "provenance": "local_onnx", "model": "stgnn"},
+            },
+            "local_onnx",
+        ),
+    )
+    monkeypatch.setattr(
+        hybrid_retriever,
+        "search_verified_evidence",
+        lambda query, districts, limit: [
+            {
+                "source_type": "canonical_events",
+                "source_id": ids["ev_palghar_water"],
+                "district_code": "MH-03",
+                "score": 0.91,
+                "text": "Palghar (MH-03) coastal drinking water supply review.",
+            },
+            {
+                "source_type": "canonical_events",
+                "source_id": ids["ev_raigad_water"],
+                "district_code": "MH-05",
+                "score": 0.89,
+                "text": "Raigad (MH-05) Alibag water pipeline augmentation.",
+            },
+        ],
+    )
+    monkeypatch.setattr(hybrid_retriever, "revalidate_evidence_hits", lambda hits, _d: hits)
+    monkeypatch.setattr(Neo4jGraphService, "run_query", staticmethod(lambda _c, _p=None: []))
+
+
+@pytest.mark.asyncio
+async def test_router_celery_reranker_enabled_forwards_flag_and_stamps_metadata(monkeypatch, tmp_path):
+    from eureka.processor import onnx_reranker
+
+    assert CopilotSettings().COPILOT_USE_CELERY_RERANKER is True
+
+    engine, SessionLocal = _make_sqlite_session()
+    now = datetime.now(timezone.utc)
+    traj_file = tmp_path / "traj_reranker_on.jsonl"
+    try:
+        with SessionLocal() as session:
+            ids = _seed_hybrid_and_analytical_db(session, now)
+
+        _setup_router_reranker_test(
+            monkeypatch,
+            SessionLocal,
+            ids,
+            use_celery_reranker=True,
+            traj_file=traj_file,
+        )
+
+        forwarded_flags: List[bool] = []
+        celery_queues: List[str] = []
+        orig_hybrid_retrieve = hybrid_retriever.hybrid_retrieve
+
+        def _spy_hybrid_retrieve(*args, **kwargs):
+            forwarded_flags.append(bool(kwargs.get("use_celery_reranker")))
+            return orig_hybrid_retrieve(*args, **kwargs)
+
+        monkeypatch.setattr(copilot_router, "hybrid_retrieve", _spy_hybrid_retrieve)
+        monkeypatch.setattr(onnx_reranker, "has_local_onnx_reranker_runtime", lambda *_a, **_kw: False)
+        monkeypatch.setenv("RERANKER_ENABLED", "true")
+        monkeypatch.setenv("RERANKER_CELERY_ENABLED", "true")
+
+        def _fake_apply_async(*, args, kwargs=None, queue=None, **_extra):
+            celery_queues.append(str(queue))
+            docs = args[1]
+
+            class _FakeAsyncResult:
+                def get(self, timeout=None):
+                    return {
+                        "scores": [0.95 - (0.01 * idx) for idx in range(len(docs))],
+                        "reranker_used": True,
+                        "provenance": "local_onnx",
+                        "model": "bge-reranker-v2-m3-onnx",
+                    }
+
+            return _FakeAsyncResult()
+
+        monkeypatch.setattr(onnx_reranker.rerank_candidates_local_onnx_task, "apply_async", _fake_apply_async)
+
+        admin_user = TokenData(username="dg_admin", role=UserRole.DG_STATE_ADMIN)
+        for query in ("Palghar vs Raigad analysis", "Palghar rebuttal impact audit"):
+            req = copilot_router.CopilotQueryRequest(query=query, language="en")
+            resp = await copilot_router.copilot_query(req, current_user=admin_user)
+            raw_events = [chunk async for chunk in resp.body_iterator]
+            _chunks, done = _parse_sse_events(raw_events)
+            assert done["reranker_used"] is True
+            assert done["reranker_model"] == "bge-reranker-v2-m3-onnx"
+
+        assert forwarded_flags == [True, True]
+        assert celery_queues == ["ml_inference", "ml_inference"]
+
+        traj_rows = [json.loads(line) for line in traj_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+        assert len(traj_rows) == 2
+        for row in traj_rows:
+            assert row["reranker_used"] is True
+            assert row["reranker_model"] == "bge-reranker-v2-m3-onnx"
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_router_celery_reranker_disabled_uses_rrf_fallback(monkeypatch, tmp_path):
+    from eureka.processor import onnx_reranker
+
+    engine, SessionLocal = _make_sqlite_session()
+    now = datetime.now(timezone.utc)
+    traj_file = tmp_path / "traj_reranker_off.jsonl"
+    try:
+        with SessionLocal() as session:
+            ids = _seed_hybrid_and_analytical_db(session, now)
+
+        _setup_router_reranker_test(
+            monkeypatch,
+            SessionLocal,
+            ids,
+            use_celery_reranker=False,
+            traj_file=traj_file,
+        )
+
+        forwarded_flags: List[bool] = []
+        orig_hybrid_retrieve = hybrid_retriever.hybrid_retrieve
+
+        def _spy_hybrid_retrieve(*args, **kwargs):
+            forwarded_flags.append(bool(kwargs.get("use_celery_reranker")))
+            return orig_hybrid_retrieve(*args, **kwargs)
+
+        monkeypatch.setattr(copilot_router, "hybrid_retrieve", _spy_hybrid_retrieve)
+        monkeypatch.setattr(onnx_reranker, "has_local_onnx_reranker_runtime", lambda *_a, **_kw: False)
+        monkeypatch.setenv("RERANKER_ENABLED", "true")
+        monkeypatch.setenv("RERANKER_CELERY_ENABLED", "true")
+
+        def _fail_apply_async(*_args, **_kwargs):
+            raise AssertionError("Celery ml_inference reranker must not be dispatched when COPILOT_USE_CELERY_RERANKER=False")
+
+        monkeypatch.setattr(onnx_reranker.rerank_candidates_local_onnx_task, "apply_async", _fail_apply_async)
+
+        admin_user = TokenData(username="dg_admin", role=UserRole.DG_STATE_ADMIN)
+        for query in ("Palghar vs Raigad analysis", "Palghar rebuttal impact audit"):
+            req = copilot_router.CopilotQueryRequest(query=query, language="en")
+            resp = await copilot_router.copilot_query(req, current_user=admin_user)
+            raw_events = [chunk async for chunk in resp.body_iterator]
+            _chunks, done = _parse_sse_events(raw_events)
+            assert done["reranker_used"] is False
+            assert done["reranker_model"] is None
+
+        assert forwarded_flags == [False, False]
+
+        traj_rows = [json.loads(line) for line in traj_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+        assert len(traj_rows) == 2
+        for row in traj_rows:
+            assert row["reranker_used"] is False
+            assert "reranker_model" not in row
+    finally:
+        engine.dispose()
