@@ -137,57 +137,43 @@ def normalize_district_code(code_or_name: str) -> Optional[str]:
     return None
 
 
+def extract_districts_from_query(query: str, principal: Optional[CopilotPrincipal] = None) -> List[str]:
+    """Extract all canonical MH-01..MH-36 districts mentioned in a multilingual query via district_tagger."""
+    if not query:
+        return []
+    import re
+    from eureka.ingestion.district_tagger import extract_district_codes_from_text
+
+    # Normalize Devanagari/Arabic-Indic digits so MH-०३ / MH-03 both match cleanly
+    norm_q = query.translate(str.maketrans("०१२३४५६७८९٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    found_districts = extract_district_codes_from_text(norm_q)
+
+    # Supplement with local alias / MH-XX regex if any variant wasn't caught
+    q_lower = norm_q.lower()
+    for mh_match in re.finditer(r'\b(MH-?\d{1,2})\b', norm_q, re.IGNORECASE):
+        c = normalize_district_code(mh_match.group(1))
+        if c and c not in found_districts:
+            found_districts.append(c)
+
+    if not found_districts:
+        sorted_aliases = sorted(ALIAS_TO_DISTRICT_CODE.items(), key=lambda x: len(x[0]), reverse=True)
+        for alias, code in sorted_aliases:
+            if re.search(r'[a-zA-Z]', alias):
+                if re.search(r'\b' + re.escape(alias) + r'\b', q_lower):
+                    if code not in found_districts:
+                        found_districts.append(code)
+            elif alias in norm_q and code not in found_districts:
+                found_districts.append(code)
+
+    return found_districts
+
+
 def extract_district_from_query(query: str, principal: Optional[CopilotPrincipal] = None) -> Optional[str]:
-    """Extract district code from a conversational query in Marathi, English, or MH-XX code format.
+    """Extract primary district code from a conversational query in Marathi, English, or MH-XX code format.
     If principal is scoped to a specific district and the query mentions an unauthorized district,
     the target requested district is extracted so authorization checks can reject it.
     """
-    if not query:
-        return None
-    import re
-    q_lower = query.lower()
-    found_districts: List[str] = []
-
-    # 1. Direct regex for MH-XX or MHXX
-    for mh_match in re.finditer(r'\b(MH-?\d{1,2})\b', query, re.IGNORECASE):
-        code = mh_match.group(1).upper()
-        if not code.startswith("MH-"):
-            code = f"MH-{code[2:]}"
-        parts = code.split("-")
-        if len(parts) == 2 and len(parts[1]) == 1:
-            code = f"MH-0{parts[1]}"
-        if code not in found_districts:
-            found_districts.append(code)
-
-    # 2. Check alias map sorted by length descending (longest match first)
-    sorted_aliases = sorted(ALIAS_TO_DISTRICT_CODE.items(), key=lambda x: len(x[0]), reverse=True)
-    for alias, code in sorted_aliases:
-        if re.search(r'[a-zA-Z]', alias):
-            if re.search(r'\b' + re.escape(alias) + r'\b', q_lower):
-                if code not in found_districts:
-                    found_districts.append(code)
-        else:
-            if alias in query:
-                if code not in found_districts:
-                    found_districts.append(code)
-
-    # 3. Fallback query
-    if not found_districts:
-        try:
-            res = tool_query_all_36_districts(include_metrics=False)
-            for d in res.get("districts", []):
-                name_en = d.get("name_en", "").lower()
-                name_mr = d.get("name_mr", "")
-                code = d.get("district_code", "")
-                if name_en and re.search(r'\b' + re.escape(name_en) + r'\b', q_lower):
-                    if code not in found_districts:
-                        found_districts.append(code)
-                if name_mr and name_mr in query:
-                    if code not in found_districts:
-                        found_districts.append(code)
-        except Exception:
-            pass
-
+    found_districts = extract_districts_from_query(query, principal)
     if not found_districts:
         return None
 
@@ -849,6 +835,26 @@ COPILOT_TOOLS_MAP = {
         __import__("eureka.copilot.retrieval_tool", fromlist=["SearchMediaAndTextArgs", "tool_search_media_and_text"]).SearchMediaAndTextArgs,
         __import__("eureka.copilot.retrieval_tool", fromlist=["SearchMediaAndTextArgs", "tool_search_media_and_text"]).tool_search_media_and_text,
     ),
+    "extreme_compare_districts": (
+        __import__("eureka.copilot.analytical_tools", fromlist=["ExtremeCompareArgs", "tool_extreme_compare_districts"]).ExtremeCompareArgs,
+        __import__("eureka.copilot.analytical_tools", fromlist=["ExtremeCompareArgs", "tool_extreme_compare_districts"]).tool_extreme_compare_districts,
+    ),
+    "graph_spillover_analysis": (
+        __import__("eureka.copilot.analytical_tools", fromlist=["GraphSpilloverArgs", "tool_graph_spillover_analysis"]).GraphSpilloverArgs,
+        __import__("eureka.copilot.analytical_tools", fromlist=["GraphSpilloverArgs", "tool_graph_spillover_analysis"]).tool_graph_spillover_analysis,
+    ),
+    "temporal_anomaly_drilldown": (
+        __import__("eureka.copilot.analytical_tools", fromlist=["TemporalAnomalyArgs", "tool_temporal_anomaly_drilldown"]).TemporalAnomalyArgs,
+        __import__("eureka.copilot.analytical_tools", fromlist=["TemporalAnomalyArgs", "tool_temporal_anomaly_drilldown"]).tool_temporal_anomaly_drilldown,
+    ),
+    "rebuttal_impact_audit": (
+        __import__("eureka.copilot.analytical_tools", fromlist=["RebuttalImpactAuditArgs", "tool_rebuttal_impact_audit"]).RebuttalImpactAuditArgs,
+        __import__("eureka.copilot.analytical_tools", fromlist=["RebuttalImpactAuditArgs", "tool_rebuttal_impact_audit"]).tool_rebuttal_impact_audit,
+    ),
+    "scheme_grievance_matrix": (
+        __import__("eureka.copilot.analytical_tools", fromlist=["SchemeGrievanceMatrixArgs", "tool_scheme_grievance_matrix"]).SchemeGrievanceMatrixArgs,
+        __import__("eureka.copilot.analytical_tools", fromlist=["SchemeGrievanceMatrixArgs", "tool_scheme_grievance_matrix"]).tool_scheme_grievance_matrix,
+    ),
 }
 
 
@@ -984,6 +990,51 @@ def get_copilot_function_declarations() -> List[Dict[str, Any]]:
                     "days": {"type": "integer", "description": "Lookback window in days (default 30)"},
                 },
                 "required": ["query"],
+            },
+        },
+        {
+            "name": "graph_spillover_analysis",
+            "description": "Analyze cross-border rumor & negative sentiment contagion risk from Neo4j BORDERS neighbors within caller RBAC scope.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "district_code": {"type": "string", "description": "Target district code (e.g. MH-03)"},
+                },
+                "required": ["district_code"],
+            },
+        },
+        {
+            "name": "temporal_anomaly_drilldown",
+            "description": "Drill down into peak negative-sentiment inflection days, crisis alert triggers, and driving headlines for a district.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "district_code": {"type": "string", "description": "Target district code (e.g. MH-04)"},
+                    "window_days": {"type": "integer", "description": "Lookback window in days (default 14)"},
+                },
+                "required": ["district_code"],
+            },
+        },
+        {
+            "name": "rebuttal_impact_audit",
+            "description": "Audit 24h & 72h pre/post-rebuttal sentiment deltas and 90-minute SLA adherence for fact-check tickets.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "district_code": {"type": "string", "description": "Optional district code filter"},
+                },
+            },
+        },
+        {
+            "name": "scheme_grievance_matrix",
+            "description": "Cross-tabulate a policy or scheme topic across authorized districts using 3-way hybrid retrieval and canonical events.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "topic": {"type": "string", "description": "Policy, scheme, or grievance topic"},
+                    "district_codes": {"type": "array", "items": {"type": "string"}, "description": "Optional list of district codes"},
+                },
+                "required": ["topic"],
             },
         },
     ]

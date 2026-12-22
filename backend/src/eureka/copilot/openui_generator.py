@@ -20,6 +20,7 @@ logger = logging.getLogger("eureka.copilot.openui_generator")
 # Whitelisted OpenUI Library Components
 ALLOWED_COMPONENTS = {
     "Stack",
+    "Card",
     "KpiCard",
     "DataTable",
     "BarChart",

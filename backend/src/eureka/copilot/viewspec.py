@@ -93,6 +93,7 @@ class StackSpec(BaseComponentSpec):
     component: Literal["Stack"] = "Stack"
     direction: Literal["vertical", "horizontal"] = "vertical"
     children: List[Union[
+        "CardSpec",
         KpiCardSpec,
         DataTableSpec,
         BarChartSpec,
@@ -105,8 +106,26 @@ class StackSpec(BaseComponentSpec):
     ]]
 
 
+class CardSpec(BaseComponentSpec):
+    component: Literal["Card"] = "Card"
+    title: str
+    children: List[Union[
+        KpiCardSpec,
+        DataTableSpec,
+        BarChartSpec,
+        LineChartSpec,
+        PieChartSpec,
+        GraphViewSpec,
+        CalloutSpec,
+        HeadingSpec,
+        TextSpec,
+        StackSpec,
+    ]] = Field(default_factory=list)
+
+
 AnyComponentSpec = Union[
     StackSpec,
+    CardSpec,
     KpiCardSpec,
     DataTableSpec,
     BarChartSpec,
@@ -134,6 +153,11 @@ class ViewSpec(BaseModel):
         for comp in self.components:
             lines.append(render_component_to_openui(comp))
         return "\n\n".join(lines)
+
+
+StackSpec.model_rebuild()
+CardSpec.model_rebuild()
+ViewSpec.model_rebuild()
 
 
 def render_component_to_openui(comp: AnyComponentSpec) -> str:
@@ -219,6 +243,11 @@ def render_component_to_openui(comp: AnyComponentSpec) -> str:
         st = comp  # type: StackSpec
         children_rendered = "\n  ".join(render_component_to_openui(child) for child in st.children)
         return f'<Stack direction="{st.direction}">\n  {children_rendered}\n</Stack>'
+
+    if c_type == "Card":
+        card = comp  # type: CardSpec
+        children_rendered = "\n  ".join(render_component_to_openui(child) for child in card.children)
+        return f'<Card title="{card.title}">\n  {children_rendered}\n</Card>'
 
     return ""
 
@@ -491,58 +520,412 @@ class ViewSpecBuilder:
                 components=comps,
             )
 
-        if tool_name == "compare_districts":
+        if tool_name in ("compare_districts", "extreme_compare_districts"):
             districts = data.get("districts", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
+            comp_summary = data.get("comparison_summary", {}) if isinstance(data, dict) else {}
+            spillover_list = tool_result.get("spillover_analyses") or (data.get("spillover_analyses") if isinstance(data, dict) else None) or []
+            hybrid_hits = tool_result.get("hybrid_hits") or (data.get("hybrid_hits") if isinstance(data, dict) else None) or []
+
             kpis = [
                 KpiCardSpec(
                     title=f"{d.get('name_en', d.get('district_code'))} ({d.get('district_code', '')})",
                     value=d.get("composite_index", 0.0),
                     unit="/100",
                     status="positive" if (d.get("composite_index", 0) or 0) >= 80 else "neutral",
-                    caption=f"Rank #{d.get('rank', '-')}",
+                    caption=f"Rank #{d.get('rank', '-')} | Events: {d.get('canonical_events_volume', d.get('raw_metrics', {}).get('total_releases', 0))}",
                 )
                 for d in districts[:5]
             ]
-            table_rows = [
-                {
-                    "District": f"{d.get('name_en', '')} ({d.get('district_code', '')})",
-                    "Rank": d.get("rank", "-"),
-                    "Composite": d.get("composite_index", 0.0),
-                    "Volume": d.get("pillars", {}).get("volume", 0.0),
-                    "Sentiment": d.get("pillars", {}).get("sentiment", 0.0),
-                    "Crisis SLA": d.get("pillars", {}).get("crisis_sla", 0.0),
-                }
-                for d in districts
-            ]
+            has_extreme_cols = any("canonical_events_volume" in d or "mean_sentiment_polarity" in d for d in districts)
+            if has_extreme_cols:
+                table_rows = [
+                    {
+                        "District": f"{d.get('name_en', '')} ({d.get('district_code', '')})",
+                        "Composite": d.get("composite_index", 0.0),
+                        "Events": d.get("canonical_events_volume", 0),
+                        "Sentiment": d.get("mean_sentiment_polarity", 0.0),
+                        "Neg Ratio": d.get("negative_ratio", 0.0),
+                        "Alerts": d.get("active_crisis_alerts", 0),
+                        "STGNN Risk": d.get("stgnn_risk_score") if d.get("stgnn_risk_score") is not None else d.get("stgnn_risk_level", "OFFLINE"),
+                        "Rumors (Open/Refuted)": f"{d.get('open_rumor_tickets', 0)}/{d.get('refuted_rumor_tickets', 0)}",
+                        "Top Themes": ", ".join(str(t) for t in (d.get("top_recurring_themes") or [])[:3]),
+                    }
+                    for d in districts
+                ]
+                table_cols = ["District", "Composite", "Events", "Sentiment", "Neg Ratio", "Alerts", "STGNN Risk", "Rumors (Open/Refuted)", "Top Themes"]
+            else:
+                table_rows = [
+                    {
+                        "District": f"{d.get('name_en', '')} ({d.get('district_code', '')})",
+                        "Rank": d.get("rank", "-"),
+                        "Composite": d.get("composite_index", 0.0),
+                        "Volume": d.get("pillars", {}).get("volume", 0.0),
+                        "Sentiment": d.get("pillars", {}).get("sentiment", 0.0),
+                        "Crisis SLA": d.get("pillars", {}).get("crisis_sla", 0.0),
+                    }
+                    for d in districts
+                ]
+                table_cols = ["District", "Rank", "Composite", "Volume", "Sentiment", "Crisis SLA"]
+
             table_spec = DataTableSpec(
-                columns=["District", "Rank", "Composite", "Volume", "Sentiment", "Crisis SLA"],
+                columns=table_cols,
                 rows=table_rows,
-                caption="Side-by-Side 3-Pillar District Comparison",
+                caption="Side-by-Side District Analytical Comparison",
             )
             chart_items = [
                 {"district": d.get("name_en", d.get("district_code", "")), "score": float(d.get("composite_index", 0.0) or 0.0)}
                 for d in districts
             ]
             eff_view = view_mode if view_mode in ("pie", "donut", "bar", "line") else "bar"
+            summary_txt = "Comparing governance and media telemetry across " + ", ".join(it["district"] for it in chart_items) + "."
+            if comp_summary:
+                summary_txt += (
+                    f" Highest volume: {comp_summary.get('highest_volume_district', 'N/A')}; "
+                    f"lowest sentiment: {comp_summary.get('lowest_sentiment_district', 'N/A')}."
+                )
             chart_spec = _build_categorical_chart(
                 eff_view,
                 "Composite Governance Score Comparison",
                 "district",
                 "score",
                 chart_items,
-                "Comparing composite governance scores across " + ", ".join(it["district"] for it in chart_items) + ".",
+                summary_txt,
                 table_spec,
             )
-            comps: List[AnyComponentSpec] = [
-                HeadingSpec(level=2, text="District Governance Comparison"),
-            ]
+
+            card_children: List[Any] = [TextSpec(content=summary_txt)]
             if kpis:
-                comps.append(StackSpec(direction="horizontal", children=kpis))
+                card_children.append(StackSpec(direction="horizontal", children=kpis))
+            comps: List[AnyComponentSpec] = [
+                HeadingSpec(level=2, text="District Governance & Media Comparison"),
+                CardSpec(title="Comparative Executive Snapshot", children=card_children),
+            ]
             if view_mode != "table" and chart_items:
                 comps.append(chart_spec)
             comps.append(table_spec)
+
+            if spillover_list:
+                sp_rows = []
+                for sp in spillover_list:
+                    sp_data = sp.get("data", sp) if isinstance(sp, dict) else {}
+                    if not isinstance(sp_data, dict) or sp_data.get("error"):
+                        continue
+                    sp_rows.append({
+                        "District": f"{sp_data.get('district_name', '')} ({sp_data.get('district_code', '')})",
+                        "Spillover Risk": sp_data.get("spillover_risk_index", 0.0),
+                        "Tier": sp_data.get("risk_tier", "LOW"),
+                        "Authorized Neighbors": sp_data.get("authorized_neighbor_count", 0),
+                        "Top Corridors": "; ".join(sp_data.get("top_contagion_corridors", [])[:2]),
+                    })
+                if sp_rows:
+                    comps.append(
+                        DataTableSpec(
+                            columns=["District", "Spillover Risk", "Tier", "Authorized Neighbors", "Top Corridors"],
+                            rows=sp_rows,
+                            caption="Cross-Border Graph Spillover Risk (RBAC-Scoped)",
+                        )
+                    )
+
+            if hybrid_hits:
+                hit_rows = [
+                    {
+                        "Citation": f"[E{idx}]" if not h.get("evidence_id") else str(h.get("evidence_id")),
+                        "District": str(h.get("district_code") or "Statewide"),
+                        "Source": str(h.get("source_type") or h.get("source_table") or "canonical_events"),
+                        "Excerpt": str(h.get("snippet") or h.get("title") or "")[:180],
+                    }
+                    for idx, h in enumerate(hybrid_hits[:8], start=1)
+                ]
+                comps.append(
+                    DataTableSpec(
+                        columns=["Citation", "District", "Source", "Excerpt"],
+                        rows=hit_rows,
+                        caption="3-Way Hybrid RAG Verified Evidence Citations",
+                    )
+                )
+
             return ViewSpec(
                 title="District Governance Comparison",
+                as_of=as_of,
+                source_status=status,
+                fallback=fallback,
+                components=comps,
+            )
+
+        if tool_name == "graph_spillover_analysis":
+            d_code = data.get("district_code", "MH-XX")
+            d_name = data.get("district_name", d_code)
+            neighbors = data.get("neighbors", [])
+            edges = data.get("edges", [])
+            tbl_rows = [
+                {
+                    "Neighbor": f"{n.get('district_name', '')} ({n.get('district_code', '')})",
+                    "Events (14d)": n.get("event_volume_14d", 0),
+                    "Neg Ratio": n.get("negative_ratio", 0.0),
+                    "Open Rumors": n.get("open_rumor_tickets", 0),
+                    "Contagion Risk": n.get("contagion_risk_score", 0.0),
+                    "Tier": n.get("risk_tier", "LOW"),
+                }
+                for n in neighbors
+            ]
+            tbl_spec = DataTableSpec(
+                columns=["Neighbor", "Events (14d)", "Neg Ratio", "Open Rumors", "Contagion Risk", "Tier"],
+                rows=tbl_rows,
+                caption=f"Cross-Border Spillover Risk for {d_name} ({d_code})",
+            )
+            nodes = [{"id": d_code, "label": f"{d_name} (Target)", "type": "target"}] + [
+                {"id": n.get("district_code"), "label": n.get("district_name"), "type": "neighbor_1"}
+                for n in neighbors
+            ]
+            risk_idx = data.get("spillover_risk_index", 0.0)
+            tier = data.get("risk_tier", "LOW")
+            summary_txt = f"{d_name} ({d_code}) spillover risk index is {risk_idx} ({tier}) across {len(neighbors)} authorized border neighbor(s)."
+            comps = [
+                HeadingSpec(level=2, text=f"Cross-Border Graph Spillover — {d_name} ({d_code})"),
+                CardSpec(
+                    title="Spillover Risk Overview",
+                    children=[
+                        TextSpec(content=summary_txt),
+                        StackSpec(
+                            direction="horizontal",
+                            children=[
+                                KpiCardSpec(title="Spillover Risk Index", value=risk_idx, status="critical" if tier == "HIGH" else "neutral", caption=f"Tier: {tier}"),
+                                KpiCardSpec(title="Authorized Neighbors", value=len(neighbors), status="neutral", caption=str(data.get("graph_source", "graph"))),
+                            ],
+                        ),
+                    ],
+                ),
+            ]
+            if neighbors:
+                comps.append(
+                    _build_categorical_chart(
+                        "bar",
+                        f"Neighbor Contagion Risk — {d_name}",
+                        "neighbor",
+                        "risk",
+                        [{"neighbor": n.get("district_name", n.get("district_code")), "risk": float(n.get("contagion_risk_score", 0.0) or 0.0)} for n in neighbors],
+                        summary_txt,
+                        tbl_spec,
+                    )
+                )
+            if edges:
+                comps.append(
+                    GraphViewSpec(
+                        title=f"Border Contagion Network ({d_code})",
+                        nodes=nodes,
+                        edges=edges,
+                        text_summary=summary_txt,
+                        table_alternative=tbl_spec,
+                    )
+                )
+            comps.append(tbl_spec)
+            return ViewSpec(
+                title=f"Graph Spillover Analysis: {d_name} ({d_code})",
+                as_of=as_of,
+                source_status=status,
+                district_code=d_code,
+                fallback=fallback,
+                components=comps,
+            )
+
+        if tool_name == "temporal_anomaly_drilldown":
+            d_code = data.get("district_code", "MH-XX")
+            d_name = data.get("district_name", d_code)
+            series = data.get("daily_series", [])
+            peaks = data.get("peak_inflection_days", [])
+            headlines = data.get("driving_headlines", [])
+            tbl_rows = [
+                {
+                    "Date": p.get("date"),
+                    "Events": p.get("event_count", 0),
+                    "Negative": p.get("negative_count", 0),
+                    "Neg Ratio": p.get("negative_ratio", 0.0),
+                    "Z-Score": p.get("z_score", 0.0),
+                    "Top Headline": str(p.get("top_headline", ""))[:100],
+                }
+                for p in peaks
+            ]
+            tbl_spec = DataTableSpec(
+                columns=["Date", "Events", "Negative", "Neg Ratio", "Z-Score", "Top Headline"],
+                rows=tbl_rows,
+                caption=f"Peak Negative-Sentiment Inflection Days ({d_name})",
+            )
+            summary_txt = (
+                f"{d_name} ({d_code}) recorded {data.get('total_events', 0)} events over {data.get('window_days', 14)} days "
+                f"with baseline negative ratio {data.get('baseline_negative_ratio', 0.0)} and {len(peaks)} peak inflection day(s)."
+            )
+            comps = [
+                HeadingSpec(level=2, text=f"Temporal Anomaly Drilldown — {d_name} ({d_code})"),
+                CardSpec(
+                    title="Anomaly Summary",
+                    children=[
+                        TextSpec(content=summary_txt),
+                        StackSpec(
+                            direction="horizontal",
+                            children=[
+                                KpiCardSpec(title="Total Events", value=data.get("total_events", 0), status="neutral"),
+                                KpiCardSpec(title="Baseline Neg Ratio", value=data.get("baseline_negative_ratio", 0.0), status="neutral"),
+                                KpiCardSpec(title="Alert Triggers", value=len(data.get("crisis_alert_triggers", [])), status="critical" if data.get("crisis_alert_triggers") else "positive"),
+                            ],
+                        ),
+                    ],
+                ),
+            ]
+            if series:
+                comps.append(
+                    _build_categorical_chart(
+                        "line",
+                        f"Daily Negative Sentiment Ratio — {d_name}",
+                        "date",
+                        "negative_ratio",
+                        [{"date": s.get("date"), "negative_ratio": float(s.get("negative_ratio", 0.0) or 0.0)} for s in series],
+                        summary_txt,
+                        tbl_spec,
+                    )
+                )
+            comps.append(tbl_spec)
+            if headlines:
+                comps.append(
+                    DataTableSpec(
+                        columns=["Event ID", "Headline", "Department", "Sentiment"],
+                        rows=[
+                            {
+                                "Event ID": h.get("event_id"),
+                                "Headline": str(h.get("title", ""))[:120],
+                                "Department": h.get("department_name", ""),
+                                "Sentiment": h.get("sentiment_score", h.get("sentiment_label", "")),
+                            }
+                            for h in headlines[:8]
+                        ],
+                        caption="Driving Canonical Event Headlines",
+                    )
+                )
+            return ViewSpec(
+                title=f"Temporal Anomaly Drilldown: {d_name} ({d_code})",
+                as_of=as_of,
+                source_status=status,
+                district_code=d_code,
+                fallback=fallback,
+                components=comps,
+            )
+
+        if tool_name == "rebuttal_impact_audit":
+            scope_lbl = data.get("district_code") or data.get("scope") or "Authorized Scope"
+            sla = data.get("sla_adherence", {})
+            fb = data.get("feedback_summary", {})
+            audited = data.get("tickets_audited", [])
+            tbl_rows = [
+                {
+                    "Ticket ID": t.get("ticket_id"),
+                    "District": f"{t.get('district_name', '')} ({t.get('district_code', '')})",
+                    "90m SLA": "Met" if t.get("refuted_within_sla_90m") else "Breached",
+                    "Status": t.get("effectiveness_status"),
+                    "24h Delta": (t.get("window_24h") or {}).get("sentiment_delta"),
+                    "72h Delta": (t.get("window_72h") or {}).get("sentiment_delta"),
+                }
+                for t in audited[:20]
+            ]
+            tbl_spec = DataTableSpec(
+                columns=["Ticket ID", "District", "90m SLA", "Status", "24h Delta", "72h Delta"],
+                rows=tbl_rows,
+                caption="Post-Rebuttal Sentiment Impact & 90-Minute SLA Audit",
+            )
+            summary_txt = (
+                f"Rebuttal audit for {scope_lbl}: {sla.get('sla_adherence_pct', 0.0)}% 90m SLA adherence across "
+                f"{sla.get('total_tickets', 0)} ticket(s), avg 24h delta={data.get('avg_delta_24h')}, avg 72h delta={data.get('avg_delta_72h')}."
+            )
+            chart_items = [{"outcome": k.title(), "count": int(v or 0)} for k, v in fb.items()]
+            comps = [
+                HeadingSpec(level=2, text=f"Rebuttal Impact & SLA Audit — {scope_lbl}"),
+                CardSpec(
+                    title="SLA & Effectiveness Summary",
+                    children=[
+                        TextSpec(content=summary_txt),
+                        StackSpec(
+                            direction="horizontal",
+                            children=[
+                                KpiCardSpec(title="90m SLA Adherence", value=sla.get("sla_adherence_pct", 0.0), unit="%", status="positive" if float(sla.get("sla_adherence_pct", 0) or 0) >= 80 else "critical"),
+                                KpiCardSpec(title="Refuted Tickets", value=sla.get("refuted_tickets", 0), status="neutral"),
+                                KpiCardSpec(title="Improved Outcomes", value=fb.get("improved", 0), status="positive"),
+                            ],
+                        ),
+                    ],
+                ),
+            ]
+            if chart_items:
+                comps.append(
+                    _build_categorical_chart(
+                        "bar",
+                        "Post-Rebuttal Sentiment Outcome Distribution",
+                        "outcome",
+                        "count",
+                        chart_items,
+                        summary_txt,
+                        tbl_spec,
+                    )
+                )
+            comps.append(tbl_spec)
+            return ViewSpec(
+                title=f"Rebuttal Impact Audit: {scope_lbl}",
+                as_of=as_of,
+                source_status=status,
+                district_code=data.get("district_code"),
+                fallback=fallback,
+                components=comps,
+            )
+
+        if tool_name == "scheme_grievance_matrix":
+            topic_lbl = data.get("topic", "Policy Topic")
+            matrix = data.get("matrix", [])
+            tbl_rows = [
+                {
+                    "District": f"{m.get('district_name', '')} ({m.get('district_code', '')})",
+                    "Events": m.get("matching_events", 0),
+                    "Negative": m.get("negative_events", 0),
+                    "Neg Ratio": m.get("negative_ratio", 0.0),
+                    "Mean Sentiment": m.get("mean_sentiment", 0.0),
+                    "Open Rumors": m.get("open_rumor_tickets", 0),
+                    "Hybrid Hits": m.get("hybrid_hit_count", 0),
+                }
+                for m in matrix
+            ]
+            tbl_spec = DataTableSpec(
+                columns=["District", "Events", "Negative", "Neg Ratio", "Mean Sentiment", "Open Rumors", "Hybrid Hits"],
+                rows=tbl_rows,
+                caption=f"Scheme & Grievance Matrix for '{topic_lbl}'",
+            )
+            summary_txt = f"Cross-tabulated '{topic_lbl}' across {len(matrix)} authorized district(s) with {data.get('total_matching_events', 0)} matching canonical events."
+            comps = [
+                HeadingSpec(level=2, text=f"Scheme Grievance Matrix — {topic_lbl}"),
+                CardSpec(
+                    title="Cross-District Matrix Overview",
+                    children=[
+                        TextSpec(content=summary_txt),
+                        StackSpec(
+                            direction="horizontal",
+                            children=[
+                                KpiCardSpec(title="Districts Matched", value=len(matrix), status="neutral"),
+                                KpiCardSpec(title="Matching Events", value=data.get("total_matching_events", 0), status="neutral"),
+                            ],
+                        ),
+                    ],
+                ),
+            ]
+            if matrix:
+                comps.append(
+                    _build_categorical_chart(
+                        "bar",
+                        f"Event Volume by District — {topic_lbl}",
+                        "district",
+                        "events",
+                        [{"district": m.get("district_name", m.get("district_code")), "events": int(m.get("matching_events", 0) or 0)} for m in matrix[:12]],
+                        summary_txt,
+                        tbl_spec,
+                    )
+                )
+            comps.append(tbl_spec)
+            return ViewSpec(
+                title=f"Scheme Grievance Matrix: {topic_lbl}",
                 as_of=as_of,
                 source_status=status,
                 fallback=fallback,

@@ -295,12 +295,12 @@ def build_evidence_pack_from_tool_data(
                 raw_data=t,
             )
 
-    elif tool_name == "compare_districts":
+    elif tool_name in ("compare_districts", "extreme_compare_districts"):
         districts = data.get("districts", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
         for d in districts:
             d_code = d.get("district_code", "MH-XX")
             d_name = d.get("name_en", d_code)
-            if "rank" in d:
+            if "rank" in d and d.get("rank") is not None:
                 pack.add_item(
                     entity=f"{d_name} ({d_code})",
                     metric="rank",
@@ -322,6 +322,175 @@ def build_evidence_pack_from_tool_data(
                 source_status=source_status,
                 source_url=f"/district/{d_code}",
                 raw_data=d,
+            )
+            for ext_metric in (
+                "canonical_events_volume",
+                "mean_sentiment_polarity",
+                "negative_ratio",
+                "active_crisis_alerts",
+                "open_rumor_tickets",
+                "refuted_rumor_tickets",
+                "stgnn_risk_score",
+            ):
+                if ext_metric in d and d.get(ext_metric) is not None:
+                    pack.add_item(
+                        entity=f"{d_name} ({d_code})",
+                        metric=ext_metric,
+                        value=d.get(ext_metric),
+                        source_table=d.get("source_table", "canonical_events"),
+                        source_id=f"{d_code}:{ext_metric}",
+                        as_of=as_of,
+                        source_status=source_status,
+                        source_url=f"/district/{d_code}",
+                        raw_data=d,
+                    )
+            if d.get("top_recurring_themes"):
+                pack.add_item(
+                    entity=f"{d_name} ({d_code})",
+                    metric="top_recurring_themes",
+                    value=", ".join(str(t) for t in d.get("top_recurring_themes", [])[:4]),
+                    source_table="canonical_events",
+                    source_id=f"{d_code}:themes",
+                    as_of=as_of,
+                    source_status=source_status,
+                    source_url=f"/district/{d_code}",
+                    raw_data={"themes": d.get("top_recurring_themes")},
+                )
+
+    elif tool_name == "graph_spillover_analysis":
+        d_code = data.get("district_code", "MH-XX")
+        d_name = data.get("district_name", d_code)
+        pack.add_item(
+            entity=f"{d_name} ({d_code})",
+            metric="spillover_risk_index",
+            value=data.get("spillover_risk_index"),
+            source_table="district_boundaries",
+            source_id=d_code,
+            as_of=as_of,
+            source_status=source_status,
+            source_url=f"/district/{d_code}/neighbors",
+            raw_data=data,
+        )
+        for nbr in data.get("neighbors", [])[:8]:
+            nc = nbr.get("district_code", "MH-XX")
+            n_name = nbr.get("district_name", nc)
+            pack.add_item(
+                entity=f"Border Neighbor {n_name} ({nc})",
+                metric="contagion_risk_score",
+                value=nbr.get("contagion_risk_score"),
+                source_table="district_boundaries",
+                source_id=f"{d_code}->{nc}",
+                as_of=as_of,
+                source_status=source_status,
+                source_url=f"/district/{nc}",
+                raw_data=nbr,
+            )
+
+    elif tool_name == "temporal_anomaly_drilldown":
+        d_code = data.get("district_code", "MH-XX")
+        d_name = data.get("district_name", d_code)
+        pack.add_item(
+            entity=f"{d_name} ({d_code})",
+            metric="baseline_negative_ratio",
+            value=data.get("baseline_negative_ratio"),
+            source_table="canonical_events",
+            source_id=f"{d_code}:baseline",
+            as_of=as_of,
+            source_status=source_status,
+            source_url=f"/district/{d_code}",
+            raw_data=data,
+        )
+        for pk in data.get("peak_inflection_days", [])[:5]:
+            pack.add_item(
+                entity=f"{d_name} ({d_code}) on {pk.get('date')}",
+                metric="negative_ratio",
+                value=pk.get("negative_ratio"),
+                source_table="canonical_events",
+                source_id=f"{d_code}:{pk.get('date')}",
+                as_of=as_of,
+                source_status=source_status,
+                source_url=f"/district/{d_code}",
+                raw_data=pk,
+            )
+        for hl in data.get("driving_headlines", [])[:5]:
+            pack.add_item(
+                entity=f"{d_name} ({d_code})",
+                metric="driving_headline",
+                value=hl.get("title"),
+                source_table="canonical_events",
+                source_id=str(hl.get("event_id", "ev")),
+                as_of=str(hl.get("detected_at", as_of)),
+                source_status=source_status,
+                source_url=f"/canonical-events/{hl.get('event_id', '')}",
+                raw_data=hl,
+            )
+
+    elif tool_name == "rebuttal_impact_audit":
+        scope_lbl = data.get("district_code") or data.get("scope") or "Authorized Scope"
+        sla = data.get("sla_adherence", {})
+        pack.add_item(
+            entity=f"Rebuttal SLA ({scope_lbl})",
+            metric="sla_adherence_pct",
+            value=sla.get("sla_adherence_pct"),
+            source_table="fact_check_tickets",
+            source_id=f"{scope_lbl}:sla",
+            as_of=as_of,
+            source_status=source_status,
+            source_url=data.get("source_url", "/fact-check"),
+            raw_data=sla,
+        )
+        if data.get("avg_delta_24h") is not None:
+            pack.add_item(
+                entity=f"Rebuttal Impact ({scope_lbl})",
+                metric="avg_delta_24h",
+                value=data.get("avg_delta_24h"),
+                source_table="fact_check_tickets",
+                source_id=f"{scope_lbl}:24h",
+                as_of=as_of,
+                source_status=source_status,
+                raw_data=data,
+            )
+        if data.get("avg_delta_72h") is not None:
+            pack.add_item(
+                entity=f"Rebuttal Impact ({scope_lbl})",
+                metric="avg_delta_72h",
+                value=data.get("avg_delta_72h"),
+                source_table="fact_check_tickets",
+                source_id=f"{scope_lbl}:72h",
+                as_of=as_of,
+                source_status=source_status,
+                raw_data=data,
+            )
+
+    elif tool_name == "scheme_grievance_matrix":
+        topic_lbl = data.get("topic", "Scheme")
+        for row in data.get("matrix", [])[:12]:
+            dc = row.get("district_code", "MH-XX")
+            dn = row.get("district_name", dc)
+            pack.add_item(
+                entity=f"{dn} ({dc}) — {topic_lbl}",
+                metric="matching_events",
+                value=row.get("matching_events"),
+                source_table="canonical_events",
+                source_id=f"{dc}:{topic_lbl[:20]}",
+                as_of=as_of,
+                source_status=source_status,
+                source_url=f"/district/{dc}",
+                raw_data=row,
+            )
+        for hit in data.get("hits", [])[:6]:
+            dc = hit.get("district_code")
+            title = hit.get("title") or "Verified Evidence"
+            pack.add_item(
+                entity=f"{title} ({dc})" if dc else str(title),
+                metric="text_snippet",
+                value=hit.get("snippet") or hit.get("text"),
+                source_table=str(hit.get("source_type") or hit.get("source_table") or "canonical_events"),
+                source_id=str(hit.get("source_id") or "hit"),
+                as_of=str(hit.get("as_of") or as_of),
+                source_status=str(hit.get("source_status") or source_status),
+                source_url=hit.get("url"),
+                raw_data=hit,
             )
 
     elif tool_name == "forecast":
@@ -487,6 +656,45 @@ def merge_snippets_into_evidence_pack(
             source_status=snip.get("source_status", "live"),
             source_url=snip.get("url"),
             raw_data=snip,
+        )
+        added += 1
+    return added
+
+
+def merge_hybrid_hits_into_evidence_pack(
+    pack: EvidencePack,
+    retrieval_result: Dict[str, Any],
+    max_items: int = 10,
+) -> int:
+    """Merge 3-way hybrid_retrieve hits into an existing EvidencePack with sequential [E*] IDs."""
+    if not isinstance(retrieval_result, dict):
+        return 0
+    data = retrieval_result.get("data", retrieval_result)
+    if not isinstance(data, dict) or data.get("error"):
+        return 0
+    hits = data.get("hits") or data.get("snippets") or []
+    as_of_default = str(data.get("as_of") or "")
+    existing_keys = {(it.source_table, it.source_id) for it in pack.items}
+    added = 0
+    for hit in hits[:max_items]:
+        src_table = str(hit.get("source_type") or hit.get("source_table") or "canonical_events")
+        src_id = str(hit.get("source_id") or "unknown")
+        if (src_table, src_id) in existing_keys:
+            continue
+        existing_keys.add((src_table, src_id))
+        d_code = hit.get("district_code")
+        title = hit.get("title") or src_table or "Verified Evidence"
+        entity = f"{title} ({d_code})" if d_code else str(title)
+        pack.add_item(
+            entity=entity,
+            metric="text_snippet",
+            value=hit.get("snippet") or hit.get("text"),
+            source_table=src_table,
+            source_id=src_id,
+            as_of=str(hit.get("as_of") or as_of_default),
+            source_status=str(hit.get("source_status") or "live"),
+            source_url=hit.get("url"),
+            raw_data=hit,
         )
         added += 1
     return added
