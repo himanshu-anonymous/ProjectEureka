@@ -51,6 +51,9 @@ def log_trajectory(
     response: str,
     latency_ms: float,
     validation_status: str,
+    policy_version: Optional[str] = None,
+    policy_checks_passed: Optional[bool] = None,
+    guardrail_interventions: Optional[Sequence[str]] = None,
 ) -> Optional[Path]:
     """Write a single PII-scrubbed JSONL trajectory entry when enabled.
 
@@ -64,7 +67,7 @@ def log_trajectory(
         scrubbed_query, _ = MlPolicyGuardrail.scrub_pii(query or "")
         scrubbed_response, _ = MlPolicyGuardrail.scrub_pii(response or "")
 
-        record = {
+        record: Dict[str, Any] = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "query": scrubbed_query,
             "role": str(role or ""),
@@ -76,6 +79,12 @@ def log_trajectory(
             "latency_ms": round(float(latency_ms or 0.0), 2),
             "validation_status": str(validation_status or ""),
         }
+        if policy_version is not None:
+            record["policy_version"] = str(policy_version)
+        if policy_checks_passed is not None:
+            record["policy_checks_passed"] = bool(policy_checks_passed)
+        if guardrail_interventions is not None:
+            record["guardrail_interventions"] = [str(i) for i in guardrail_interventions]
 
         out_path = _resolve_log_path()
         out_path.parent.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,378 @@
+"""Deterministic Post-Generation Policy & Grounding Guardrail for Nirdeshak Copilot."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import re
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+from pydantic import BaseModel, Field
+
+from eureka.copilot.evidence import EvidencePack
+from eureka.copilot.hybrid_retriever import resolve_allowed_districts
+from eureka.copilot.tools import CopilotPrincipal
+from eureka.copilot.verifier import VerificationResult, extract_numbers_from_text, normalize_numerals
+from eureka.copilot.viewspec import CalloutSpec, TextSpec, ViewSpec
+from eureka.core.reference_data import DISTRICTS, VALID_DISTRICT_CODES
+from eureka.ingestion.district_tagger import extract_district_codes_from_text
+from eureka.processor.guardrails import MlPolicyGuardrail
+
+NIRDESHAK_POLICY_VERSION = "nirdeshak-policy-v1"
+
+_CITATION_RE = re.compile(r"\[(E\d+)\]")
+_MH_CODE_RE = re.compile(r"\bMH-?(\d{1,2})\b", re.IGNORECASE)
+_ISO_TS_RE = re.compile(
+    r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?\b"
+)
+
+_CANONICAL_NAME_LOOKUP: List[Tuple[re.Pattern[str], str]] = []
+for _code, _div, _name_en, _name_mr, _former_en in DISTRICTS:
+    if _name_en:
+        _CANONICAL_NAME_LOOKUP.append(
+            (re.compile(r"\b" + re.escape(_name_en.strip().lower()) + r"\b"), _code)
+        )
+    if _former_en:
+        _CANONICAL_NAME_LOOKUP.append(
+            (re.compile(r"\b" + re.escape(_former_en.strip().lower()) + r"\b"), _code)
+        )
+
+
+class PolicyGuardrailResult(BaseModel):
+    """Auditable outcome from NirdeshakPolicyGuardrail evaluation and enforcement."""
+
+    policy_version: str = NIRDESHAK_POLICY_VERSION
+    policy_checks_passed: bool = True
+    guardrail_interventions: List[str] = Field(default_factory=list)
+    response_text: str = ""
+    view_spec: Optional[ViewSpec] = None
+    abstained: bool = False
+    stripped_citations: List[str] = Field(default_factory=list)
+    leaked_districts: List[str] = Field(default_factory=list)
+    pii_flags: List[str] = Field(default_factory=list)
+    ungrounded_numeric_flagged: bool = False
+    modified: bool = False
+
+
+def _clean_spacing(text: str) -> str:
+    """Collapse duplicate horizontal spaces introduced by stripping inline citation chips."""
+    lines: List[str] = []
+    for line in text.splitlines():
+        cleaned = re.sub(r"[ \t]{2,}", " ", line)
+        cleaned = re.sub(r"[ \t]+([.,;:!?])", r"\1", cleaned)
+        lines.append(cleaned.rstrip())
+    return "\n".join(lines).strip() if text.strip() else ""
+
+
+def _strip_phantom_citations_from_text(
+    text: str,
+    verified_ids: Set[str],
+) -> Tuple[str, List[str]]:
+    """Remove any [E\\d+] citation markers not backed by verified_ids."""
+    if not text:
+        return "", []
+    stripped: List[str] = []
+
+    def _replace(match: re.Match[str]) -> str:
+        eid = match.group(1)
+        if eid in verified_ids:
+            return match.group(0)
+        stripped.append(eid)
+        return ""
+
+    updated = _CITATION_RE.sub(_replace, text)
+    if stripped:
+        updated = _clean_spacing(updated)
+    return updated, stripped
+
+
+def _extract_district_mentions(text: str) -> Set[str]:
+    """Extract canonical MH-01..MH-36 district codes from multilingual text."""
+    if not text:
+        return set()
+    norm = normalize_numerals(text)
+    found: Set[str] = set()
+
+    for match in _MH_CODE_RE.finditer(norm):
+        code = f"MH-{int(match.group(1)):02d}"
+        if code in VALID_DISTRICT_CODES:
+            found.add(code)
+
+    for code in extract_district_codes_from_text(norm):
+        if code in VALID_DISTRICT_CODES:
+            found.add(code)
+
+    lowered = norm.lower()
+    for pattern, code in _CANONICAL_NAME_LOOKUP:
+        if pattern.search(lowered):
+            found.add(code)
+
+    for code, _div, _name_en, name_mr, _former_en in DISTRICTS:
+        if name_mr and name_mr in norm:
+            found.add(code)
+
+    return found
+
+
+def _extract_numeric_claims_from_text(text: str) -> List[float]:
+    """Extract numeric claim values while ignoring MH-XX codes, [E#] chips, and ISO timestamps."""
+    if not text:
+        return []
+    cleaned = _CITATION_RE.sub("", text)
+    cleaned = _MH_CODE_RE.sub("", cleaned)
+    cleaned = _ISO_TS_RE.sub("", cleaned)
+    cleaned = re.sub(r"\[REDACTED_[A-Z_]+\]", "", cleaned)
+    # Strip XML/HTML tag punctuation while keeping attribute values readable
+    cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+    return extract_numbers_from_text(cleaned)
+
+
+def _walk_and_sanitize_structure(
+    obj: Any,
+    verified_ids: Set[str],
+    pii_flags_out: Set[str],
+    stripped_out: List[str],
+    *,
+    skip_keys: Set[str] = frozenset({"as_of", "component", "source_status"}),
+) -> Any:
+    """Recursively scrub PII and strip phantom [E\\d+] citations inside ViewSpec dicts."""
+    if isinstance(obj, str):
+        scrubbed, pii_flags = MlPolicyGuardrail.scrub_pii(obj)
+        pii_flags_out.update(pii_flags)
+        sanitized, stripped = _strip_phantom_citations_from_text(scrubbed, verified_ids)
+        stripped_out.extend(stripped)
+        return sanitized
+    if isinstance(obj, list):
+        return [
+            _walk_and_sanitize_structure(
+                item, verified_ids, pii_flags_out, stripped_out, skip_keys=skip_keys
+            )
+            for item in obj
+        ]
+    if isinstance(obj, dict):
+        out: Dict[str, Any] = {}
+        for k, v in obj.items():
+            if k in skip_keys:
+                out[k] = v
+            else:
+                out[k] = _walk_and_sanitize_structure(
+                    v, verified_ids, pii_flags_out, stripped_out, skip_keys=skip_keys
+                )
+        return out
+    return obj
+
+
+def _collect_viewspec_strings(obj: Any, *, skip_keys: Set[str] = frozenset({"as_of", "component", "source_status"})) -> List[str]:
+    """Collect all user-visible strings from a serialized ViewSpec dictionary."""
+    strings: List[str] = []
+    if isinstance(obj, str):
+        if obj.strip():
+            strings.append(obj)
+    elif isinstance(obj, list):
+        for item in obj:
+            strings.extend(_collect_viewspec_strings(item, skip_keys=skip_keys))
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            if k in skip_keys:
+                continue
+            strings.extend(_collect_viewspec_strings(v, skip_keys=skip_keys))
+    return strings
+
+
+def _collect_viewspec_numbers(obj: Any, *, skip_keys: Set[str] = frozenset({"as_of", "component", "source_status", "level"})) -> List[float]:
+    """Collect numeric claim values from serialized ViewSpec components."""
+    nums: List[float] = []
+    if isinstance(obj, (int, float)) and not isinstance(obj, bool):
+        nums.append(float(obj))
+    elif isinstance(obj, str):
+        nums.extend(_extract_numeric_claims_from_text(obj))
+    elif isinstance(obj, list):
+        for item in obj:
+            nums.extend(_collect_viewspec_numbers(item, skip_keys=skip_keys))
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            if k in skip_keys:
+                continue
+            nums.extend(_collect_viewspec_numbers(v, skip_keys=skip_keys))
+    return nums
+
+
+class NirdeshakPolicyGuardrail:
+    """Deterministic post-generation policy, grounding, RBAC, and PII guardrail."""
+
+    policy_version: str = NIRDESHAK_POLICY_VERSION
+
+    def __init__(self, *, policy_version: str = NIRDESHAK_POLICY_VERSION) -> None:
+        self.policy_version = policy_version
+
+    def evaluate_and_enforce(
+        self,
+        *,
+        response_text: str,
+        principal: Optional[CopilotPrincipal] = None,
+        evidence_pack: Optional[EvidencePack] = None,
+        view_spec: Optional[ViewSpec] = None,
+        verification_result: Optional[VerificationResult] = None,
+        abstained: Optional[bool] = None,
+    ) -> PolicyGuardrailResult:
+        """Apply PII scrubbing, citation grounding, RBAC leak detection, and numeric integrity checks."""
+        is_abstained = (
+            bool(abstained)
+            if abstained is not None
+            else (bool(verification_result.abstained) if verification_result is not None else False)
+        )
+
+        if evidence_pack is not None:
+            verified_ids: Set[str] = {
+                str(it.id) for it in evidence_pack.items if getattr(it, "id", None)
+            }
+        elif verification_result is not None:
+            verified_ids = {str(eid) for eid in (verification_result.evidence_pack_ids or [])}
+        else:
+            verified_ids = set()
+
+        interventions: List[str] = []
+        pii_flags_set: Set[str] = set()
+        stripped_citations: List[str] = []
+        leaked_districts: List[str] = []
+        ungrounded_numeric_flagged = False
+
+        # 1. PII Scrubbing + 2. Citation Grounding Gate on response_text
+        scrubbed_text, text_pii_flags = MlPolicyGuardrail.scrub_pii(response_text or "")
+        pii_flags_set.update(text_pii_flags)
+        clean_text, text_stripped = _strip_phantom_citations_from_text(scrubbed_text, verified_ids)
+        stripped_citations.extend(text_stripped)
+
+        # Sanitize ViewSpec structured blocks
+        clean_view_spec = view_spec
+        if view_spec is not None:
+            raw_dump = view_spec.model_dump()
+            sanitized_dump = _walk_and_sanitize_structure(
+                raw_dump, verified_ids, pii_flags_set, stripped_citations
+            )
+            clean_view_spec = ViewSpec.model_validate(sanitized_dump)
+
+        # Sanitize VerificationResult claims and messages
+        if verification_result is not None:
+            for claim in verification_result.claims:
+                c_text, c_pii = MlPolicyGuardrail.scrub_pii(claim.text)
+                pii_flags_set.update(c_pii)
+                c_text, c_stripped = _strip_phantom_citations_from_text(c_text, verified_ids)
+                stripped_citations.extend(c_stripped)
+                claim.text = c_text
+                claim.evidence = [eid for eid in claim.evidence if eid in verified_ids]
+                claim.numbers = [
+                    n for n in claim.numbers if isinstance(n, dict) and n.get("evidence") in verified_ids
+                ]
+            verification_result.gaps = [
+                MlPolicyGuardrail.scrub_pii(g)[0] for g in verification_result.gaps
+            ]
+            verification_result.what_was_found = [
+                MlPolicyGuardrail.scrub_pii(w)[0] for w in verification_result.what_was_found
+            ]
+            verification_result.what_is_missing = [
+                MlPolicyGuardrail.scrub_pii(m)[0] for m in verification_result.what_is_missing
+            ]
+
+        if pii_flags_set:
+            interventions.extend(sorted(pii_flags_set))
+
+        unique_stripped = sorted(set(stripped_citations))
+        if unique_stripped:
+            interventions.append(f"phantom_citation_stripped:{','.join(unique_stripped)}")
+
+        # 3. RBAC Scope Leak Scanner (fail closed on unauthorized mentions in non-abstained responses)
+        if principal is not None and not is_abstained:
+            allowed_districts, scope_err = resolve_allowed_districts(principal)
+            if not (allowed_districts is None and scope_err is None):
+                allowed_set = set() if scope_err else {d.upper() for d in allowed_districts}
+                mentioned: Set[str] = _extract_district_mentions(clean_text)
+                if clean_view_spec is not None:
+                    if clean_view_spec.district_code:
+                        mentioned.add(clean_view_spec.district_code.upper())
+                    for s in _collect_viewspec_strings(clean_view_spec.model_dump()):
+                        mentioned.update(_extract_district_mentions(s))
+                leaked_districts = sorted(mentioned - allowed_set)
+                if leaked_districts:
+                    is_abstained = True
+                    interventions.append("rbac_scope_leak_blocked")
+                    restricted_msg = (
+                        "Access Restricted: Generated output referenced district scope outside "
+                        "your authorized clearance and was blocked."
+                    )
+                    restricted_markup = (
+                        "### Access Restricted\n\n"
+                        "**What was found:**\n"
+                        "- Authorized scope verification prevented cross-scope disclosure.\n\n"
+                        "**What is missing:**\n"
+                        f"- {restricted_msg}"
+                    )
+                    clean_view_spec = ViewSpec(
+                        title="Access Restricted",
+                        as_of=datetime.now(timezone.utc).isoformat(),
+                        source_status="unavailable",
+                        district_code=principal.district_code if principal else None,
+                        fallback=True,
+                        components=[
+                            CalloutSpec(type="critical", message=restricted_msg),
+                            TextSpec(content=restricted_markup),
+                        ],
+                    )
+                    clean_text = f"{restricted_markup}\n\n{clean_view_spec.to_openui_lang()}"
+
+                    if evidence_pack is not None:
+                        evidence_pack.items = []
+                    if verification_result is not None:
+                        verification_result.abstained = True
+                        verification_result.abstention_reason = "RBAC Scope Leak Blocked"
+                        verification_result.claims = []
+                        verification_result.confidence = "Low"
+                        verification_result.evidence_pack_ids = []
+                        verification_result.what_was_found = [
+                            "Authorized scope verification prevented cross-scope disclosure."
+                        ]
+                        verification_result.what_is_missing = [restricted_msg]
+
+        # 4. Numeric & Abstention Integrity when evidence_pack is empty on non-abstained responses
+        has_evidence = bool(evidence_pack is not None and evidence_pack.items)
+        if not is_abstained and not has_evidence:
+            numeric_hits = _extract_numeric_claims_from_text(clean_text)
+            if not numeric_hits and clean_view_spec is not None:
+                numeric_hits = _collect_viewspec_numbers(
+                    {"components": clean_view_spec.model_dump().get("components", [])}
+                )
+            if not numeric_hits and verification_result is not None:
+                for claim in verification_result.claims:
+                    if claim.numbers or _extract_numeric_claims_from_text(claim.text):
+                        numeric_hits.append(1.0)
+                        break
+
+            if numeric_hits:
+                ungrounded_numeric_flagged = True
+                interventions.append("ungrounded_numeric_claims_empty_evidence")
+                if verification_result is not None:
+                    verification_result.confidence = "Low"
+                    for claim in verification_result.claims:
+                        if claim.numbers or _extract_numeric_claims_from_text(claim.text):
+                            claim.status = "flagged"
+                            claim.flag_reason = (
+                                claim.flag_reason
+                                or "Unsupported numeric claim with empty evidence pack."
+                            )
+                    gap_msg = "Unsupported numeric claims detected with empty evidence pack."
+                    if gap_msg not in verification_result.gaps:
+                        verification_result.gaps.append(gap_msg)
+
+        modified = bool(pii_flags_set or unique_stripped or leaked_districts)
+        return PolicyGuardrailResult(
+            policy_version=self.policy_version,
+            policy_checks_passed=(len(interventions) == 0),
+            guardrail_interventions=interventions,
+            response_text=clean_text,
+            view_spec=clean_view_spec,
+            abstained=is_abstained,
+            stripped_citations=unique_stripped,
+            leaked_districts=leaked_districts,
+            pii_flags=sorted(pii_flags_set),
+            ungrounded_numeric_flagged=ungrounded_numeric_flagged,
+            modified=modified,
+        )

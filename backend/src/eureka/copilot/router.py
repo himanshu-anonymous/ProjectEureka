@@ -68,14 +68,20 @@ from eureka.copilot.evidence import (
 )
 from eureka.copilot.subgraph import get_subgraph_context
 from eureka.copilot.verifier import ClaimVerifier, VerificationResult, normalize_numerals, VerifiedClaim
+from eureka.copilot.policy_guardrail import (
+    NIRDESHAK_POLICY_VERSION,
+    NirdeshakPolicyGuardrail,
+    PolicyGuardrailResult,
+)
 
 logger = logging.getLogger("eureka.copilot.router")
 
 router = APIRouter(prefix="/api/v1/copilot", tags=["Open UI Copilot"])
 
-# Global client singleton
+# Global client singletons
 _gemma_client = GemmaClient()
 _claim_verifier = ClaimVerifier(gemma_client=_gemma_client)
+_policy_guardrail = NirdeshakPolicyGuardrail()
 
 
 class CopilotQueryRequest(BaseModel):
@@ -279,10 +285,11 @@ async def copilot_query(
         user_query = payload.query.strip()
         lang = payload.language if payload.language in ("mr", "hi", "en") else detect_language(user_query)
 
-        # 1. Yield Initial Status
+        # 1. Yield & Flush Initial Status Immediately (before memory/RBAC/retrieval/LLM work)
         if first_byte_ms is None:
             first_byte_ms = max(0.1, round((time.time() - start_time) * 1000, 2))
-        yield f"event: status\ndata: {json.dumps({'step': 'init', 'message': 'Processing query...', 'language': lang})}\n\n"
+        yield f"event: status\ndata: {json.dumps({'stage': 'init', 'step': 'init', 'message': 'Processing query...', 'language': lang})}\n\n"
+        await asyncio.sleep(0)
 
         # 2. Retrieve Mem0 Preferences (Bounded 800ms fail-open)
         mem_mgr = get_memory_manager()
@@ -313,6 +320,32 @@ async def copilot_query(
         final_view_spec = None
         evidence_pack = EvidencePack(scope=principal.role)
         ver_result = VerificationResult(confidence="High")
+        policy_res = PolicyGuardrailResult(policy_version=NIRDESHAK_POLICY_VERSION, policy_checks_passed=True)
+        recorded_interventions: List[str] = []
+
+        def _enforce_policy(*, force_abstained: Optional[bool] = None) -> PolicyGuardrailResult:
+            nonlocal final_markup, final_view_spec, validation_result, fallback_used, policy_res
+            res = _policy_guardrail.evaluate_and_enforce(
+                response_text=final_markup,
+                principal=principal,
+                evidence_pack=evidence_pack,
+                view_spec=final_view_spec,
+                verification_result=ver_result,
+                abstained=force_abstained if force_abstained is not None else (validation_result == "abstained" or ver_result.abstained),
+            )
+            final_markup = res.response_text
+            if res.view_spec is not None:
+                final_view_spec = res.view_spec
+            if res.abstained:
+                validation_result = "abstained"
+                fallback_used = True
+            for item in res.guardrail_interventions:
+                if item not in recorded_interventions:
+                    recorded_interventions.append(item)
+            res.guardrail_interventions = list(recorded_interventions)
+            res.policy_checks_passed = len(recorded_interventions) == 0
+            policy_res = res
+            return res
 
         norm_user_query = normalize_numerals(user_query)
         q_lower = norm_user_query.lower()
@@ -367,6 +400,7 @@ async def copilot_query(
                     TextSpec(content=final_markup),
                 ],
             )
+            _enforce_policy(force_abstained=True)
             yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'abstention'})}\n\n"
         else:
             t_intent_start = time.time()
@@ -462,6 +496,7 @@ async def copilot_query(
                             TextSpec(content=final_markup),
                         ],
                     )
+                    _enforce_policy(force_abstained=True)
                     yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'abstention'})}\n\n"
                 else:
                     evidence_pack = build_evidence_pack_from_tool_data(primary_tool, primary_res, scope=principal.role)
@@ -510,12 +545,13 @@ async def copilot_query(
                     fallback_used = False
                     openui_str = final_view_spec.to_openui_lang()
                     final_markup = f"{md_summary}\n\n{openui_str}".strip() if md_summary else openui_str
+                    _enforce_policy()
                     if first_byte_ms is None:
                         first_byte_ms = max(0.1, round((time.time() - start_time) * 1000, 2))
                     yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'analytical_planner'})}\n\n"
 
                     # Bounded optional upgrade (<=2.5s): upstream 503/timeout keeps full comparative analysis intact
-                    if settings.COPILOT_UI_ENGINE == "c1":
+                    if settings.COPILOT_UI_ENGINE == "c1" and not policy_res.abstained:
                         try:
                             t_c1_start = time.time()
                             c1_client = C1Client()
@@ -526,6 +562,7 @@ async def copilot_query(
                             c1_time_ms = round((time.time() - t_c1_start) * 1000, 2)
                             if c1_res and md_summary:
                                 final_markup = f"{md_summary}\n\n{c1_res}"
+                                _enforce_policy()
                                 yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'c1_upgrade', 'replace': True})}\n\n"
                         except Exception as c1_err:
                             logger.info("Comparative C1 upgrade skipped or timed out (keeping deterministic comparative analysis): %s", c1_err)
@@ -574,12 +611,13 @@ async def copilot_query(
 
                     final_view_spec = ViewSpecBuilder.build_from_tool_result(f_tool, f_data, fallback=fallback_used)
                     final_markup = final_view_spec.to_openui_lang()
+                    _enforce_policy()
                     if first_byte_ms is None:
                         first_byte_ms = max(0.1, round((time.time() - start_time) * 1000, 2))
                     yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'fast_path'})}\n\n"
 
                     # 2d Background upgrade with bounded 4.5s / 3.5s deadline
-                    if settings.COPILOT_UI_ENGINE == "c1":
+                    if settings.COPILOT_UI_ENGINE == "c1" and not policy_res.abstained:
                         try:
                             t_c1_start = time.time()
                             c1_client = C1Client()
@@ -591,11 +629,12 @@ async def copilot_query(
                             if c1_res:
                                 final_markup = c1_res
                                 fallback_used = False
+                                _enforce_policy()
                                 yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'c1_upgrade', 'replace': True})}\n\n"
                         except Exception as c1_err:
                             fallback_used = True
                             logger.info("C1 upgrade skipped or timed out: %s", c1_err)
-                    else:
+                    elif not policy_res.abstained:
                         try:
                             t_narrative_start = time.time()
                             narrative_prompt = (
@@ -634,6 +673,7 @@ async def copilot_query(
                                         valid_narrative = " ".join(f"{c.text} {' '.join(f'[{ev}]' for ev in c.evidence)}" for c in fp_ver.claims if c.status == 'verified')
                                         upgraded_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(valid_narrative.strip())} />"
                                         final_markup = upgraded_markup
+                                        _enforce_policy()
                                         yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'model_upgrade', 'replace': True})}\n\n"
                         except Exception as up_err:
                             logger.info("Narrative upgrade skipped or timed out: %s", up_err)
@@ -977,9 +1017,10 @@ async def copilot_query(
             if auto_claims:
                 ver_result.claims = auto_claims
                 ver_result.confidence = "High"
-                if fast_path_used and "[E1]" not in final_markup:
+                if fast_path_used and "[E1]" not in final_markup and not policy_res.abstained:
                     summary_facts = " | ".join(c.text for c in auto_claims[:4])
                     final_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(summary_facts.strip())} />"
+                    _enforce_policy()
                     yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'auto_grounding', 'replace': True})}\n\n"
 
         # 5. Build Fallback ViewSpec if needed
@@ -1021,8 +1062,15 @@ async def copilot_query(
         else:
             primary_data = executed_tools_data[0] if executed_tools_data else {}
 
+        # 5b. Deterministic Post-Generation Policy & Grounding Guardrail (before final chunks, trajectory, and done)
+        t_policy_start = time.time()
+        _enforce_policy()
+        validation_time_ms = round(validation_time_ms + (time.time() - t_policy_start) * 1000, 2)
+
         # 6. Stream OpenUI Lang Chunk by Chunk
         try:
+            if fast_path_used and policy_res.modified:
+                yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'policy_guardrail', 'replace': True})}\n\n"
             chunk_size = 65536
             for i in range(0, len(final_markup), chunk_size):
                 chunk = final_markup[i:i+chunk_size]
@@ -1110,6 +1158,9 @@ async def copilot_query(
             response=final_markup,
             latency_ms=last_byte_ms,
             validation_status=validation_result,
+            policy_version=policy_res.policy_version,
+            policy_checks_passed=policy_res.policy_checks_passed,
+            guardrail_interventions=policy_res.guardrail_interventions,
         )
 
         # 9. Yield Final Done Event (Guaranteed)
@@ -1137,11 +1188,14 @@ async def copilot_query(
                 "what_is_missing": ver_result.what_is_missing if ver_result else [],
                 "suggested_questions": ver_result.suggested_questions if ver_result else [],
                 "tools_called": tools_called_names,
+                "policy_version": policy_res.policy_version,
+                "policy_checks_passed": policy_res.policy_checks_passed,
+                "guardrail_interventions": policy_res.guardrail_interventions,
             }
             yield f"event: done\ndata: {json.dumps(done_payload, default=str)}\n\n"
         except Exception as done_err:
             logger.error("Error emitting done event: %s", done_err)
-            yield f"event: done\ndata: {json.dumps({'run_id': str(run_id), 'fallback': True, 'timings': stage_timings, 'server_timing': server_timing_str, 'abstained': ver_result.abstained if ver_result else False, 'claims': [], 'evidence_pack': {'items': []}})}\n\n"
+            yield f"event: done\ndata: {json.dumps({'run_id': str(run_id), 'fallback': True, 'timings': stage_timings, 'server_timing': server_timing_str, 'abstained': ver_result.abstained if ver_result else False, 'claims': [], 'evidence_pack': {'items': []}, 'policy_version': policy_res.policy_version, 'policy_checks_passed': policy_res.policy_checks_passed, 'guardrail_interventions': policy_res.guardrail_interventions})}\n\n"
 
     return StreamingResponse(
         event_generator(),
