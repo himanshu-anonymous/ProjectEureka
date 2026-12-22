@@ -24,7 +24,8 @@ RUN uv pip install --system --no-cache -r requirements.txt \
     "numpy>=1.26.4" \
     "pytesseract>=0.3.10" \
     "Pillow>=10.3.0" \
-    "faster-whisper>=1.0.3"
+    "faster-whisper>=1.0.3" \
+    "av>=11,<19"
 
 # Copy backend source
 COPY src/ /app/src/
