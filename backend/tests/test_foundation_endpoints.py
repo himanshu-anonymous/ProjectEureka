@@ -1,6 +1,5 @@
 """Unit tests for Meeting Changes data foundation endpoints (Items 4, 5, 12)."""
 
-import sys
 from pathlib import Path
 import pytest
 from unittest.mock import patch
@@ -36,12 +35,14 @@ def ensure_foundation_test_data():
         )
 
     if needs_seed:
-        backend_dir = Path(__file__).resolve().parents[1]
-        if str(backend_dir) not in sys.path:
-            sys.path.insert(0, str(backend_dir))
-        from scripts.seed_demo_dashboard import seed_demo_data
+        import importlib.util
 
-        seed_demo_data(force=pos_count > 0, engine=engine)
+        seeder_path = Path(__file__).resolve().parents[1] / "scripts" / "seed_demo_dashboard.py"
+        spec = importlib.util.spec_from_file_location("eureka_backend_seed_demo_dashboard", seeder_path)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.seed_demo_data(force=pos_count > 0, engine=engine)
 
 
 @pytest.fixture
