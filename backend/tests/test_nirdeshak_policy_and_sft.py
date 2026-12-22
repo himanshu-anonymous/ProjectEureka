@@ -500,11 +500,16 @@ def test_train_nirdeshak_qlora_profile_gguf_and_deepeval_gate(tmp_path: Path) ->
             "dpo",
             "--base-model",
             "Qwen/Qwen2.5-7B-Instruct",
+            "--init-adapter",
+            str(tmp_path / "qlora_sft" / "adapter_sft"),
+            "--export-gguf-only",
             "--output-dir",
             str(tmp_path / "qlora_dpo"),
             "--dry-run",
         ]
     )
+    assert args_dpo.init_adapter == tmp_path / "qlora_sft" / "adapter_sft"
+    assert args_dpo.export_gguf_only is True
     profile_dpo = qlora.build_qlora_training_profile(args_dpo)
     assert profile_dpo.mode == "dpo"
     assert profile_dpo.base_model == "Qwen/Qwen2.5-7B-Instruct"
