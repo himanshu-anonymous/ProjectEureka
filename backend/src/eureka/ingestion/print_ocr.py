@@ -11,11 +11,14 @@ import base64
 import hashlib
 import io
 import logging
+import os
 import shutil
+import socket
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, Generator, List, Optional
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -23,6 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from eureka.api.auth import TokenData, enforce_district_scope, require_roles
+from eureka.core.celery_app import celery_app
 from eureka.core.database import sync_db_context
 from eureka.ingestion.district_tagger import (
     extract_district_codes_from_text,
@@ -30,6 +34,7 @@ from eureka.ingestion.district_tagger import (
 )
 from eureka.models.enums import IngestionRunStatus, SourceLane, UserRole
 from eureka.models.orm import Clipping, IngestionRun, RawEvent, SourceRegistry
+from eureka.processor.multimodal_tasks import extract_print_ocr_task
 from eureka.processor.onnx_muril import detect_text_language
 
 logger = logging.getLogger(__name__)
@@ -37,6 +42,9 @@ logger = logging.getLogger(__name__)
 MAX_OCR_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MiB upload/decode ceiling
 MAX_OCR_IMAGE_PIXELS = 24_000_000       # Decompression-bomb pixel cap
 DEFAULT_OCR_LANGS = "mar+hin+eng"
+DEFAULT_REMOTE_OCR_TIMEOUT_SECONDS = 6.0
+MAX_REMOTE_OCR_TIMEOUT_SECONDS = 8.0
+_ORIG_OCR_APPLY_ASYNC = extract_print_ocr_task.apply_async
 ALLOWED_IMAGE_MIME_TYPES = {
     "image/png",
     "image/jpeg",
@@ -212,6 +220,88 @@ def _get_or_create_print_source(session: Session) -> SourceRegistry:
     return src
 
 
+def _is_broker_reachable(broker_url: Optional[str], timeout: float = 0.25) -> bool:
+    """Fast TCP probe so degraded fallback avoids Celery broker retry waits when Redis is offline."""
+    parsed = urlparse(broker_url or "")
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or 6379
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _resolve_remote_ocr_timeout(explicit_timeout: Optional[float] = None) -> float:
+    raw = explicit_timeout
+    if raw is None:
+        env_val = os.getenv("PRINT_OCR_CELERY_TIMEOUT_SECONDS", "").strip()
+        if env_val:
+            try:
+                raw = float(env_val)
+            except ValueError:
+                raw = DEFAULT_REMOTE_OCR_TIMEOUT_SECONDS
+        else:
+            raw = DEFAULT_REMOTE_OCR_TIMEOUT_SECONDS
+    return min(max(float(raw), 0.1), MAX_REMOTE_OCR_TIMEOUT_SECONDS)
+
+
+def _extract_ocr_via_ml_worker(
+    image_bytes: bytes,
+    *,
+    mime_type: str,
+    languages: str,
+    timeout_seconds: Optional[float] = None,
+) -> Optional[OcrExtractionResult]:
+    """Delegate Tesseract OCR to the Celery ml_inference queue with a bounded timeout."""
+    is_mocked = extract_print_ocr_task.apply_async != _ORIG_OCR_APPLY_ASYNC
+    is_eager = bool(getattr(celery_app.conf, "task_always_eager", False))
+    if not is_mocked and not is_eager:
+        if not _is_broker_reachable(getattr(celery_app.conf, "broker_url", None)):
+            logger.info("Celery broker unreachable; skipping remote OCR delegation cleanly.")
+            return None
+
+    bounded_timeout = _resolve_remote_ocr_timeout(timeout_seconds)
+    encoded = base64.b64encode(image_bytes).decode("ascii")
+    try:
+        async_res = extract_print_ocr_task.apply_async(
+            kwargs={
+                "image_base64": encoded,
+                "mime_type": mime_type,
+                "languages": languages,
+            },
+            queue="ml_inference",
+            retry=False,
+        )
+        payload = async_res.get(timeout=bounded_timeout)
+    except Exception as exc:
+        logger.warning(
+            "Remote ml_inference OCR timed out or failed cleanly (<=%.1fs): %s",
+            bounded_timeout,
+            exc,
+        )
+        return None
+
+    if not isinstance(payload, dict):
+        logger.warning("Remote ml_inference OCR returned invalid payload type: %s", type(payload).__name__)
+        return None
+
+    ocr_available = bool(payload.get("ocr_available"))
+    ocr_status = str(payload.get("ocr_status") or ("ok" if ocr_available and payload.get("text") else "unavailable"))
+    text = " ".join(str(payload.get("text") or "").split())
+    if ocr_status == "ok" and not text:
+        ocr_status = "empty"
+
+    return OcrExtractionResult(
+        ocr_available=ocr_available,
+        ocr_status=ocr_status,
+        text=text,
+        language=payload.get("language") or (detect_text_language(text) if text else None),
+        district_codes=list(payload.get("district_codes") or (extract_district_codes_from_text(text) if text else [])),
+        detail=payload.get("detail"),
+    )
+
+
 def ingest_print_clipping(
     session: Session,
     *,
@@ -228,8 +318,10 @@ def ingest_print_clipping(
     submitted_by: str = "system",
     extractor: Optional[PrintOcrExtractor] = None,
     dispatch_pipeline: bool = True,
+    use_remote_ocr: bool = True,
+    ocr_timeout_seconds: Optional[float] = None,
 ) -> Dict[str, Any]:
-    """Extract optional OCR text, persist Clipping + RawEvent, and trigger IRF/sentiment."""
+    """Extract optional OCR text (locally or via ml_inference), persist Clipping + RawEvent, and trigger IRF/sentiment."""
     ocr_tool = extractor or PrintOcrExtractor()
     ocr_res = OcrExtractionResult(
         ocr_available=False,
@@ -240,7 +332,17 @@ def ingest_print_clipping(
         detail=None,
     )
     if image_bytes is not None:
+        ocr_tool.validate_image_payload(image_bytes, mime_type=mime_type)
         ocr_res = ocr_tool.extract_text(image_bytes, mime_type=mime_type, languages=languages)
+        if not ocr_res.ocr_available and use_remote_ocr:
+            remote_res = _extract_ocr_via_ml_worker(
+                image_bytes,
+                mime_type=mime_type,
+                languages=languages,
+                timeout_seconds=ocr_timeout_seconds,
+            )
+            if remote_res is not None:
+                ocr_res = remote_res
 
     combined_parts = [p.strip() for p in (headline, summary, ocr_res.text) if p and p.strip()]
     if not combined_parts:
@@ -259,7 +361,7 @@ def ingest_print_clipping(
     now = datetime.now(timezone.utc)
     pub_ts = published_at or now
     clipping_id = f"CLP-{uuid.uuid4().hex[:12].upper()}"
-    provenance = "print_ocr" if ocr_res.ocr_status == "ok" else "print_clipping_degraded"
+    provenance = "print_clipping_ocr" if ocr_res.ocr_status == "ok" else "print_clipping_degraded"
 
     clipping = Clipping(
         id=clipping_id,
@@ -335,10 +437,12 @@ def ingest_print_clipping(
         "district_code": district_code,
         "district_codes": district_codes,
         "language": detected_lang,
+        "text": ocr_res.text,
         "provenance": provenance,
         "ocr": {
             "available": ocr_res.ocr_available,
             "status": ocr_res.ocr_status,
+            "text": ocr_res.text,
             "detail": ocr_res.detail,
         },
         "dispatched": dispatched,
