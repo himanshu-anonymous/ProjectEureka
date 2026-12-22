@@ -19,6 +19,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from eureka.copilot.config import get_copilot_settings
+from eureka.copilot.oo_memory import RBACSQLiteMemoryStore
 
 logger = logging.getLogger("eureka.copilot.memory")
 
@@ -120,18 +121,39 @@ def _extract_validated_preferences(text: str) -> List[str]:
 
 
 class CopilotMemoryManager:
-    """Manages scoped officer preferences via Mem0 + Qdrant."""
+    """Manages RBAC-partitioned SQLite memory (NOOA-style ACT-R) with optional Mem0 + Qdrant."""
 
     def __init__(self):
         self.settings = get_copilot_settings()
         self._mem0_instance = None
         self._init_failed = False
+        self._sqlite_store: Optional[RBACSQLiteMemoryStore] = None
+        self._sqlite_store_path: Optional[str] = None
 
     def _memory_enabled(self) -> bool:
         if self.settings.COPILOT_MEMORY_ENABLED and not self.settings.has_safe_memory_salt():
             logger.warning("Copilot preference memory is disabled because its production salt is unsafe.")
             return False
         return self.settings.COPILOT_MEMORY_ENABLED
+
+    def _sqlite_enabled(self) -> bool:
+        if not self._memory_enabled():
+            return False
+        if hasattr(self.settings, "has_sqlite_memory_enabled"):
+            return self.settings.has_sqlite_memory_enabled()
+        return False
+
+    def _get_sqlite_store(self) -> Optional[RBACSQLiteMemoryStore]:
+        if not self._sqlite_enabled():
+            return None
+        target_path = str(self.settings.COPILOT_MEMORY_SQLITE_PATH)
+        if self._sqlite_store is None or self._sqlite_store_path != target_path:
+            self._sqlite_store = RBACSQLiteMemoryStore(
+                db_path=target_path,
+                secret_salt=self.settings.COPILOT_SECRET_SALT,
+            )
+            self._sqlite_store_path = target_path
+        return self._sqlite_store
 
     def _get_mem0(self):
         """Lazy initializer for Mem0 configured with Thesys Embedder & Qdrant."""
@@ -202,7 +224,15 @@ class CopilotMemoryManager:
             self._init_failed = True
             return None
 
-    async def search_preferences(self, username: str, query: str) -> List[str]:
+    async def search_preferences(
+        self,
+        username: str,
+        query: str,
+        *,
+        role: str = "",
+        division: Optional[str] = None,
+        district_code: Optional[str] = None,
+    ) -> List[str]:
         """Retrieve user presentation preferences with strict 800ms fail-open timeout."""
         if not self._memory_enabled():
             return []
@@ -210,25 +240,45 @@ class CopilotMemoryManager:
         pseudo_id = pseudonymize_user_id(username)
 
         async def _do_search() -> List[str]:
+            collected: List[str] = []
+            seen: set[str] = set()
+
+            sqlite_store = self._get_sqlite_store()
+            if sqlite_store is not None:
+                try:
+                    entries = sqlite_store.search_preferences(
+                        username=username,
+                        query=query,
+                        role=role,
+                        division=division,
+                        district_code=district_code,
+                        limit=5,
+                    )
+                    for entry in entries:
+                        if is_allowed_preference(entry.content) and entry.content not in seen:
+                            seen.add(entry.content)
+                            collected.append(entry.content)
+                except Exception as exc:
+                    logger.warning("SQLite memory search error (fail-open): %s", exc)
+
             mem = self._get_mem0()
             if not mem:
-                return []
+                return collected
             try:
-                # Run synchronous mem0 in threadpool
                 loop = asyncio.get_running_loop()
                 results = await loop.run_in_executor(
                     None,
                     lambda: mem.search(query=query, user_id=pseudo_id, agent_id="open-ui-copilot", limit=5),
                 )
-                filtered = []
                 for item in results:
                     text = item.get("memory", "")
-                    if is_allowed_preference(text):
-                        filtered.append(text)
-                return filtered
+                    if is_allowed_preference(text) and text not in seen:
+                        seen.add(text)
+                        collected.append(text)
+                return collected
             except Exception as e:
                 logger.warning("Mem0 search error (fail-open): %s", e)
-                return []
+                return collected
 
         try:
             timeout_sec = self.settings.COPILOT_MEMORY_TIMEOUT_MS / 1000.0
@@ -240,7 +290,16 @@ class CopilotMemoryManager:
             logger.warning("Mem0 unexpected error: %s", e)
             return []
 
-    async def add_preference_async(self, username: str, role: str, language: str, text: str) -> None:
+    async def add_preference_async(
+        self,
+        username: str,
+        role: str,
+        language: str,
+        text: str,
+        *,
+        division: Optional[str] = None,
+        district_code: Optional[str] = None,
+    ) -> None:
         """Asynchronously extract and store presentation preferences in the background."""
         if not self._memory_enabled():
             return
@@ -250,6 +309,21 @@ class CopilotMemoryManager:
         validated_preferences = _extract_validated_preferences(text)
         if not validated_preferences:
             return
+
+        sqlite_store = self._get_sqlite_store()
+        if sqlite_store is not None:
+            try:
+                for pref in validated_preferences:
+                    sqlite_store.add_preference(
+                        username=username,
+                        role=role,
+                        division=division,
+                        district_code=district_code,
+                        content=pref,
+                        ttl_days=self.settings.COPILOT_MEMORY_TTL_DAYS,
+                    )
+            except Exception as exc:
+                logger.warning("SQLite memory store failed (fail-open): %s", exc)
 
         async def _do_add():
             mem = self._get_mem0()
@@ -275,15 +349,40 @@ class CopilotMemoryManager:
         # Launch non-blocking background task
         asyncio.create_task(_do_add())
 
-    async def get_all_user_memories(self, username: str) -> List[Dict[str, Any]]:
+    async def get_all_user_memories(
+        self,
+        username: str,
+        *,
+        role: str = "",
+        division: Optional[str] = None,
+        district_code: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
         """Retrieve all stored memories for the authenticated officer."""
         if not self._memory_enabled():
             return []
 
+        valid: List[Dict[str, Any]] = []
+        seen_ids: set[str] = set()
+
+        sqlite_store = self._get_sqlite_store()
+        if sqlite_store is not None:
+            try:
+                for item in sqlite_store.list_memories(
+                    username=username,
+                    role=role,
+                    division=division,
+                    district_code=district_code,
+                ):
+                    if is_allowed_preference(item.get("memory", "")):
+                        seen_ids.add(str(item["id"]))
+                        valid.append(item)
+            except Exception as exc:
+                logger.warning("SQLite memory list failed: %s", exc)
+
         pseudo_id = pseudonymize_user_id(username)
         mem = self._get_mem0()
         if not mem:
-            return []
+            return valid
 
         try:
             loop = asyncio.get_running_loop()
@@ -291,10 +390,10 @@ class CopilotMemoryManager:
                 None,
                 lambda: mem.get_all(user_id=pseudo_id, agent_id="open-ui-copilot"),
             )
-            valid = []
             for m in raw_memories:
                 text = m.get("memory", "")
-                if is_allowed_preference(text):
+                mid = str(m.get("id"))
+                if is_allowed_preference(text) and mid not in seen_ids:
                     valid.append({
                         "id": m.get("id"),
                         "memory": text,
@@ -303,40 +402,79 @@ class CopilotMemoryManager:
             return valid
         except Exception as e:
             logger.warning("Failed to fetch user memories: %s", e)
-            return []
+            return valid
 
-    async def delete_user_memory(self, username: str, memory_id: str) -> bool:
+    async def delete_user_memory(
+        self,
+        username: str,
+        memory_id: str,
+        *,
+        role: str = "",
+        division: Optional[str] = None,
+        district_code: Optional[str] = None,
+    ) -> bool:
         """Delete a single specific preference memory."""
         if not self._memory_enabled():
             return True
-        pseudo_id = pseudonymize_user_id(username)
+
         mem = self._get_mem0()
-        if not mem:
-            return True
-
-        try:
-            loop = asyncio.get_running_loop()
-            owned_memories = await loop.run_in_executor(
-                None,
-                lambda: mem.get_all(user_id=pseudo_id, agent_id="open-ui-copilot"),
-            )
-            if isinstance(owned_memories, dict):
-                owned_memories = owned_memories.get("results", [])
-            if not any(str(item.get("id")) == str(memory_id) for item in owned_memories):
+        if mem is not None:
+            pseudo_id = pseudonymize_user_id(username)
+            try:
+                loop = asyncio.get_running_loop()
+                owned_memories = await loop.run_in_executor(
+                    None,
+                    lambda: mem.get_all(user_id=pseudo_id, agent_id="open-ui-copilot"),
+                )
+                if isinstance(owned_memories, dict):
+                    owned_memories = owned_memories.get("results", [])
+                if not any(str(item.get("id")) == str(memory_id) for item in owned_memories):
+                    return False
+                await loop.run_in_executor(
+                    None,
+                    lambda: mem.delete(memory_id=memory_id),
+                )
+                return True
+            except Exception as e:
+                logger.error("Failed to delete memory %s: %s", memory_id, e)
                 return False
-            await loop.run_in_executor(
-                None,
-                lambda: mem.delete(memory_id=memory_id),
-            )
-            return True
-        except Exception as e:
-            logger.error("Failed to delete memory %s: %s", memory_id, e)
-            return False
 
-    async def delete_all_user_memories(self, username: str) -> bool:
+        sqlite_store = self._get_sqlite_store()
+        if sqlite_store is not None:
+            return sqlite_store.delete_memory(
+                username=username,
+                role=role,
+                division=division,
+                district_code=district_code,
+                memory_id=memory_id,
+            )
+        return True
+
+    async def delete_all_user_memories(
+        self,
+        username: str,
+        *,
+        role: str = "",
+        division: Optional[str] = None,
+        district_code: Optional[str] = None,
+    ) -> bool:
         """'Forget Me' action: Purge all memories associated with this officer pseudonym."""
         if not self._memory_enabled():
             return True
+
+        sqlite_store = self._get_sqlite_store()
+        if sqlite_store is not None:
+            try:
+                sqlite_store.delete_all_memories(
+                    username=username,
+                    role=role,
+                    division=division,
+                    district_code=district_code,
+                )
+            except Exception as exc:
+                logger.error("Failed to purge SQLite memories: %s", exc)
+                return False
+
         pseudo_id = pseudonymize_user_id(username)
         mem = self._get_mem0()
         if not mem:

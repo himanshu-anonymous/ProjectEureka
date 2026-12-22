@@ -819,8 +819,15 @@ def hybrid_retrieve(
     reranker_model_dir: Optional[str] = None,
     reranker_timeout: float = DEFAULT_RERANKER_TIMEOUT_SECONDS,
     use_celery_reranker: bool = True,
+    min_rerank_score: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Execute 3-way RBAC-scoped hybrid retrieval, weighted RRF, and ONNX reranking."""
+    settings = get_copilot_settings()
+    effective_min_score = float(
+        settings.COPILOT_RERANKER_MIN_SCORE
+        if min_rerank_score is None
+        else min_rerank_score
+    )
     now_utc = datetime.now(timezone.utc)
     as_of = now_utc.isoformat()
     raw_query = (query or "").strip()
@@ -902,12 +909,21 @@ def hybrid_retrieve(
             "reason": "reranker_skipped" if not use_reranker else "no_candidates",
         }
 
+    reranker_active = bool(rerank_out.get("reranker_used", False))
+    dropped_below_min_score = 0
     selected: List[Dict[str, Any]] = []
-    for idx, hit in enumerate(rerank_out["results"], start=1):
+    for hit in rerank_out["results"]:
         d_code = normalize_district_code(str(hit.get("district_code") or ""))
         if not d_code or d_code not in effective_allowed_set:
             continue
+        if reranker_active:
+            raw_rerank = hit.get("rerank_score")
+            rel_score = float(raw_rerank if raw_rerank is not None else hit.get("score", 0.0) or 0.0)
+            if rel_score < effective_min_score:
+                dropped_below_min_score += 1
+                continue
         item = dict(hit)
+        idx = len(selected) + 1
         item["id"] = f"SNIP_{idx}"
         item["evidence_id"] = f"E{idx}"
         item["source_table"] = item.get("source_type", "canonical_events")
@@ -923,10 +939,13 @@ def hybrid_retrieve(
         "total_results": len(selected),
         "hits": selected,
         "snippets": selected,
-        "reranker_used": bool(rerank_out.get("reranker_used", False)),
+        "reranker_used": reranker_active,
         "provenance": str(rerank_out.get("provenance", "rrf_fallback")),
         "reranker_model": rerank_out.get("model"),
         "reranker_reason": rerank_out.get("reason"),
+        "reranker_min_score": effective_min_score,
+        "dropped_below_min_score": dropped_below_min_score,
+        "abstained_low_relevance": bool(reranker_active and len(selected) == 0),
         "channel_counts": {
             "dense": len(dense_hits),
             "lexical": len(lexical_hits),

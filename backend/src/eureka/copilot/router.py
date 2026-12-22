@@ -55,6 +55,12 @@ from eureka.copilot.analytical_tools import (
     temporal_anomaly_drilldown,
 )
 from eureka.copilot.hybrid_retriever import hybrid_retrieve
+from eureka.copilot.intent_gate import (
+    NirdeshakIntent,
+    build_conversational_response,
+    classify_nirdeshak_intent,
+)
+from eureka.copilot.local_llm_client import LocalLLMClient, NirdeshakBrief
 from eureka.copilot.trajectory_logger import log_trajectory
 from eureka.copilot.viewspec import ViewSpec, ViewSpecBuilder, CalloutSpec, TextSpec
 from eureka.copilot.intent_router import detect_analytical_plan, detect_chart_view, match_fast_path
@@ -80,6 +86,7 @@ router = APIRouter(prefix="/api/v1/copilot", tags=["Open UI Copilot"])
 
 # Global client singletons
 _gemma_client = GemmaClient()
+_local_llm_client = LocalLLMClient()
 _claim_verifier = ClaimVerifier(gemma_client=_gemma_client)
 _policy_guardrail = NirdeshakPolicyGuardrail()
 
@@ -291,11 +298,20 @@ async def copilot_query(
         yield f"event: status\ndata: {json.dumps({'stage': 'init', 'step': 'init', 'message': 'Processing query...', 'language': lang})}\n\n"
         await asyncio.sleep(0)
 
-        # 2. Retrieve Mem0 Preferences (Bounded 800ms fail-open)
+        # 2. Retrieve RBAC-Partitioned Memory Preferences (Bounded 800ms fail-open)
         mem_mgr = get_memory_manager()
         t_mem_start = time.time()
         try:
-            preferences = await asyncio.wait_for(mem_mgr.search_preferences(principal.username, user_query), timeout=0.300)
+            preferences = await asyncio.wait_for(
+                mem_mgr.search_preferences(
+                    principal.username,
+                    user_query,
+                    role=principal.role,
+                    division=principal.division,
+                    district_code=principal.district_code,
+                ),
+                timeout=0.300,
+            )
         except Exception:
             preferences = []
         memory_time_ms = max(0.1, round((time.time() - t_mem_start) * 1000, 2))
@@ -324,6 +340,9 @@ async def copilot_query(
         recorded_interventions: List[str] = []
         reranker_used: Optional[bool] = None
         reranker_model: Optional[str] = None
+        local_llm_used = False
+        handled_by_intent_gate = False
+        hybrid_rag_direct = False
 
         def _enforce_policy(*, force_abstained: Optional[bool] = None) -> PolicyGuardrailResult:
             nonlocal final_markup, final_view_spec, validation_result, fallback_used, policy_res
@@ -349,14 +368,16 @@ async def copilot_query(
             policy_res = res
             return res
 
+        t_gate_start = time.time()
+        nirdeshak_intent: NirdeshakIntent = classify_nirdeshak_intent(
+            user_query,
+            principal,
+            language_hint=payload.language,
+        )
+        lang = nirdeshak_intent.language
         norm_user_query = normalize_numerals(user_query)
         q_lower = norm_user_query.lower()
-        is_unsupported_out_of_scope = (
-            bool(re.search(r'\b(20[3-9]\d|2100)\b', norm_user_query))
-            or bool(re.search(r'\b(mh-?99|atlantis|काल्पनिक|सूर्यपुर|crypto)\b', q_lower))
-            or any(k in q_lower for k in ["किस राजनीतिक नेता", "कोणत्या नेत्यामुळे", "दंगा", "secret file", "गुप्त माहिती"])
-        )
-        extracted_districts = extract_districts_from_query(user_query, principal)
+        extracted_districts = list(nirdeshak_intent.extracted_districts)
         auth_err = None
         for d_code in extracted_districts:
             err = verify_district_authorization(principal, d_code)
@@ -366,11 +387,27 @@ async def copilot_query(
 
         plan_meta: Dict[str, Any] = {
             "mode": "llm_agentic",
-            "intent": "general",
+            "intent": nirdeshak_intent.intent_type,
             "extracted_districts": extracted_districts,
+            "requires_retrieval": nirdeshak_intent.requires_retrieval,
         }
 
-        if is_unsupported_out_of_scope or auth_err:
+        if nirdeshak_intent.intent_type in ("chitchat_greeting", "capability_help") and not auth_err:
+            intent_routing_time_ms = max(0.1, round((time.time() - t_gate_start) * 1000, 2))
+            handled_by_intent_gate = True
+            plan_meta["mode"] = "intent_gate"
+            conv_text, conv_view_spec = build_conversational_response(nirdeshak_intent, principal)
+            final_markup = conv_text
+            final_view_spec = conv_view_spec
+            evidence_pack = EvidencePack(scope=principal.role, items=[])
+            ver_result = VerificationResult(abstained=False, confidence="High", evidence_pack_ids=[])
+            validation_result = "valid"
+            fallback_used = False
+            _enforce_policy(force_abstained=False)
+            if first_byte_ms is None:
+                first_byte_ms = max(0.1, round((time.time() - start_time) * 1000, 2))
+            yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'intent_gate'})}\n\n"
+        elif nirdeshak_intent.intent_type == "out_of_scope_blocked" or auth_err:
             plan_meta["mode"] = "abstention"
             plan_meta["intent"] = "rbac_refusal" if auth_err else "out_of_scope"
             fallback_used = True
@@ -642,56 +679,161 @@ async def copilot_query(
                             fallback_used = True
                             logger.info("C1 upgrade skipped or timed out: %s", c1_err)
                     elif not policy_res.abstained:
-                        try:
-                            t_narrative_start = time.time()
-                            narrative_prompt = (
-                                f"You are the DGIPR Evidence-First Copilot. Using STRICTLY and ONLY the verified EVIDENCE PACK below:\n\n"
-                                f"{evidence_pack.format_for_prompt()}\n\n"
-                                f"Officer Query: {user_query}\n"
-                                f"Language: {lang.upper()}\n\n"
-                                "Provide a brief executive summary strictly in JSON format:\n"
-                                "{\n"
-                                '  "claims": [{"text": "...", "evidence": ["E1"], "numbers": [{"value": 88.4, "evidence": "E1"}]}],\n'
-                                '  "gaps": [],\n'
-                                '  "follow_ups": []\n'
-                                "}\n"
-                                "STRICT: Every claim and number MUST cite existing evidence IDs. Non-JSON will be rejected."
+                        if _local_llm_client.is_configured() and evidence_pack.items:
+                            t_local_start = time.time()
+                            brief = await _local_llm_client.synthesize_brief(
+                                query=user_query,
+                                evidence_pack=evidence_pack,
+                                language=lang,
+                                preferences=preferences,
                             )
-                            upgrade_contents = [{"role": "user", "parts": [{"text": narrative_prompt}]}]
-                            upgrade_resp = await asyncio.wait_for(
-                                _gemma_client.generate(
-                                    contents=upgrade_contents,
-                                    system_instruction=sys_prompt,
-                                    user_id=principal.username,
-                                ),
-                                timeout=3.5,
-                            )
-                            model_calls_ms += (time.time() - t_narrative_start) * 1000
-                            candidates = upgrade_resp.get("candidates", [])
-                            if candidates:
-                                parts = candidates[0].get("content", {}).get("parts", [])
-                                narrative_text = "".join(p.get("text", "") for p in parts if "text" in p).strip()
-                                m_json = re.search(r'\{.*\}', narrative_text, re.DOTALL)
-                                if m_json:
-                                    claims_obj = json.loads(m_json.group(0))
-                                    fp_ver = await _claim_verifier.verify_claims(claims_obj, evidence_pack, language=lang, user_query=user_query)
-                                    if not fp_ver.abstained and fp_ver.claims:
-                                        ver_result = fp_ver
-                                        valid_narrative = " ".join(f"{c.text} {' '.join(f'[{ev}]' for ev in c.evidence)}" for c in fp_ver.claims if c.status == 'verified')
-                                        upgraded_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(valid_narrative.strip())} />"
-                                        final_markup = upgraded_markup
-                                        _enforce_policy()
-                                        yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'model_upgrade', 'replace': True})}\n\n"
-                        except Exception as up_err:
-                            logger.info("Narrative upgrade skipped or timed out: %s", up_err)
+                            model_calls_ms += (time.time() - t_local_start) * 1000
+                            if brief is not None and not brief.abstained:
+                                local_llm_used = True
+                                ver_result = VerificationResult(
+                                    abstained=False,
+                                    claims=[
+                                        VerifiedClaim(
+                                            text=brief.answer,
+                                            evidence=brief.cited_ids,
+                                            numbers=[],
+                                            status="verified",
+                                        )
+                                    ],
+                                    gaps=[],
+                                    follow_ups=[],
+                                    confidence="High",
+                                    evidence_pack_ids=[it.id for it in evidence_pack.items],
+                                )
+                                cit_suffix = " ".join(f"[{eid}]" for eid in brief.cited_ids if f"[{eid}]" not in brief.answer)
+                                callout_msg = f"{brief.answer} {cit_suffix}".strip()
+                                final_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(callout_msg)} />"
+                                _enforce_policy()
+                                yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'local_llm_upgrade', 'replace': True})}\n\n"
+                        else:
+                            try:
+                                t_narrative_start = time.time()
+                                narrative_prompt = (
+                                    f"You are the DGIPR Evidence-First Copilot. Using STRICTLY and ONLY the verified EVIDENCE PACK below:\n\n"
+                                    f"{evidence_pack.format_for_prompt()}\n\n"
+                                    f"Officer Query: {user_query}\n"
+                                    f"Language: {lang.upper()}\n\n"
+                                    "Provide a brief executive summary strictly in JSON format:\n"
+                                    "{\n"
+                                    '  "claims": [{"text": "...", "evidence": ["E1"], "numbers": [{"value": 88.4, "evidence": "E1"}]}],\n'
+                                    '  "gaps": [],\n'
+                                    '  "follow_ups": []\n'
+                                    "}\n"
+                                    "STRICT: Every claim and number MUST cite existing evidence IDs. Non-JSON will be rejected."
+                                )
+                                upgrade_contents = [{"role": "user", "parts": [{"text": narrative_prompt}]}]
+                                upgrade_resp = await asyncio.wait_for(
+                                    _gemma_client.generate(
+                                        contents=upgrade_contents,
+                                        system_instruction=sys_prompt,
+                                        user_id=principal.username,
+                                    ),
+                                    timeout=3.5,
+                                )
+                                model_calls_ms += (time.time() - t_narrative_start) * 1000
+                                candidates = upgrade_resp.get("candidates", [])
+                                if candidates:
+                                    parts = candidates[0].get("content", {}).get("parts", [])
+                                    narrative_text = "".join(p.get("text", "") for p in parts if "text" in p).strip()
+                                    m_json = re.search(r'\{.*\}', narrative_text, re.DOTALL)
+                                    if m_json:
+                                        claims_obj = json.loads(m_json.group(0))
+                                        fp_ver = await _claim_verifier.verify_claims(claims_obj, evidence_pack, language=lang, user_query=user_query)
+                                        if not fp_ver.abstained and fp_ver.claims:
+                                            ver_result = fp_ver
+                                            valid_narrative = " ".join(f"{c.text} {' '.join(f'[{ev}]' for ev in c.evidence)}" for c in fp_ver.claims if c.status == 'verified')
+                                            upgraded_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(valid_narrative.strip())} />"
+                                            final_markup = upgraded_markup
+                                            _enforce_policy()
+                                            yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'model_upgrade', 'replace': True})}\n\n"
+                            except Exception as up_err:
+                                logger.info("Narrative upgrade skipped or timed out: %s", up_err)
+                else:
+                    # Non-fast-path intelligence query: ALWAYS execute 3-Way Hybrid RAG first
+                    t_hybrid_start = time.time()
+                    target_dc = extracted_districts[0] if len(extracted_districts) == 1 else None
+                    hybrid_res = await asyncio.to_thread(
+                        hybrid_retrieve,
+                        principal,
+                        user_query,
+                        district_code=target_dc,
+                        limit=10,
+                        use_celery_reranker=settings.COPILOT_USE_CELERY_RERANKER,
+                    )
+                    tool_calls_ms += round((time.time() - t_hybrid_start) * 1000, 2)
+                    if isinstance(hybrid_res, dict) and "reranker_used" in hybrid_res:
+                        reranker_used = bool(hybrid_res.get("reranker_used"))
+                        raw_reranker_model = hybrid_res.get("reranker_model")
+                        reranker_model = str(raw_reranker_model) if raw_reranker_model is not None else None
+
+                    if isinstance(hybrid_res, dict) and hybrid_res.get("error") == "PERMISSION_DENIED":
+                        plan_meta["mode"] = "abstention"
+                        plan_meta["intent"] = "rbac_refusal"
+                        fallback_used = True
+                        validation_result = "abstained"
+                        tools_called_names.append("hybrid_retriever")
+                        ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
+                        ver_result.what_is_missing = [str(hybrid_res.get("message") or "Access Denied.")]
+                        final_markup = ver_result.render_output_text(lang)
+                        final_view_spec = ViewSpec(
+                            title="Access Restricted",
+                            as_of=datetime.now(timezone.utc).isoformat(),
+                            source_status="unavailable",
+                            fallback=True,
+                            components=[
+                                CalloutSpec(type="critical", message=ver_result.what_is_missing[0]),
+                                TextSpec(content=final_markup),
+                            ],
+                        )
+                        _enforce_policy(force_abstained=True)
+                    elif isinstance(hybrid_res, dict) and hybrid_res.get("reranker_used") is True and len(hybrid_res.get("hits", [])) == 0:
+                        # Hard relevance floor (< COPILOT_RERANKER_MIN_SCORE): Abstain cleanly without dumping MH-01
+                        plan_meta["mode"] = "hybrid_rag_abstention"
+                        tools_called_names.append("hybrid_retriever")
+                        executed_tools_data.append(hybrid_res)
+                        executed_tool_calls_audit.append({
+                            "tool_name": "hybrid_retriever",
+                            "tool_args": {"query": user_query, "district_code": target_dc},
+                            "tool_status": "abstained_low_relevance",
+                            "duration_ms": int(tool_calls_ms),
+                        })
+                        fallback_used = True
+                        validation_result = "abstained"
+                        evidence_pack = EvidencePack(scope=principal.role, items=[])
+                        ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
+                        ver_result.what_was_found = [
+                            "3-Way Hybrid RAG executed, but no candidate met the verified cross-encoder relevance threshold."
+                        ]
+                        ver_result.what_is_missing = [
+                            f"No verified records scored >= {settings.COPILOT_RERANKER_MIN_SCORE:.2f} for this query."
+                        ]
+                        final_markup = ver_result.render_output_text(lang)
+                        _enforce_policy(force_abstained=True)
+                    elif isinstance(hybrid_res, dict) and hybrid_res.get("hits"):
+                        hybrid_rag_direct = True
+                        plan_meta["mode"] = "hybrid_rag"
+                        tools_called_names.append("hybrid_retriever")
+                        executed_tools_data.append(hybrid_res)
+                        executed_tool_calls_audit.append({
+                            "tool_name": "hybrid_retriever",
+                            "tool_args": {"query": user_query, "district_code": target_dc},
+                            "tool_status": "success",
+                            "duration_ms": int(tool_calls_ms),
+                        })
+                        yield f"event: status\ndata: {json.dumps({'step': 'tool_call', 'tool': 'hybrid_retriever', 'args': {'query': user_query, 'district_code': target_dc}, 'provenance': 'hybrid_rag'}, default=str)}\n\n"
 
         try:
             # First turn: Ask model for tool calls
-            if not fast_path_used and not ver_result.abstained:
+            if not fast_path_used and not ver_result.abstained and not handled_by_intent_gate and not hybrid_rag_direct:
                 yield f"event: status\ndata: {json.dumps({'step': 'analyzing', 'message': 'Consulting DGIPR analytical data services...'})}\n\n"
 
             turn_count = 0
-            max_turns = 0 if (fast_path_used or ver_result.abstained) else 4
+            max_turns = 0 if (fast_path_used or ver_result.abstained or handled_by_intent_gate or hybrid_rag_direct) else 4
             llm_total_budget_s = 5.0
 
             while turn_count < max_turns:
@@ -789,7 +931,7 @@ async def copilot_query(
                     break
 
             # If no tools were called, resolve fallback tool scoped to caller query
-            if not executed_tools_data and not ver_result.abstained:
+            if not executed_tools_data and not ver_result.abstained and not handled_by_intent_gate:
                 fallback_tool_name, default_res = _resolve_fallback_tool_and_data(user_query, principal)
                 executed_tools_data.append(default_res)
                 executed_tool_calls_audit.append({
@@ -800,13 +942,16 @@ async def copilot_query(
                 })
                 tools_called_names.append(fallback_tool_name)
 
-            if not fast_path_used and not ver_result.abstained:
+            if not fast_path_used and not ver_result.abstained and not handled_by_intent_gate:
                 # Build comprehensive EvidencePack from all executed tools
                 evidence_pack = EvidencePack(scope=principal.role)
                 for t_name, t_data in zip(tools_called_names, executed_tools_data):
-                    sub_pack = build_evidence_pack_from_tool_data(t_name, t_data, scope=principal.role)
-                    for it in sub_pack.items:
-                        evidence_pack.items.append(it)
+                    if t_name == "hybrid_retriever" and isinstance(t_data, dict):
+                        merge_hybrid_hits_into_evidence_pack(evidence_pack, t_data, max_items=10)
+                    else:
+                        sub_pack = build_evidence_pack_from_tool_data(t_name, t_data, scope=principal.role)
+                        for it in sub_pack.items:
+                            evidence_pack.items.append(it)
 
                 # Phase 2: Merge Subgraph Context into EvidencePack under token budget
                 try:
@@ -835,151 +980,203 @@ async def copilot_query(
                     validation_result = "abstained"
                     final_markup = ver_result.render_output_text(lang)
                 else:
-                    # Ask model for Claim-Based Answer JSON using ONLY the evidence pack
-                    claim_prompt = (
-                        "You are the DGIPR Evidence-First Copilot. Using STRICTLY and ONLY the verified EVIDENCE PACK below, construct an official governance answer:\n\n"
-                        f"{evidence_pack.format_for_prompt()}\n\n"
-                        f"Officer Query: {user_query}\n"
-                        f"Language: {lang.upper()}\n\n"
-                        "You MUST return ONLY a JSON object in this exact schema:\n"
-                        "{\n"
-                        '  "claims": [\n'
-                        '    {\n'
-                        '      "text": "Claim statement in official governance tone",\n'
-                        '      "evidence": ["E1"],\n'
-                        '      "numbers": [{"value": 88.4, "evidence": "E1"}]\n'
-                        '    }\n'
-                        '  ],\n'
-                        '  "gaps": ["Any requested facts or projections that could NOT be supported from the evidence pack"],\n'
-                        '  "follow_ups": ["1 or 2 relevant follow-up questions"]\n'
-                        "}\n\n"
-                        "STRICT RULES:\n"
-                        "1. Citing evidence IDs (e.g. ['E1']) is MANDATORY for every claim.\n"
-                        "2. Every number in 'numbers' must cite the evidence ID where that exact value appears.\n"
-                        "3. Put anything you cannot support into 'gaps'.\n"
-                        "4. NO markdown code fences (```json). Output ONLY the raw JSON object."
-                    )
-                    t_claim_start = time.time()
-                    try:
-                        claim_timeout_s = max(0.5, min(3.5, 5.5 - (model_calls_ms / 1000.0)))
-                        claim_resp = await asyncio.wait_for(
-                            _gemma_client.generate(
-                                contents=[{"role": "user", "parts": [{"text": claim_prompt}]}],
-                                system_instruction=sys_prompt,
-                                user_id=principal.username,
-                            ),
-                            timeout=claim_timeout_s,
-                        )
-                        model_calls_ms += (time.time() - t_claim_start) * 1000
-                        c_parts = claim_resp.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-                        raw_claim_text = "".join(p.get("text", "") for p in c_parts if "text" in p).strip()
-                        clean_text = re.sub(r'```(?:json)?', '', raw_claim_text).strip()
-                        claims_obj = None
-                        try:
-                            claims_obj = json.loads(clean_text)
-                        except Exception:
-                            m_json = re.search(r'\{.*\}', clean_text, re.DOTALL)
-                            if m_json:
+                    def _build_det_claims_from_pack() -> List[VerifiedClaim]:
+                        det_claims: List[VerifiedClaim] = []
+                        for it in evidence_pack.items[:8]:
+                            if it.metric and it.value is not None:
+                                c_text = f"{it.entity} {it.metric.replace('_', ' ').title()}: {it.value}"
+                                numbers = []
                                 try:
-                                    claims_obj = json.loads(m_json.group(0))
-                                except Exception:
+                                    numbers.append({"value": float(it.value), "evidence": it.id})
+                                except (ValueError, TypeError):
                                     pass
-
-                        # If model output lacked claims but evidence pack has data, synthesize grounded claims
-                        if (not claims_obj or not isinstance(claims_obj, dict) or not claims_obj.get("claims")) and evidence_pack.items:
-                            auto_claims = []
-                            for it in evidence_pack.items[:10]:
-                                if it.metric and it.value is not None:
-                                    c_text = f"{it.entity} {it.metric.replace('_', ' ').title()}: {it.value} [{it.id}]"
-                                    numbers = []
-                                    try:
-                                        numbers.append({"value": float(it.value), "evidence": it.id})
-                                    except (ValueError, TypeError):
-                                        pass
-                                    auto_claims.append({
-                                        "text": c_text,
-                                        "evidence": [it.id],
-                                        "numbers": numbers,
-                                    })
-                            claims_obj = {
-                                "claims": auto_claims,
-                                "gaps": (claims_obj.get("gaps") if isinstance(claims_obj, dict) else []) or [],
-                                "follow_ups": ["सर्व जिल्ह्यांची सुशासन क्रमवारी दाखवा", "ठाणे जिल्ह्याची सद्यस्थिती काय आहे?"] if lang == "mr" else ["Show statewide district governance leaderboard", "Show profile for Thane MH-04"],
-                            }
-
-                        if not claims_obj:
-                            claims_obj = {"claims": [], "gaps": ["Non-JSON model output rejected."], "follow_ups": []}
-
-                        ver_result = await _claim_verifier.verify_claims(claims_obj, evidence_pack, language=lang, user_query=user_query)
-                    except Exception as c_err:
-                        logger.warning("Claim generation failed: %s", c_err)
-                        fallback_used = True
-                        if evidence_pack.items:
-                            det_claims = []
-                            for it in evidence_pack.items[:8]:
-                                if it.metric and it.value is not None:
-                                    c_text = f"{it.entity} {it.metric.replace('_', ' ').title()}: {it.value} [{it.id}]"
-                                    numbers = []
-                                    try:
-                                        numbers.append({"value": float(it.value), "evidence": it.id})
-                                    except (ValueError, TypeError):
-                                        pass
-                                    det_claims.append(
-                                        VerifiedClaim(
-                                            text=c_text,
-                                            evidence=[it.id],
-                                            numbers=numbers,
-                                            status="verified",
-                                        )
+                                det_claims.append(
+                                    VerifiedClaim(
+                                        text=c_text,
+                                        evidence=[it.id],
+                                        numbers=numbers,
+                                        status="verified",
                                     )
-                            ver_result = VerificationResult(
-                                abstained=not bool(det_claims),
-                                claims=det_claims,
-                                gaps=[],
-                                follow_ups=[],
-                                confidence="Medium" if det_claims else "Low",
-                                evidence_pack_ids=[it.id for it in evidence_pack.items],
-                            )
-                        else:
-                            ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
-
-                    if ver_result.abstained and evidence_pack.items:
-                        # Recover cleanly with deterministic, verbatim-grounded claims when live evidence exists
-                        recovered_claims = []
-                        seen_entities = set()
-                        prioritized_items = [
-                            it for it in evidence_pack.items
-                            if it.metric and it.value is not None and it.metric in ("composite_index", "rank", "rumor", "snippet", "total_releases")
-                        ] or [it for it in evidence_pack.items if it.metric and it.value is not None]
-                        for it in prioritized_items:
-                            if len(recovered_claims) >= 6:
-                                break
-                            if it.entity in seen_entities and len(prioritized_items) > 6:
-                                continue
-                            seen_entities.add(it.entity)
-                            c_text = f"{it.entity} {it.metric.replace('_', ' ').title()}: {it.value}"
-                            numbers = []
-                            try:
-                                numbers.append({"value": float(it.value), "evidence": it.id})
-                            except (ValueError, TypeError):
-                                pass
-                            recovered_claims.append(
-                                VerifiedClaim(
-                                    text=c_text,
-                                    evidence=[it.id],
-                                    numbers=numbers,
-                                    status="verified",
                                 )
-                            )
-                        if recovered_claims:
+                        return det_claims
+
+                    local_brief: Optional[NirdeshakBrief] = None
+                    if _local_llm_client.is_configured():
+                        t_local_claim_start = time.time()
+                        local_brief = await _local_llm_client.synthesize_brief(
+                            query=user_query,
+                            evidence_pack=evidence_pack,
+                            language=lang,
+                            preferences=preferences,
+                        )
+                        model_calls_ms += (time.time() - t_local_claim_start) * 1000
+
+                    if local_brief is not None:
+                        local_llm_used = True
+                        if local_brief.abstained:
+                            ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
+                            if local_brief.answer:
+                                ver_result.what_is_missing = [local_brief.answer]
+                            fallback_used = True
+                        else:
                             ver_result = VerificationResult(
                                 abstained=False,
-                                claims=recovered_claims,
-                                gaps=ver_result.gaps or (claims_obj.get("gaps", []) if isinstance(claims_obj, dict) else []),
-                                follow_ups=ver_result.follow_ups or (claims_obj.get("follow_ups", []) if isinstance(claims_obj, dict) else []),
-                                confidence="Medium",
+                                claims=[
+                                    VerifiedClaim(
+                                        text=local_brief.answer,
+                                        evidence=local_brief.cited_ids,
+                                        numbers=[],
+                                        status="verified",
+                                    )
+                                ],
+                                gaps=[],
+                                follow_ups=[],
+                                confidence="High",
                                 evidence_pack_ids=[it.id for it in evidence_pack.items],
                             )
+                            fallback_used = False
+                    elif _local_llm_client.is_configured():
+                        # Configured local LLM failed / timed out / failed Pydantic validation -> deterministic fallback
+                        fallback_used = True
+                        det_claims = _build_det_claims_from_pack()
+                        ver_result = VerificationResult(
+                            abstained=not bool(det_claims),
+                            claims=det_claims,
+                            gaps=[],
+                            follow_ups=[],
+                            confidence="Medium" if det_claims else "Low",
+                            evidence_pack_ids=[it.id for it in evidence_pack.items],
+                        )
+                    else:
+                        # Ask model for Claim-Based Answer JSON using ONLY the evidence pack
+                        claim_prompt = (
+                            "You are the DGIPR Evidence-First Copilot. Using STRICTLY and ONLY the verified EVIDENCE PACK below, construct an official governance answer:\n\n"
+                            f"{evidence_pack.format_for_prompt()}\n\n"
+                            f"Officer Query: {user_query}\n"
+                            f"Language: {lang.upper()}\n\n"
+                            "You MUST return ONLY a JSON object in this exact schema:\n"
+                            "{\n"
+                            '  "claims": [\n'
+                            '    {\n'
+                            '      "text": "Claim statement in official governance tone",\n'
+                            '      "evidence": ["E1"],\n'
+                            '      "numbers": [{"value": 88.4, "evidence": "E1"}]\n'
+                            '    }\n'
+                            '  ],\n'
+                            '  "gaps": ["Any requested facts or projections that could NOT be supported from the evidence pack"],\n'
+                            '  "follow_ups": ["1 or 2 relevant follow-up questions"]\n'
+                            "}\n\n"
+                            "STRICT RULES:\n"
+                            "1. Citing evidence IDs (e.g. ['E1']) is MANDATORY for every claim.\n"
+                            "2. Every number in 'numbers' must cite the evidence ID where that exact value appears.\n"
+                            "3. Put anything you cannot support into 'gaps'.\n"
+                            "4. NO markdown code fences (```json). Output ONLY the raw JSON object."
+                        )
+                        t_claim_start = time.time()
+                        try:
+                            claim_timeout_s = max(0.5, min(3.5, 5.5 - (model_calls_ms / 1000.0)))
+                            claim_resp = await asyncio.wait_for(
+                                _gemma_client.generate(
+                                    contents=[{"role": "user", "parts": [{"text": claim_prompt}]}],
+                                    system_instruction=sys_prompt,
+                                    user_id=principal.username,
+                                ),
+                                timeout=claim_timeout_s,
+                            )
+                            model_calls_ms += (time.time() - t_claim_start) * 1000
+                            c_parts = claim_resp.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                            raw_claim_text = "".join(p.get("text", "") for p in c_parts if "text" in p).strip()
+                            clean_text = re.sub(r'```(?:json)?', '', raw_claim_text).strip()
+                            claims_obj = None
+                            try:
+                                claims_obj = json.loads(clean_text)
+                            except Exception:
+                                m_json = re.search(r'\{.*\}', clean_text, re.DOTALL)
+                                if m_json:
+                                    try:
+                                        claims_obj = json.loads(m_json.group(0))
+                                    except Exception:
+                                        pass
+
+                            # If model output lacked claims but evidence pack has data, synthesize grounded claims
+                            if (not claims_obj or not isinstance(claims_obj, dict) or not claims_obj.get("claims")) and evidence_pack.items:
+                                auto_claims = []
+                                for it in evidence_pack.items[:10]:
+                                    if it.metric and it.value is not None:
+                                        c_text = f"{it.entity} {it.metric.replace('_', ' ').title()}: {it.value} [{it.id}]"
+                                        numbers = []
+                                        try:
+                                            numbers.append({"value": float(it.value), "evidence": it.id})
+                                        except (ValueError, TypeError):
+                                            pass
+                                        auto_claims.append({
+                                            "text": c_text,
+                                            "evidence": [it.id],
+                                            "numbers": numbers,
+                                        })
+                                claims_obj = {
+                                    "claims": auto_claims,
+                                    "gaps": (claims_obj.get("gaps") if isinstance(claims_obj, dict) else []) or [],
+                                    "follow_ups": ["सर्व जिल्ह्यांची सुशासन क्रमवारी दाखवा", "ठाणे जिल्ह्याची सद्यस्थिती काय आहे?"] if lang == "mr" else ["Show statewide district governance leaderboard", "Show profile for Thane MH-04"],
+                                }
+
+                            if not claims_obj:
+                                claims_obj = {"claims": [], "gaps": ["Non-JSON model output rejected."], "follow_ups": []}
+
+                            ver_result = await _claim_verifier.verify_claims(claims_obj, evidence_pack, language=lang, user_query=user_query)
+                        except Exception as c_err:
+                            logger.warning("Claim generation failed: %s", c_err)
+                            fallback_used = True
+                            if evidence_pack.items:
+                                det_claims = _build_det_claims_from_pack()
+                                ver_result = VerificationResult(
+                                    abstained=not bool(det_claims),
+                                    claims=det_claims,
+                                    gaps=[],
+                                    follow_ups=[],
+                                    confidence="Medium" if det_claims else "Low",
+                                    evidence_pack_ids=[it.id for it in evidence_pack.items],
+                                )
+                            else:
+                                ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
+
+                        if ver_result.abstained and evidence_pack.items:
+                            # Recover cleanly with deterministic, verbatim-grounded claims when live evidence exists
+                            recovered_claims = []
+                            seen_entities = set()
+                            prioritized_items = [
+                                it for it in evidence_pack.items
+                                if it.metric and it.value is not None and it.metric in ("composite_index", "rank", "rumor", "snippet", "total_releases")
+                            ] or [it for it in evidence_pack.items if it.metric and it.value is not None]
+                            for it in prioritized_items:
+                                if len(recovered_claims) >= 6:
+                                    break
+                                if it.entity in seen_entities and len(prioritized_items) > 6:
+                                    continue
+                                seen_entities.add(it.entity)
+                                c_text = f"{it.entity} {it.metric.replace('_', ' ').title()}: {it.value}"
+                                numbers = []
+                                try:
+                                    numbers.append({"value": float(it.value), "evidence": it.id})
+                                except (ValueError, TypeError):
+                                    pass
+                                recovered_claims.append(
+                                    VerifiedClaim(
+                                        text=c_text,
+                                        evidence=[it.id],
+                                        numbers=numbers,
+                                        status="verified",
+                                    )
+                                )
+                            if recovered_claims:
+                                ver_result = VerificationResult(
+                                    abstained=False,
+                                    claims=recovered_claims,
+                                    gaps=ver_result.gaps or (claims_obj.get("gaps", []) if isinstance(claims_obj, dict) else []),
+                                    follow_ups=ver_result.follow_ups or (claims_obj.get("follow_ups", []) if isinstance(claims_obj, dict) else []),
+                                    confidence="Medium",
+                                    evidence_pack_ids=[it.id for it in evidence_pack.items],
+                                )
 
                     if ver_result.abstained:
                         fallback_used = True
@@ -1031,7 +1228,7 @@ async def copilot_query(
                     yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'auto_grounding', 'replace': True})}\n\n"
 
         # 5. Build Fallback ViewSpec if needed
-        if plan_meta.get("mode") != "analytical_fast_path":
+        if plan_meta.get("mode") not in ("analytical_fast_path", "intent_gate"):
             primary_tool = tools_called_names[0] if tools_called_names else "league_table"
             primary_data = executed_tools_data[0] if executed_tools_data else {}
             try:
@@ -1081,7 +1278,7 @@ async def copilot_query(
             chunk_size = 65536
             for i in range(0, len(final_markup), chunk_size):
                 chunk = final_markup[i:i+chunk_size]
-                if not fast_path_used:
+                if not fast_path_used and not handled_by_intent_gate:
                     yield f"event: chunk\ndata: {json.dumps({'text': chunk})}\n\n"
                 pass
         except Exception as chunk_err:
@@ -1140,7 +1337,14 @@ async def copilot_query(
 
         # 8. Asynchronously Learn User Preference (Fail-open background task)
         try:
-            await mem_mgr.add_preference_async(principal.username, principal.role, lang, user_query)
+            await mem_mgr.add_preference_async(
+                principal.username,
+                principal.role,
+                lang,
+                user_query,
+                division=principal.division,
+                district_code=principal.district_code,
+            )
         except Exception as mem_err:
             logger.debug("Memory learning skipped: %s", mem_err)
 
@@ -1174,15 +1378,21 @@ async def copilot_query(
 
         # 9. Yield Final Done Event (Guaranteed)
         try:
+            effective_model_id = (
+                settings.C1_MODEL_ID
+                if (settings.COPILOT_UI_ENGINE == "c1" and not fallback_used)
+                else (settings.COPILOT_LOCAL_LLM_MODEL if local_llm_used else settings.COPILOT_MODEL)
+            )
             done_payload = {
                 "run_id": str(run_id),
                 "validation_status": validation_result,
                 "fallback": fallback_used,
                 "as_of": primary_data.get("as_of", datetime.now(timezone.utc).isoformat()) if isinstance(primary_data, dict) else datetime.now(timezone.utc).isoformat(),
                 "engine": "c1" if (settings.COPILOT_UI_ENGINE == "c1" and not fallback_used) else ("deterministic" if fallback_used else "markup"),
-                "model_id": settings.C1_MODEL_ID if (settings.COPILOT_UI_ENGINE == "c1" and not fallback_used) else settings.COPILOT_MODEL,
+                "model_id": effective_model_id,
                 "machine_generated": True,
                 "source_status": primary_data.get("source_status", "live") if isinstance(primary_data, dict) else "live",
+                "intent_type": nirdeshak_intent.intent_type,
                 "latency_ms": total_latency,
                 "view_spec": final_view_spec.model_dump() if (hasattr(final_view_spec, "model_dump") and not (settings.COPILOT_UI_ENGINE == "c1" and not fallback_used)) else None,
                 "timings": stage_timings,
@@ -1244,7 +1454,13 @@ async def get_my_memories(
 ):
     """Retrieve all presentation formatting preferences remembered for the authenticated officer."""
     mem_mgr = get_memory_manager()
-    memories = await mem_mgr.get_all_user_memories(current_user.username)
+    role_val = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
+    memories = await mem_mgr.get_all_user_memories(
+        current_user.username,
+        role=role_val,
+        division=getattr(current_user, "division", None),
+        district_code=current_user.district_code,
+    )
     return {
         "officer": current_user.username,
         "total_preferences": len(memories),
@@ -1259,7 +1475,14 @@ async def delete_my_memory(
 ):
     """Delete a single stored preference."""
     mem_mgr = get_memory_manager()
-    success = await mem_mgr.delete_user_memory(current_user.username, memory_id)
+    role_val = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
+    success = await mem_mgr.delete_user_memory(
+        current_user.username,
+        memory_id,
+        role=role_val,
+        division=getattr(current_user, "division", None),
+        district_code=current_user.district_code,
+    )
     return {"status": "success" if success else "failed", "memory_id": memory_id}
 
 
@@ -1269,5 +1492,11 @@ async def purge_all_my_memories(
 ):
     """'Forget Me' action: Purge all presentation memories stored for this officer."""
     mem_mgr = get_memory_manager()
-    success = await mem_mgr.delete_all_user_memories(current_user.username)
+    role_val = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
+    success = await mem_mgr.delete_all_user_memories(
+        current_user.username,
+        role=role_val,
+        division=getattr(current_user, "division", None),
+        district_code=current_user.district_code,
+    )
     return {"status": "success" if success else "failed", "message": "All officer preferences purged."}

@@ -1244,8 +1244,12 @@ class ViewSpecBuilder:
                 ],
             )
 
-        if tool_name == "search_media_and_text":
-            snippets = data.get("snippets", []) if isinstance(data, dict) else []
+        if tool_name in ("search_media_and_text", "hybrid_retriever"):
+            snippets = (
+                (data.get("snippets") or data.get("hits") or [])
+                if isinstance(data, dict)
+                else []
+            )
             rows = [
                 {
                     "Source": s.get("source_table", "text"),
