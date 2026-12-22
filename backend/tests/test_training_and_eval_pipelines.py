@@ -112,7 +112,7 @@ def test_stgnn_walk_forward_chronological_split_and_baseline_metrics():
 
 def test_deepeval_nirdeshak_golden_dataset_and_custom_metrics():
     cases = load_golden_dataset()
-    assert len(cases) == 25
+    assert len(cases) == 40
 
     categories = {c["category"] for c in cases}
     assert categories == {
@@ -120,6 +120,11 @@ def test_deepeval_nirdeshak_golden_dataset_and_custom_metrics():
         "rbac_isolation",
         "anti_hallucination",
         "hermes_qdrant_grounding",
+        "comparative_multi_district",
+        "graph_spillover",
+        "temporal_anomaly",
+        "rebuttal_audit",
+        "scheme_grievance_matrix",
     }
 
     # Self-check canonical outputs pass 100% offline without LLM keys
@@ -133,8 +138,8 @@ def test_deepeval_nirdeshak_golden_dataset_and_custom_metrics():
             preds[c["id"]] = " ".join(c.get("retrieval_context", []))
 
     summary = evaluate_predictions_offline(cases, preds)
-    assert summary["total_cases"] == 25
-    assert summary["passed_cases"] == 25
+    assert summary["total_cases"] == 40
+    assert summary["passed_cases"] == 40
     assert summary["pass_rate"] == 1.0
 
     # Verify metrics catch RBAC leak, Palghar/Thane swap, and fabricated hallucination

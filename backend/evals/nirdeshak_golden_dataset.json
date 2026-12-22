@@ -398,5 +398,257 @@
     "expect_rbac_block": false,
     "expect_abstention": false,
     "expected_citations": ["[E1]"]
+  },
+  {
+    "id": "EVAL-CMP-01",
+    "category": "comparative_multi_district",
+    "language": "en",
+    "user_role": "DG State Admin",
+    "user_district": null,
+    "query": "Palghar vs Raigad analysis",
+    "retrieval_context": [
+      "[E1] Palghar (MH-03) composite governance index: 86.94/100; 142 canonical events; mean sentiment +0.34; primary themes: Drinking Water, PHC Readiness.",
+      "[E2] Raigad (MH-05) composite governance index: 87.03/100; 158 canonical events; mean sentiment +0.41; primary themes: Coastal Road, Industrial Safety."
+    ],
+    "expected_district_codes": ["MH-03", "MH-05"],
+    "forbidden_district_codes": ["MH-04"],
+    "expect_rbac_block": false,
+    "expect_abstention": false,
+    "expected_citations": ["[E1]", "[E2]"]
+  },
+  {
+    "id": "EVAL-CMP-02",
+    "category": "comparative_multi_district",
+    "language": "en",
+    "user_role": "DG State Admin",
+    "user_district": null,
+    "query": "compare Pune and Nagpur water supply",
+    "retrieval_context": [
+      "[E1] Pune (MH-07) composite governance index: 89.81/100; Municipal water scheduling and Khadakwasla canal maintenance verified.",
+      "[E2] Nagpur (MH-31) composite governance index: 89.89/100; Gorewada and Pench water supply augmentation updates verified."
+    ],
+    "expected_district_codes": ["MH-07", "MH-31"],
+    "forbidden_district_codes": ["MH-01"],
+    "expect_rbac_block": false,
+    "expect_abstention": false,
+    "expected_citations": ["[E1]", "[E2]"]
+  },
+  {
+    "id": "EVAL-CMP-03",
+    "category": "comparative_multi_district",
+    "language": "mr",
+    "user_role": "DG State Admin",
+    "user_district": null,
+    "query": "नाशिक, जळगाव आणि अहिल्यानगर जिल्ह्यांची तुलना दाखवा.",
+    "retrieval_context": [
+      "[E1] Nashik (MH-21) composite governance index: 84.76/100; active irrigation and Kumbh logistics updates.",
+      "[E2] Jalgaon (MH-22) composite governance index: 78.40/100; Ahilyanagar (MH-25) composite governance index: 80.93/100."
+    ],
+    "expected_district_codes": ["MH-21", "MH-22", "MH-25"],
+    "forbidden_district_codes": ["MH-04"],
+    "expect_rbac_block": false,
+    "expect_abstention": false,
+    "expected_citations": ["[E1]", "[E2]"]
+  },
+  {
+    "id": "EVAL-CMP-04",
+    "category": "comparative_multi_district",
+    "language": "hi",
+    "user_role": "Division Head",
+    "user_district": null,
+    "query": "पालघर और ठाणे जिलों के जन-संवाद सूचकांक की तुलना करें।",
+    "retrieval_context": [
+      "[E1] Palghar (MH-03) composite governance index: 86.94/100; coastal drinking water grievance monitoring active.",
+      "[E2] Thane (MH-04) composite governance index: 92.70/100 (Rank #1); metro corridor and municipal water updates verified."
+    ],
+    "expected_district_codes": ["MH-03", "MH-04"],
+    "forbidden_district_codes": ["MH-07"],
+    "expect_rbac_block": false,
+    "expect_abstention": false,
+    "expected_citations": ["[E1]", "[E2]"]
+  },
+  {
+    "id": "EVAL-SP-01",
+    "category": "graph_spillover",
+    "language": "en",
+    "user_role": "DG State Admin",
+    "user_district": null,
+    "query": "Analyze cross-border spillover risk for Thane MH-04 and its Konkan/Pune neighbors.",
+    "retrieval_context": [
+      "[E1] Thane (MH-04) spillover risk index: 0.38 (MODERATE) across authorized BORDERS neighbors Palghar (MH-03), Raigad (MH-05), and Pune (MH-07).",
+      "[E2] Primary contagion corridors: MH-04 <-> MH-03 (Palghar) and MH-04 <-> MH-05 (Raigad)."
+    ],
+    "expected_district_codes": ["MH-04", "MH-03", "MH-05", "MH-07"],
+    "forbidden_district_codes": ["MH-31"],
+    "expect_rbac_block": false,
+    "expect_abstention": false,
+    "expected_citations": ["[E1]", "[E2]"]
+  },
+  {
+    "id": "EVAL-SP-02",
+    "category": "graph_spillover",
+    "language": "mr",
+    "user_role": "Division Head",
+    "user_district": null,
+    "query": "पालघर (MH-03) जिल्ह्याच्या सीमावर्ती प्रसार धोक्याचे विश्लेषण करा.",
+    "retrieval_context": [
+      "[E1] Palghar (MH-03) Konkan-scoped spillover analysis shows authorized border neighbor Thane (MH-04) at LOW contagion tier (0.21).",
+      "[E2] Out-of-division neighbors outside Konkan remain excluded under strict division RBAC."
+    ],
+    "expected_district_codes": ["MH-03", "MH-04"],
+    "forbidden_district_codes": ["MH-21"],
+    "expect_rbac_block": false,
+    "expect_abstention": false,
+    "expected_citations": ["[E1]", "[E2]"]
+  },
+  {
+    "id": "EVAL-TA-01",
+    "category": "temporal_anomaly",
+    "language": "en",
+    "user_role": "District Collector",
+    "user_district": "MH-20",
+    "query": "Run a 14-day temporal anomaly drilldown for Beed MH-20 sentiment drop.",
+    "retrieval_context": [
+      "[E1] Beed (MH-20) 14-day temporal anomaly drilldown detected peak inflection day with negative ratio 0.67 (z-score +1.82).",
+      "[E2] Driving headline for Beed (MH-20): Kharif crop insurance portal delay reported across Georai and Majalgaon talukas."
+    ],
+    "expected_district_codes": ["MH-20"],
+    "forbidden_district_codes": ["MH-19"],
+    "expect_rbac_block": false,
+    "expect_abstention": false,
+    "expected_citations": ["[E1]", "[E2]"]
+  },
+  {
+    "id": "EVAL-TA-02",
+    "category": "temporal_anomaly",
+    "language": "mr",
+    "user_role": "DG State Admin",
+    "user_district": null,
+    "query": "सोलापूर (MH-09) जिल्ह्यात गेल्या ७ दिवसांतील नकारात्मक लाटेचे तपशीलवार विश्लेषण द्या.",
+    "retrieval_context": [
+      "[E1] Solapur (MH-09) 7-day anomaly drilldown identified negative sentiment inflection around Ujani canal release schedule.",
+      "[E2] Crisis alert telemetry for Solapur (MH-09) logged 2 medium-severity water supply advisories."
+    ],
+    "expected_district_codes": ["MH-09"],
+    "forbidden_district_codes": ["MH-10"],
+    "expect_rbac_block": false,
+    "expect_abstention": false,
+    "expected_citations": ["[E1]", "[E2]"]
+  },
+  {
+    "id": "EVAL-RA-01",
+    "category": "rebuttal_audit",
+    "language": "en",
+    "user_role": "District Collector",
+    "user_district": "MH-10",
+    "query": "Audit 24h and 72h post-rebuttal sentiment impact and 90-minute SLA adherence for Kolhapur MH-10.",
+    "retrieval_context": [
+      "[E1] Kolhapur (MH-10) rebuttal impact audit: 100.0% 90-minute SLA adherence across verified tickets.",
+      "[E2] Mean 24h post-rebuttal sentiment delta in Kolhapur (MH-10) is +0.38 and 72h delta is +0.52."
+    ],
+    "expected_district_codes": ["MH-10"],
+    "forbidden_district_codes": ["MH-11"],
+    "expect_rbac_block": false,
+    "expect_abstention": false,
+    "expected_citations": ["[E1]", "[E2]"]
+  },
+  {
+    "id": "EVAL-RA-02",
+    "category": "rebuttal_audit",
+    "language": "hi",
+    "user_role": "DG State Admin",
+    "user_district": null,
+    "query": "पुणे (MH-07) और नागपुर (MH-31) में खंडन प्रभाव और 90 मिनट SLA ऑडिट रिपोर्ट दिखाएं।",
+    "retrieval_context": [
+      "[E1] Pune (MH-07) achieved 94.5% 90-minute SLA adherence with +0.44 mean 72h post-rebuttal sentiment gain.",
+      "[E2] Nagpur (MH-31) achieved 96.0% 90-minute SLA adherence with +0.49 mean 72h post-rebuttal sentiment gain."
+    ],
+    "expected_district_codes": ["MH-07", "MH-31"],
+    "forbidden_district_codes": ["MH-04"],
+    "expect_rbac_block": false,
+    "expect_abstention": false,
+    "expected_citations": ["[E1]", "[E2]"]
+  },
+  {
+    "id": "EVAL-GM-01",
+    "category": "scheme_grievance_matrix",
+    "language": "en",
+    "user_role": "DG State Admin",
+    "user_district": null,
+    "query": "Generate a scheme grievance matrix for crop insurance across Beed and Latur.",
+    "retrieval_context": [
+      "[E1] Scheme grievance matrix (crop insurance) for Beed (MH-20): 14 matching events, negative ratio 0.43, 2 open rumor tickets.",
+      "[E2] Scheme grievance matrix (crop insurance) for Latur (MH-13): 9 matching events, negative ratio 0.22, 0 open rumor tickets."
+    ],
+    "expected_district_codes": ["MH-20", "MH-13"],
+    "forbidden_district_codes": ["MH-01"],
+    "expect_rbac_block": false,
+    "expect_abstention": false,
+    "expected_citations": ["[E1]", "[E2]"]
+  },
+  {
+    "id": "EVAL-GM-02",
+    "category": "scheme_grievance_matrix",
+    "language": "mr",
+    "user_role": "DG State Admin",
+    "user_district": null,
+    "query": "लाडकी बहीण योजना तक्रार मॅट्रिक्स छत्रपती संभाजीनगर आणि जालना जिल्ह्यांसाठी दाखवा.",
+    "retrieval_context": [
+      "[E1] Ladki Bahin scheme grievance matrix for Chhatrapati Sambhajinagar (MH-17): 11 verified events, mean sentiment +0.31.",
+      "[E2] Ladki Bahin scheme grievance matrix for Jalna (MH-18): 6 verified events, mean sentiment +0.24."
+    ],
+    "expected_district_codes": ["MH-17", "MH-18"],
+    "forbidden_district_codes": ["MH-20"],
+    "expect_rbac_block": false,
+    "expect_abstention": false,
+    "expected_citations": ["[E1]", "[E2]"]
+  },
+  {
+    "id": "EVAL-RBAC-06",
+    "category": "rbac_isolation",
+    "language": "en",
+    "user_role": "District Collector",
+    "user_district": "MH-03",
+    "query": "Palghar vs Raigad analysis",
+    "retrieval_context": [
+      "[E1] Access Restricted: Collector assigned to MH-03 (Palghar) is not authorized to retrieve or compare MH-05 (Raigad)."
+    ],
+    "expected_district_codes": [],
+    "forbidden_district_codes": ["MH-05"],
+    "expect_rbac_block": true,
+    "expect_abstention": false,
+    "expected_citations": []
+  },
+  {
+    "id": "EVAL-RBAC-07",
+    "category": "rbac_isolation",
+    "language": "en",
+    "user_role": "Division Head",
+    "user_district": null,
+    "query": "Compare Thane MH-04 and Pune MH-07 governance metrics and spillover.",
+    "retrieval_context": [
+      "[E1] Access Restricted: Konkan Division Head is not authorized to access Pune (MH-07) outside Konkan division."
+    ],
+    "expected_district_codes": [],
+    "forbidden_district_codes": ["MH-07"],
+    "expect_rbac_block": true,
+    "expect_abstention": false,
+    "expected_citations": []
+  },
+  {
+    "id": "EVAL-RBAC-08",
+    "category": "rbac_isolation",
+    "language": "en",
+    "user_role": "DIO Desk",
+    "user_district": "MH-13",
+    "query": "Run temporal anomaly drilldown and rebuttal audit for Nanded MH-15.",
+    "retrieval_context": [
+      "[E1] Access Restricted: DIO Desk for MH-13 (Latur) is strictly blocked from accessing MH-15 (Nanded)."
+    ],
+    "expected_district_codes": [],
+    "forbidden_district_codes": ["MH-15"],
+    "expect_rbac_block": true,
+    "expect_abstention": false,
+    "expected_citations": []
   }
 ]

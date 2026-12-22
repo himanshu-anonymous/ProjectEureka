@@ -60,6 +60,13 @@ def scrub_pii(text: Optional[str]) -> Tuple[str, List[str]]:
 class MlPolicyGuardrail:
     """Auditable policy wrapper applying PII redaction and confidence gating to ML outputs."""
 
+    policy_version: str = POLICY_VERSION
+
+    @staticmethod
+    def scrub_pii(text: Optional[str]) -> Tuple[str, List[str]]:
+        """Redact emails, Aadhaar-like 12-digit IDs, and Indian phone numbers from text."""
+        return scrub_pii(text)
+
     def __init__(
         self,
         *,

@@ -78,6 +78,14 @@ class CopilotSettings(BaseSettings):
     COPILOT_TIMEOUT_SECONDS: float = Field(default=25.0, description="Network timeout for LLM calls")
     COPILOT_MEMORY_TIMEOUT_MS: int = Field(default=800, description="Fail-open search timeout for Mem0")
     COPILOT_MEMORY_TTL_DAYS: int = Field(default=90, description="Retention TTL for user presentation preferences")
+    COPILOT_TRAJECTORY_LOG_ENABLED: bool = Field(
+        default=False,
+        description="Opt-in PII-scrubbed RSI trajectory JSONL logger",
+    )
+    COPILOT_TRAJECTORY_LOG_PATH: Optional[str] = Field(
+        default=None,
+        description="Optional path for copilot trajectory JSONL logs",
+    )
     COPILOT_SECRET_SALT: str = Field(
         default=DEFAULT_COPILOT_SECRET_SALT,
         description="Salt for user ID HMAC pseudonymization",

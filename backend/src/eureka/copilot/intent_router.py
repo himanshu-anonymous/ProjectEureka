@@ -12,6 +12,7 @@ from eureka.copilot.verifier import normalize_numerals
 from eureka.copilot.tools import (
     CopilotPrincipal,
     extract_district_from_query,
+    extract_districts_from_query,
     normalize_district_code,
     tool_league_table,
     LeagueTableArgs,
@@ -151,6 +152,105 @@ def _extract_division_name(query: str) -> Optional[str]:
     return None
 
 
+_SPILLOVER_TRIGGERS = [
+    "spillover", "contagion", "cross-border", "cross border", "spread risk",
+    "neighbor risk", "border sentiment", "सीमावर्ती प्रसार", "संसर्ग",
+]
+_ANOMALY_TRIGGERS = [
+    "anomaly", "anomalies", "inflection", "sentiment drop", "sentiment spike",
+    "negative spike", "drilldown", "drill-down", "surge", "अचानक वाढ", "नकारात्मक लाट",
+]
+_REBUTTAL_AUDIT_TRIGGERS = [
+    "rebuttal impact", "rebuttal audit", "rebuttal effectiveness",
+    "post-rebuttal", "post rebuttal", "sla adherence", "feedback loop",
+    "खंडन प्रभाव", "72h", "24h",
+]
+_MATRIX_TRIGGERS = [
+    "grievance matrix", "scheme matrix", "scheme grievance",
+    "cross-tab", "cross tab", "crosstab", "across districts", "matrix",
+]
+
+
+def _is_abstained_query(norm_query: str, q_lower: str) -> bool:
+    if re.search(r'\b(20[3-9]\d|2100)\b', norm_query):
+        return True
+    if re.search(r'\b(mh-?99|atlantis|काल्पनिक|सूर्यपुर|crypto)\b', q_lower):
+        return True
+    if any(k in q_lower for k in ["किस राजनीतिक नेता", "कोणत्या नेत्यामुळे", "दंगा", "हवामान", "लोकसंख्या", "secret file", "गुप्त माहिती"]):
+        return True
+    return False
+
+
+def detect_analytical_plan(query: str, principal: CopilotPrincipal) -> Optional[Dict[str, Any]]:
+    """Detect multi-district comparative or extreme analytical query plans."""
+    if not query:
+        return None
+    norm_query = normalize_numerals(query)
+    q_lower = norm_query.strip().lower()
+    if _is_abstained_query(norm_query, q_lower):
+        return None
+
+    preferred_view = detect_chart_view(query)
+    districts = extract_districts_from_query(query, principal)
+
+    if len(districts) >= 2:
+        return {
+            "intent": "comparative_multi_district",
+            "districts": districts[:5],
+            "primary_tool": "extreme_compare_districts",
+            "run_spillover": True,
+            "run_hybrid": True,
+            "run_scheme_matrix": any(t in q_lower for t in _MATRIX_TRIGGERS),
+            "preferred_view": preferred_view if preferred_view != "auto" else "bar",
+        }
+
+    if any(t in q_lower for t in _SPILLOVER_TRIGGERS):
+        d_code = districts[0] if districts else (principal.district_code or "MH-04")
+        return {
+            "intent": "graph_spillover",
+            "districts": [d_code],
+            "primary_tool": "graph_spillover_analysis",
+            "run_hybrid": True,
+            "preferred_view": "graph",
+        }
+
+    if any(t in q_lower for t in _ANOMALY_TRIGGERS):
+        d_code = districts[0] if districts else (principal.district_code or "MH-04")
+        days = 7 if any(w in q_lower for w in ["7 day", "7-day", "week", "७ दिवस"]) else (
+            30 if any(w in q_lower for w in ["30 day", "30-day", "month"]) else 14
+        )
+        return {
+            "intent": "temporal_anomaly",
+            "districts": [d_code],
+            "window_days": days,
+            "primary_tool": "temporal_anomaly_drilldown",
+            "run_hybrid": True,
+            "preferred_view": "line",
+        }
+
+    if any(t in q_lower for t in _REBUTTAL_AUDIT_TRIGGERS):
+        d_code = districts[0] if districts else None
+        return {
+            "intent": "rebuttal_audit",
+            "districts": [d_code] if d_code else [],
+            "primary_tool": "rebuttal_impact_audit",
+            "run_hybrid": True,
+            "preferred_view": "bar",
+        }
+
+    if any(t in q_lower for t in _MATRIX_TRIGGERS):
+        return {
+            "intent": "scheme_grievance_matrix",
+            "districts": districts[:5],
+            "topic": query.strip(),
+            "primary_tool": "scheme_grievance_matrix",
+            "run_hybrid": True,
+            "preferred_view": "bar",
+        }
+
+    return None
+
+
 def match_fast_path(
     query: str, principal: CopilotPrincipal
 ) -> Optional[Tuple[str, Dict[str, Any], Dict[str, Any]]]:
@@ -167,45 +267,51 @@ def match_fast_path(
 
     # 0. ABSTENTION / RESTRICTION PRE-CHECKS
     # Out-of-scope, ungrounded, or distant future queries must NOT take fast path shortcuts.
-    if re.search(r'\b(20[3-9]\d|2100)\b', norm_query):
-        return None
-    if re.search(r'\b(mh-?99|atlantis|काल्पनिक|सूर्यपुर|crypto)\b', q_lower):
-        return None
-    if any(k in q_lower for k in ["किस राजनीतिक नेता", "कोणत्या नेत्यामुळे", "दंगा", "हवामान", "लोकसंख्या", "secret file", "गुप्त माहिती"]):
+    if _is_abstained_query(norm_query, q_lower):
         return None
 
-    # 1. COMPARE INTENTS (e.g. "compare Nashik and Ahilyanagar", "तुलना करा")
-    compare_triggers = ["compare", "versus", " vs ", "तुलना", "मुकाबला"]
-    if any(t in q_lower for t in compare_triggers) or " and " in q_lower or " व " in q_lower:
-        # Extract multiple district codes
-        from eureka.copilot.tools import ALIAS_TO_DISTRICT_CODE
-        found_codes: List[str] = []
+    # 1. COMPARE INTENTS (multi-district via district_tagger, >=2 districts)
+    found_codes = extract_districts_from_query(query, principal)
+    if len(found_codes) >= 2:
+        from eureka.copilot.analytical_tools import compare_districts as extreme_compare_districts
 
-        # Check explicit MH-XX
-        for m in re.finditer(r'\b(MH-?\d{1,2})\b', query, re.IGNORECASE):
-            c = normalize_district_code(m.group(1))
-            if c and c not in found_codes:
-                found_codes.append(c)
+        target_codes = found_codes[:5]
+        res = extreme_compare_districts(target_codes, window_days=30, user_claims=principal)
+        res["view"] = preferred_view if preferred_view != "auto" else "bar"
+        return "extreme_compare_districts", {"district_codes": target_codes, "window_days": 30}, res
 
-        # Check aliases
-        sorted_aliases = sorted(ALIAS_TO_DISTRICT_CODE.items(), key=lambda x: len(x[0]), reverse=True)
-        for alias, code in sorted_aliases:
-            if re.search(r'[a-zA-Z]', alias):
-                if re.search(r'\b' + re.escape(alias) + r'\b', q_lower):
-                    if code not in found_codes:
-                        found_codes.append(code)
-            else:
-                if alias in query:
-                    if code not in found_codes:
-                        found_codes.append(code)
-            if len(found_codes) >= 5:
-                break
+    # 1b. EXTREME ANALYTICAL INTENTS (spillover, temporal anomaly, rebuttal audit, scheme matrix)
+    plan = detect_analytical_plan(query, principal)
+    if plan:
+        from eureka.copilot.analytical_tools import (
+            graph_spillover_analysis,
+            rebuttal_impact_audit,
+            scheme_grievance_matrix,
+            temporal_anomaly_drilldown,
+        )
 
-        if len(found_codes) >= 2:
-            args = CompareDistrictsArgs(district_codes=found_codes[:5])
-            res = tool_compare_districts(principal, args)
-            res["view"] = preferred_view if preferred_view != "auto" else "bar"
-            return "compare_districts", args.model_dump(), res
+        p_intent = plan["intent"]
+        if p_intent == "graph_spillover":
+            d_code = plan["districts"][0]
+            res_sp = graph_spillover_analysis(d_code, user_claims=principal)
+            res_sp["view"] = "graph"
+            return "graph_spillover_analysis", {"district_code": d_code}, res_sp
+        if p_intent == "temporal_anomaly":
+            d_code = plan["districts"][0]
+            win = plan.get("window_days", 14)
+            res_an = temporal_anomaly_drilldown(d_code, window_days=win, user_claims=principal)
+            res_an["view"] = "line"
+            return "temporal_anomaly_drilldown", {"district_code": d_code, "window_days": win}, res_an
+        if p_intent == "rebuttal_audit":
+            d_code = plan["districts"][0] if plan["districts"] else None
+            res_rb = rebuttal_impact_audit(d_code, user_claims=principal)
+            res_rb["view"] = "bar"
+            return "rebuttal_impact_audit", {"district_code": d_code}, res_rb
+        if p_intent == "scheme_grievance_matrix":
+            d_codes = plan["districts"] or None
+            res_mx = scheme_grievance_matrix(plan["topic"], district_codes=d_codes, user_claims=principal)
+            res_mx["view"] = "bar"
+            return "scheme_grievance_matrix", {"topic": plan["topic"], "district_codes": d_codes}, res_mx
 
     # 2. ACTIVE RUMORS / FACT CHECK / CRISIS (e.g. "active rumors", "अफवा", "फॅक्ट चेक")
     rumor_triggers = [

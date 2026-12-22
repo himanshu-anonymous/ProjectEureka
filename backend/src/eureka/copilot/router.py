@@ -43,15 +43,26 @@ from eureka.copilot.tools import (
     tool_active_rumors,
     ActiveRumorsArgs,
     extract_district_from_query,
+    extract_districts_from_query,
     verify_district_authorization,
     get_source_status,
 )
+from eureka.copilot.analytical_tools import (
+    compare_districts as extreme_compare_districts,
+    graph_spillover_analysis,
+    rebuttal_impact_audit,
+    scheme_grievance_matrix,
+    temporal_anomaly_drilldown,
+)
+from eureka.copilot.hybrid_retriever import hybrid_retrieve
+from eureka.copilot.trajectory_logger import log_trajectory
 from eureka.copilot.viewspec import ViewSpec, ViewSpecBuilder, CalloutSpec, TextSpec
-from eureka.copilot.intent_router import detect_chart_view, match_fast_path
+from eureka.copilot.intent_router import detect_analytical_plan, detect_chart_view, match_fast_path
 from eureka.copilot.evidence import (
     EvidenceItem,
     EvidencePack,
     build_evidence_pack_from_tool_data,
+    merge_hybrid_hits_into_evidence_pack,
     merge_subgraph_into_evidence_pack,
     merge_snippets_into_evidence_pack,
 )
@@ -141,7 +152,118 @@ async def copilot_query(
         username=current_user.username,
         role=current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role),
         district_code=current_user.district_code,
+        division=getattr(current_user, "division", None),
     )
+
+    def _build_analytical_markdown_and_claims(
+        plan: Dict[str, Any],
+        primary_tool: str,
+        primary_data: Dict[str, Any],
+        spillover_results: List[Dict[str, Any]],
+        hybrid_res: Optional[Dict[str, Any]],
+        evidence_pack: EvidencePack,
+    ) -> Tuple[str, List[VerifiedClaim]]:
+        claims: List[VerifiedClaim] = []
+        lines: List[str] = []
+        item_by_lookup = {(it.source_id, it.metric): it for it in evidence_pack.items}
+
+        if primary_tool == "extreme_compare_districts":
+            pdata = primary_data.get("data", primary_data)
+            districts = pdata.get("districts", []) if isinstance(pdata, dict) else []
+            lines.append("### Comparative District Intelligence Analysis")
+            for d in districts:
+                dc = d.get("district_code", "MH-XX")
+                dn = d.get("name_en", dc)
+                rank_it = item_by_lookup.get((dc, "rank"))
+                comp_it = item_by_lookup.get((dc, "composite_index"))
+                vol_it = item_by_lookup.get((f"{dc}:canonical_events_volume", "canonical_events_volume"))
+                pol_it = item_by_lookup.get((f"{dc}:mean_sentiment_polarity", "mean_sentiment_polarity"))
+                neg_it = item_by_lookup.get((f"{dc}:negative_ratio", "negative_ratio"))
+                al_it = item_by_lookup.get((f"{dc}:active_crisis_alerts", "active_crisis_alerts"))
+                rum_it = item_by_lookup.get((f"{dc}:open_rumor_tickets", "open_rumor_tickets"))
+                stg_it = item_by_lookup.get((f"{dc}:stgnn_risk_score", "stgnn_risk_score"))
+                ev_ids = [it.id for it in (rank_it, comp_it, vol_it, pol_it, neg_it, al_it, rum_it, stg_it) if it is not None]
+                if not ev_ids and evidence_pack.items:
+                    ev_ids = [evidence_pack.items[0].id]
+                stgnn_txt = (
+                    f"STGNN risk {d.get('stgnn_risk_score')} ({d.get('stgnn_provenance')})"
+                    if d.get("stgnn_risk_score") is not None
+                    else f"STGNN {d.get('stgnn_risk_level', 'OFFLINE_FALLBACK')}"
+                )
+                themes_txt = ", ".join(str(t) for t in (d.get("top_recurring_themes") or [])[:3]) or "General"
+                bullet = (
+                    f"- **{dn} ({dc})**: Composite Index **{d.get('composite_index', 0)}/100** "
+                    f"(Rank #{d.get('rank', '-')}), Events Volume **{d.get('canonical_events_volume', 0)}**, "
+                    f"Mean Sentiment **{d.get('mean_sentiment_polarity', 0)}** (Neg Ratio **{d.get('negative_ratio', 0)}**), "
+                    f"Active Alerts **{d.get('active_crisis_alerts', 0)}**, Open/Refuted Rumors **{d.get('open_rumor_tickets', 0)}/{d.get('refuted_rumor_tickets', 0)}**, "
+                    f"{stgnn_txt}; Themes: {themes_txt}."
+                )
+                chips = " ".join(f"[{eid}]" for eid in ev_ids[:4])
+                lines.append(f"{bullet} {chips}".strip())
+                nums = []
+                if comp_it:
+                    nums.append({"value": d.get("composite_index", 0), "evidence": comp_it.id})
+                if vol_it:
+                    nums.append({"value": d.get("canonical_events_volume", 0), "evidence": vol_it.id})
+                claims.append(
+                    VerifiedClaim(
+                        text=bullet.lstrip("- "),
+                        evidence=ev_ids[:4],
+                        numbers=nums,
+                        status="verified",
+                    )
+                )
+
+            for sp in spillover_results:
+                sp_d = sp.get("data", sp) if isinstance(sp, dict) else {}
+                if not isinstance(sp_d, dict) or sp_d.get("error"):
+                    continue
+                sdc = sp_d.get("district_code", "")
+                sp_it = item_by_lookup.get((sdc, "spillover_risk_index"))
+                ev_id = sp_it.id if sp_it else (evidence_pack.items[0].id if evidence_pack.items else "E1")
+                sp_line = (
+                    f"- **Cross-Border Spillover ({sp_d.get('district_name', sdc)} {sdc})**: "
+                    f"Spillover Risk Index **{sp_d.get('spillover_risk_index', 0.0)}** ({sp_d.get('risk_tier', 'LOW')}) "
+                    f"across {sp_d.get('authorized_neighbor_count', 0)} authorized border neighbor(s) [{ev_id}]."
+                )
+                lines.append(sp_line)
+                claims.append(
+                    VerifiedClaim(
+                        text=sp_line.lstrip("- "),
+                        evidence=[ev_id],
+                        numbers=[{"value": sp_d.get("spillover_risk_index", 0.0), "evidence": ev_id}],
+                        status="verified",
+                    )
+                )
+
+        hybrid_items = [it for it in evidence_pack.items if it.metric == "text_snippet"]
+        if hybrid_items:
+            lines.append("\n**Verified 3-Way Hybrid RAG Citations:**")
+            for hit_it in hybrid_items[:5]:
+                cit_line = f"- [{hit_it.id}] {hit_it.entity}: {str(hit_it.value or '')[:160]}"
+                lines.append(cit_line)
+                claims.append(
+                    VerifiedClaim(
+                        text=f"{hit_it.entity}: {str(hit_it.value or '')[:160]}",
+                        evidence=[hit_it.id],
+                        numbers=[],
+                        status="verified",
+                    )
+                )
+
+        if not claims and evidence_pack.items:
+            for it in evidence_pack.items[:6]:
+                if it.metric and it.value is not None:
+                    c_txt = f"{it.entity} {it.metric.replace('_', ' ').title()}: {it.value}"
+                    nums = []
+                    try:
+                        nums.append({"value": float(it.value), "evidence": it.id})
+                    except (ValueError, TypeError):
+                        pass
+                    lines.append(f"- {c_txt} [{it.id}]")
+                    claims.append(VerifiedClaim(text=c_txt, evidence=[it.id], numbers=nums, status="verified"))
+
+        return "\n".join(lines), claims
 
     async def event_generator() -> AsyncGenerator[str, None]:
         start_time = time.time()
@@ -199,10 +321,23 @@ async def copilot_query(
             or bool(re.search(r'\b(mh-?99|atlantis|काल्पनिक|सूर्यपुर|crypto)\b', q_lower))
             or any(k in q_lower for k in ["किस राजनीतिक नेता", "कोणत्या नेत्यामुळे", "दंगा", "secret file", "गुप्त माहिती"])
         )
-        target_d = extract_district_from_query(user_query, principal)
-        auth_err = verify_district_authorization(principal, target_d) if target_d else None
+        extracted_districts = extract_districts_from_query(user_query, principal)
+        auth_err = None
+        for d_code in extracted_districts:
+            err = verify_district_authorization(principal, d_code)
+            if err:
+                auth_err = err
+                break
+
+        plan_meta: Dict[str, Any] = {
+            "mode": "llm_agentic",
+            "intent": "general",
+            "extracted_districts": extracted_districts,
+        }
 
         if is_unsupported_out_of_scope or auth_err:
+            plan_meta["mode"] = "abstention"
+            plan_meta["intent"] = "rbac_refusal" if auth_err else "out_of_scope"
             fallback_used = True
             validation_result = "abstained"
             ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
@@ -235,111 +370,273 @@ async def copilot_query(
             yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'abstention'})}\n\n"
         else:
             t_intent_start = time.time()
-            fast_match = match_fast_path(user_query, principal)
-            intent_routing_time_ms = max(0.1, round((time.time() - t_intent_start) * 1000, 2))
-
-            if fast_match:
-                f_tool, f_args, f_data = fast_match
+            analytical_plan = detect_analytical_plan(user_query, principal)
+            if analytical_plan:
+                intent_routing_time_ms = max(0.1, round((time.time() - t_intent_start) * 1000, 2))
                 fast_path_used = True
-                # Live fast-path database results must report fallback=False so the UI does not show an offline warning
-                is_live_fast_path = isinstance(f_data, dict) and f_data.get("source_status") == "live" and "error" not in f_data
-                fallback_used = not is_live_fast_path
-                tools_called_names.append(f_tool)
-                executed_tools_data.append(f_data)
+                p_intent = analytical_plan["intent"]
+                plan_meta["mode"] = "analytical_fast_path"
+                plan_meta["intent"] = p_intent
+                primary_tool = analytical_plan["primary_tool"]
+
+                yield f"event: status\ndata: {json.dumps({'step': 'tool_call', 'tool': primary_tool, 'plan': analytical_plan, 'provenance': 'analytical_planner'}, default=str)}\n\n"
+
+                t_tools_start = time.time()
+                spillover_results: List[Dict[str, Any]] = []
+                hybrid_res: Optional[Dict[str, Any]] = None
+
+                if p_intent == "comparative_multi_district":
+                    target_codes = analytical_plan["districts"]
+                    tasks = [
+                        asyncio.to_thread(extreme_compare_districts, target_codes, 30, principal),
+                        asyncio.to_thread(hybrid_retrieve, principal, user_query, limit=10, use_celery_reranker=False),
+                    ]
+                    for dc in target_codes[:2]:
+                        tasks.append(asyncio.to_thread(graph_spillover_analysis, dc, principal))
+                    gathered = await asyncio.gather(*tasks, return_exceptions=True)
+                    primary_res = gathered[0] if not isinstance(gathered[0], Exception) else {"error": "EXECUTION_ERROR", "message": str(gathered[0]), "source_status": "unavailable"}
+                    hybrid_res = gathered[1] if not isinstance(gathered[1], Exception) else {}
+                    for sp_item in gathered[2:]:
+                        if isinstance(sp_item, dict):
+                            spillover_results.append(sp_item)
+                    tools_called_names.extend(["compare_districts", "hybrid_retriever"])
+                    if spillover_results:
+                        tools_called_names.append("graph_spillover_analysis")
+                else:
+                    if p_intent == "graph_spillover":
+                        primary_coro = asyncio.to_thread(graph_spillover_analysis, analytical_plan["districts"][0], principal)
+                    elif p_intent == "temporal_anomaly":
+                        primary_coro = asyncio.to_thread(
+                            temporal_anomaly_drilldown,
+                            analytical_plan["districts"][0],
+                            analytical_plan.get("window_days", 14),
+                            principal,
+                        )
+                    elif p_intent == "rebuttal_audit":
+                        dc_arg = analytical_plan["districts"][0] if analytical_plan["districts"] else None
+                        primary_coro = asyncio.to_thread(rebuttal_impact_audit, dc_arg, principal)
+                    else:
+                        dc_arg = analytical_plan["districts"] or None
+                        primary_coro = asyncio.to_thread(scheme_grievance_matrix, analytical_plan["topic"], dc_arg, principal)
+
+                    gathered = await asyncio.gather(
+                        primary_coro,
+                        asyncio.to_thread(hybrid_retrieve, principal, user_query, limit=10, use_celery_reranker=False),
+                        return_exceptions=True,
+                    )
+                    primary_res = gathered[0] if not isinstance(gathered[0], Exception) else {"error": "EXECUTION_ERROR", "message": str(gathered[0]), "source_status": "unavailable"}
+                    hybrid_res = gathered[1] if not isinstance(gathered[1], Exception) else {}
+                    tools_called_names.extend([primary_tool, "hybrid_retriever"])
+
+                tool_calls_ms += round((time.time() - t_tools_start) * 1000, 2)
+                executed_tools_data.append(primary_res)
                 executed_tool_calls_audit.append({
-                    "tool_name": f_tool,
-                    "tool_args": f_args,
-                    "tool_status": "success" if "error" not in f_data else "error",
-                    "duration_ms": 1,
+                    "tool_name": primary_tool,
+                    "tool_args": analytical_plan,
+                    "tool_status": "success" if isinstance(primary_res, dict) and "error" not in primary_res else "error",
+                    "duration_ms": int(tool_calls_ms),
                 })
-                if isinstance(f_data, dict) and f_data.get("topical_query"):
-                    tools_called_names.append("search_media_and_text")
+
+                has_denied = (
+                    (isinstance(primary_res, dict) and primary_res.get("error") == "PERMISSION_DENIED")
+                    or any(isinstance(sp, dict) and sp.get("error") == "PERMISSION_DENIED" for sp in spillover_results)
+                )
+                if has_denied:
+                    fallback_used = True
+                    validation_result = "abstained"
+                    denied_msg = (
+                        primary_res.get("message")
+                        if isinstance(primary_res, dict) and primary_res.get("error") == "PERMISSION_DENIED"
+                        else "Access Denied."
+                    )
+                    ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
+                    ver_result.what_is_missing = [str(denied_msg)]
+                    final_markup = ver_result.render_output_text(lang)
+                    final_view_spec = ViewSpec(
+                        title="Access Restricted",
+                        as_of=datetime.now(timezone.utc).isoformat(),
+                        source_status="unavailable",
+                        fallback=True,
+                        components=[
+                            CalloutSpec(type="critical", message=str(denied_msg)),
+                            TextSpec(content=final_markup),
+                        ],
+                    )
+                    yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'abstention'})}\n\n"
+                else:
+                    evidence_pack = build_evidence_pack_from_tool_data(primary_tool, primary_res, scope=principal.role)
+                    for sp in spillover_results:
+                        sp_pack = build_evidence_pack_from_tool_data("graph_spillover_analysis", sp, scope=principal.role)
+                        for it in sp_pack.items:
+                            evidence_pack.add_item(
+                                entity=it.entity,
+                                metric=it.metric,
+                                value=it.value,
+                                source_table=it.source_table,
+                                source_id=it.source_id,
+                                as_of=it.as_of,
+                                source_status=it.source_status,
+                                source_url=it.source_url,
+                                raw_data=it.raw_data,
+                            )
+                    if isinstance(hybrid_res, dict):
+                        merge_hybrid_hits_into_evidence_pack(evidence_pack, hybrid_res, max_items=10)
+
+                    view_payload = dict(primary_res) if isinstance(primary_res, dict) else {"data": primary_res}
+                    view_payload["view"] = analytical_plan.get("preferred_view", "bar")
+                    if spillover_results:
+                        view_payload["spillover_analyses"] = spillover_results
+                    if isinstance(hybrid_res, dict) and hybrid_res.get("hits"):
+                        view_payload["hybrid_hits"] = hybrid_res.get("hits", [])
+
+                    final_view_spec = ViewSpecBuilder.build_from_tool_result(primary_tool, view_payload, fallback=False)
+                    md_summary, synth_claims = _build_analytical_markdown_and_claims(
+                        analytical_plan,
+                        primary_tool,
+                        primary_res,
+                        spillover_results,
+                        hybrid_res,
+                        evidence_pack,
+                    )
+                    ver_result = VerificationResult(
+                        abstained=False,
+                        claims=synth_claims,
+                        gaps=[],
+                        follow_ups=[],
+                        confidence="High",
+                        evidence_pack_ids=[it.id for it in evidence_pack.items],
+                    )
+                    validation_result = "verified"
+                    fallback_used = False
+                    openui_str = final_view_spec.to_openui_lang()
+                    final_markup = f"{md_summary}\n\n{openui_str}".strip() if md_summary else openui_str
+                    if first_byte_ms is None:
+                        first_byte_ms = max(0.1, round((time.time() - start_time) * 1000, 2))
+                    yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'analytical_planner'})}\n\n"
+
+                    # Bounded optional upgrade (<=2.5s): upstream 503/timeout keeps full comparative analysis intact
+                    if settings.COPILOT_UI_ENGINE == "c1":
+                        try:
+                            t_c1_start = time.time()
+                            c1_client = C1Client()
+                            c1_res = await asyncio.wait_for(
+                                c1_client.generate_ui(primary_tool, view_payload, user_query, language=lang),
+                                timeout=2.5,
+                            )
+                            c1_time_ms = round((time.time() - t_c1_start) * 1000, 2)
+                            if c1_res and md_summary:
+                                final_markup = f"{md_summary}\n\n{c1_res}"
+                                yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'c1_upgrade', 'replace': True})}\n\n"
+                        except Exception as c1_err:
+                            logger.info("Comparative C1 upgrade skipped or timed out (keeping deterministic comparative analysis): %s", c1_err)
+            else:
+                fast_match = match_fast_path(user_query, principal)
+                intent_routing_time_ms = max(0.1, round((time.time() - t_intent_start) * 1000, 2))
+
+                if fast_match:
+                    plan_meta["mode"] = "fast_path"
+                    plan_meta["intent"] = fast_match[0]
+                    f_tool, f_args, f_data = fast_match
+                    fast_path_used = True
+                    # Live fast-path database results must report fallback=False so the UI does not show an offline warning
+                    is_live_fast_path = isinstance(f_data, dict) and f_data.get("source_status") == "live" and "error" not in f_data
+                    fallback_used = not is_live_fast_path
+                    tools_called_names.append(f_tool)
+                    executed_tools_data.append(f_data)
                     executed_tool_calls_audit.append({
-                        "tool_name": "search_media_and_text",
-                        "tool_args": {"query": user_query, "district_code": f_args.get("district_code")},
-                        "tool_status": "success",
+                        "tool_name": f_tool,
+                        "tool_args": f_args,
+                        "tool_status": "success" if "error" not in f_data else "error",
                         "duration_ms": 1,
                     })
-                yield f"event: status\ndata: {json.dumps({'step': 'tool_call', 'tool': f_tool, 'args': f_args, 'provenance': 'fast_path'}, default=str)}\n\n"
+                    if isinstance(f_data, dict) and f_data.get("topical_query"):
+                        tools_called_names.append("search_media_and_text")
+                        executed_tool_calls_audit.append({
+                            "tool_name": "search_media_and_text",
+                            "tool_args": {"query": user_query, "district_code": f_args.get("district_code")},
+                            "tool_status": "success",
+                            "duration_ms": 1,
+                        })
+                    yield f"event: status\ndata: {json.dumps({'step': 'tool_call', 'tool': f_tool, 'args': f_args, 'provenance': 'fast_path'}, default=str)}\n\n"
 
-                # Build initial evidence pack from fast-path tool data
-                evidence_pack = build_evidence_pack_from_tool_data(f_tool, f_data, scope=principal.role)
-                try:
-                    q_type = "rumor" if f_tool == "active_rumors" else "governance"
-                    sg_ctx = get_subgraph_context(user_query, principal=principal, question_type=q_type)
-                    if sg_ctx and sg_ctx.triples_raw:
-                        merge_subgraph_into_evidence_pack(evidence_pack, sg_ctx, max_triples=15)
-                except Exception as sg_err:
-                    logger.debug("Fast-path subgraph merge skipped: %s", sg_err)
-
-                ver_result.evidence_pack_ids = [it.id for it in evidence_pack.items]
-                ver_result.confidence = "High"
-
-                final_view_spec = ViewSpecBuilder.build_from_tool_result(f_tool, f_data, fallback=fallback_used)
-                final_markup = final_view_spec.to_openui_lang()
-                if first_byte_ms is None:
-                    first_byte_ms = max(0.1, round((time.time() - start_time) * 1000, 2))
-                yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'fast_path'})}\n\n"
-
-                # 2d Background upgrade with bounded 4.5s / 3.5s deadline
-                if settings.COPILOT_UI_ENGINE == "c1":
+                    # Build initial evidence pack from fast-path tool data
+                    evidence_pack = build_evidence_pack_from_tool_data(f_tool, f_data, scope=principal.role)
                     try:
-                        t_c1_start = time.time()
-                        c1_client = C1Client()
-                        c1_res = await asyncio.wait_for(
-                            c1_client.generate_ui(f_tool, f_data, user_query, language=lang),
-                            timeout=4.5,
-                        )
-                        c1_time_ms = round((time.time() - t_c1_start) * 1000, 2)
-                        if c1_res:
-                            final_markup = c1_res
-                            fallback_used = False
-                            yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'c1_upgrade', 'replace': True})}\n\n"
-                    except Exception as c1_err:
-                        fallback_used = True
-                        logger.info("C1 upgrade skipped or timed out: %s", c1_err)
-                else:
-                    try:
-                        t_narrative_start = time.time()
-                        narrative_prompt = (
-                            f"You are the DGIPR Evidence-First Copilot. Using STRICTLY and ONLY the verified EVIDENCE PACK below:\n\n"
-                            f"{evidence_pack.format_for_prompt()}\n\n"
-                            f"Officer Query: {user_query}\n"
-                            f"Language: {lang.upper()}\n\n"
-                            "Provide a brief executive summary strictly in JSON format:\n"
-                            "{\n"
-                            '  "claims": [{"text": "...", "evidence": ["E1"], "numbers": [{"value": 88.4, "evidence": "E1"}]}],\n'
-                            '  "gaps": [],\n'
-                            '  "follow_ups": []\n'
-                            "}\n"
-                            "STRICT: Every claim and number MUST cite existing evidence IDs. Non-JSON will be rejected."
-                        )
-                        upgrade_contents = [{"role": "user", "parts": [{"text": narrative_prompt}]}]
-                        upgrade_resp = await asyncio.wait_for(
-                            _gemma_client.generate(
-                                contents=upgrade_contents,
-                                system_instruction=sys_prompt,
-                                user_id=principal.username,
-                            ),
-                            timeout=3.5,
-                        )
-                        model_calls_ms += (time.time() - t_narrative_start) * 1000
-                        candidates = upgrade_resp.get("candidates", [])
-                        if candidates:
-                            parts = candidates[0].get("content", {}).get("parts", [])
-                            narrative_text = "".join(p.get("text", "") for p in parts if "text" in p).strip()
-                            m_json = re.search(r'\{.*\}', narrative_text, re.DOTALL)
-                            if m_json:
-                                claims_obj = json.loads(m_json.group(0))
-                                fp_ver = await _claim_verifier.verify_claims(claims_obj, evidence_pack, language=lang, user_query=user_query)
-                                if not fp_ver.abstained and fp_ver.claims:
-                                    ver_result = fp_ver
-                                    valid_narrative = " ".join(f"{c.text} {' '.join(f'[{ev}]' for ev in c.evidence)}" for c in fp_ver.claims if c.status == 'verified')
-                                    upgraded_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(valid_narrative.strip())} />"
-                                    final_markup = upgraded_markup
-                                    yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'model_upgrade', 'replace': True})}\n\n"
-                    except Exception as up_err:
-                        logger.info("Narrative upgrade skipped or timed out: %s", up_err)
+                        q_type = "rumor" if f_tool == "active_rumors" else "governance"
+                        sg_ctx = get_subgraph_context(user_query, principal=principal, question_type=q_type)
+                        if sg_ctx and sg_ctx.triples_raw:
+                            merge_subgraph_into_evidence_pack(evidence_pack, sg_ctx, max_triples=15)
+                    except Exception as sg_err:
+                        logger.debug("Fast-path subgraph merge skipped: %s", sg_err)
+
+                    ver_result.evidence_pack_ids = [it.id for it in evidence_pack.items]
+                    ver_result.confidence = "High"
+
+                    final_view_spec = ViewSpecBuilder.build_from_tool_result(f_tool, f_data, fallback=fallback_used)
+                    final_markup = final_view_spec.to_openui_lang()
+                    if first_byte_ms is None:
+                        first_byte_ms = max(0.1, round((time.time() - start_time) * 1000, 2))
+                    yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'fast_path'})}\n\n"
+
+                    # 2d Background upgrade with bounded 4.5s / 3.5s deadline
+                    if settings.COPILOT_UI_ENGINE == "c1":
+                        try:
+                            t_c1_start = time.time()
+                            c1_client = C1Client()
+                            c1_res = await asyncio.wait_for(
+                                c1_client.generate_ui(f_tool, f_data, user_query, language=lang),
+                                timeout=4.5,
+                            )
+                            c1_time_ms = round((time.time() - t_c1_start) * 1000, 2)
+                            if c1_res:
+                                final_markup = c1_res
+                                fallback_used = False
+                                yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'c1_upgrade', 'replace': True})}\n\n"
+                        except Exception as c1_err:
+                            fallback_used = True
+                            logger.info("C1 upgrade skipped or timed out: %s", c1_err)
+                    else:
+                        try:
+                            t_narrative_start = time.time()
+                            narrative_prompt = (
+                                f"You are the DGIPR Evidence-First Copilot. Using STRICTLY and ONLY the verified EVIDENCE PACK below:\n\n"
+                                f"{evidence_pack.format_for_prompt()}\n\n"
+                                f"Officer Query: {user_query}\n"
+                                f"Language: {lang.upper()}\n\n"
+                                "Provide a brief executive summary strictly in JSON format:\n"
+                                "{\n"
+                                '  "claims": [{"text": "...", "evidence": ["E1"], "numbers": [{"value": 88.4, "evidence": "E1"}]}],\n'
+                                '  "gaps": [],\n'
+                                '  "follow_ups": []\n'
+                                "}\n"
+                                "STRICT: Every claim and number MUST cite existing evidence IDs. Non-JSON will be rejected."
+                            )
+                            upgrade_contents = [{"role": "user", "parts": [{"text": narrative_prompt}]}]
+                            upgrade_resp = await asyncio.wait_for(
+                                _gemma_client.generate(
+                                    contents=upgrade_contents,
+                                    system_instruction=sys_prompt,
+                                    user_id=principal.username,
+                                ),
+                                timeout=3.5,
+                            )
+                            model_calls_ms += (time.time() - t_narrative_start) * 1000
+                            candidates = upgrade_resp.get("candidates", [])
+                            if candidates:
+                                parts = candidates[0].get("content", {}).get("parts", [])
+                                narrative_text = "".join(p.get("text", "") for p in parts if "text" in p).strip()
+                                m_json = re.search(r'\{.*\}', narrative_text, re.DOTALL)
+                                if m_json:
+                                    claims_obj = json.loads(m_json.group(0))
+                                    fp_ver = await _claim_verifier.verify_claims(claims_obj, evidence_pack, language=lang, user_query=user_query)
+                                    if not fp_ver.abstained and fp_ver.claims:
+                                        ver_result = fp_ver
+                                        valid_narrative = " ".join(f"{c.text} {' '.join(f'[{ev}]' for ev in c.evidence)}" for c in fp_ver.claims if c.status == 'verified')
+                                        upgraded_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(valid_narrative.strip())} />"
+                                        final_markup = upgraded_markup
+                                        yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'model_upgrade', 'replace': True})}\n\n"
+                        except Exception as up_err:
+                            logger.info("Narrative upgrade skipped or timed out: %s", up_err)
 
         try:
             # First turn: Ask model for tool calls
@@ -565,7 +862,7 @@ async def copilot_query(
 
                         if not claims_obj:
                             claims_obj = {"claims": [], "gaps": ["Non-JSON model output rejected."], "follow_ups": []}
-                        
+
                         ver_result = await _claim_verifier.verify_claims(claims_obj, evidence_pack, language=lang, user_query=user_query)
                     except Exception as c_err:
                         logger.warning("Claim generation failed: %s", c_err)
@@ -686,40 +983,43 @@ async def copilot_query(
                     yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'auto_grounding', 'replace': True})}\n\n"
 
         # 5. Build Fallback ViewSpec if needed
-        primary_tool = tools_called_names[0] if tools_called_names else "league_table"
-        primary_data = executed_tools_data[0] if executed_tools_data else {}
-        try:
-            if ver_result.abstained:
-                if not final_view_spec:
-                    final_view_spec = ViewSpec(
-                        title="Notice: Insufficient Evidence",
-                        as_of=primary_data.get("as_of", datetime.now(timezone.utc).isoformat()) if isinstance(primary_data, dict) else datetime.now(timezone.utc).isoformat(),
-                        source_status=primary_data.get("source_status", "live") if isinstance(primary_data, dict) else "live",
-                        fallback=True,
-                        components=[
-                            CalloutSpec(type="warning", message=ver_result.what_is_missing[0] if ver_result.what_is_missing else "Governed data not available."),
-                            TextSpec(content=final_markup),
-                        ],
-                    )
-            else:
-                chart_pref = detect_chart_view(user_query)
-                view_data = dict(primary_data) if isinstance(primary_data, dict) else primary_data
-                if isinstance(view_data, dict) and not view_data.get("view") and chart_pref != "auto":
-                    view_data["view"] = chart_pref
-                final_view_spec = ViewSpecBuilder.build_from_tool_result(primary_tool, view_data, fallback=fallback_used)
-                if not fast_path_used:
-                    final_markup = f"{final_markup}\n\n{final_view_spec.to_openui_lang()}"
-            if ver_result and not ver_result.abstained and final_view_spec and getattr(final_view_spec, "components", None):
-                has_visual = any(getattr(c, "component", "") in ("BarChart", "LineChart", "PieChart", "GraphView") for c in final_view_spec.components)
-                if has_visual and ver_result.gaps:
-                    ver_result.gaps = [
-                        g for g in ver_result.gaps
-                        if not any(kw in g.lower() for kw in ("could not be constructed", "absent from the evidence", "no chart", "not available in the current verified"))
-                    ]
-        except Exception as v_err:
-            logger.error("ViewSpec build failed: %s. Emitting emergency markup.", v_err)
-            final_markup = '<Callout type="warning" message="Service communication interrupted. Displaying unverified offline/demo fallback data." />\n<Card title="Maharashtra State Command Center">\n  <Stat label="Statewide Status" value="Offline/Demo Fallback Active" />\n</Card>'
-            final_view_spec = ViewSpecBuilder.build_from_tool_result("league_table", {}, fallback=True)
+        if plan_meta.get("mode") != "analytical_fast_path":
+            primary_tool = tools_called_names[0] if tools_called_names else "league_table"
+            primary_data = executed_tools_data[0] if executed_tools_data else {}
+            try:
+                if ver_result.abstained:
+                    if not final_view_spec:
+                        final_view_spec = ViewSpec(
+                            title="Notice: Insufficient Evidence",
+                            as_of=primary_data.get("as_of", datetime.now(timezone.utc).isoformat()) if isinstance(primary_data, dict) else datetime.now(timezone.utc).isoformat(),
+                            source_status=primary_data.get("source_status", "live") if isinstance(primary_data, dict) else "live",
+                            fallback=True,
+                            components=[
+                                CalloutSpec(type="warning", message=ver_result.what_is_missing[0] if ver_result.what_is_missing else "Governed data not available."),
+                                TextSpec(content=final_markup),
+                            ],
+                        )
+                else:
+                    chart_pref = detect_chart_view(user_query)
+                    view_data = dict(primary_data) if isinstance(primary_data, dict) else primary_data
+                    if isinstance(view_data, dict) and not view_data.get("view") and chart_pref != "auto":
+                        view_data["view"] = chart_pref
+                    final_view_spec = ViewSpecBuilder.build_from_tool_result(primary_tool, view_data, fallback=fallback_used)
+                    if not fast_path_used:
+                        final_markup = f"{final_markup}\n\n{final_view_spec.to_openui_lang()}"
+                if ver_result and not ver_result.abstained and final_view_spec and getattr(final_view_spec, "components", None):
+                    has_visual = any(getattr(c, "component", "") in ("BarChart", "LineChart", "PieChart", "GraphView") for c in final_view_spec.components)
+                    if has_visual and ver_result.gaps:
+                        ver_result.gaps = [
+                            g for g in ver_result.gaps
+                            if not any(kw in g.lower() for kw in ("could not be constructed", "absent from the evidence", "no chart", "not available in the current verified"))
+                        ]
+            except Exception as v_err:
+                logger.error("ViewSpec build failed: %s. Emitting emergency markup.", v_err)
+                final_markup = '<Callout type="warning" message="Service communication interrupted. Displaying unverified offline/demo fallback data." />\n<Card title="Maharashtra State Command Center">\n  <Stat label="Statewide Status" value="Offline/Demo Fallback Active" />\n</Card>'
+                final_view_spec = ViewSpecBuilder.build_from_tool_result("league_table", {}, fallback=True)
+        else:
+            primary_data = executed_tools_data[0] if executed_tools_data else {}
 
         # 6. Stream OpenUI Lang Chunk by Chunk
         try:
@@ -788,6 +1088,29 @@ async def copilot_query(
             await mem_mgr.add_preference_async(principal.username, principal.role, lang, user_query)
         except Exception as mem_err:
             logger.debug("Memory learning skipped: %s", mem_err)
+
+        # 8b. Opt-in PII-Scrubbed RSI Trajectory Logging (Exception-safe)
+        hybrid_citations = [
+            {
+                "evidence_id": it.id,
+                "entity": it.entity,
+                "source_table": it.source_table,
+                "source_id": it.source_id,
+                "url": it.source_url,
+            }
+            for it in (evidence_pack.items if evidence_pack else [])
+        ]
+        log_trajectory(
+            query=user_query,
+            role=principal.role,
+            scope=principal.district_code or principal.division or "Statewide",
+            plan=plan_meta,
+            tools_called=tools_called_names,
+            hybrid_citations=hybrid_citations,
+            response=final_markup,
+            latency_ms=last_byte_ms,
+            validation_status=validation_result,
+        )
 
         # 9. Yield Final Done Event (Guaranteed)
         try:
