@@ -322,6 +322,8 @@ async def copilot_query(
         ver_result = VerificationResult(confidence="High")
         policy_res = PolicyGuardrailResult(policy_version=NIRDESHAK_POLICY_VERSION, policy_checks_passed=True)
         recorded_interventions: List[str] = []
+        reranker_used: Optional[bool] = None
+        reranker_model: Optional[str] = None
 
         def _enforce_policy(*, force_abstained: Optional[bool] = None) -> PolicyGuardrailResult:
             nonlocal final_markup, final_view_spec, validation_result, fallback_used, policy_res
@@ -423,7 +425,7 @@ async def copilot_query(
                     target_codes = analytical_plan["districts"]
                     tasks = [
                         asyncio.to_thread(extreme_compare_districts, target_codes, 30, principal),
-                        asyncio.to_thread(hybrid_retrieve, principal, user_query, limit=10, use_celery_reranker=False),
+                        asyncio.to_thread(hybrid_retrieve, principal, user_query, limit=10, use_celery_reranker=settings.COPILOT_USE_CELERY_RERANKER),
                     ]
                     for dc in target_codes[:2]:
                         tasks.append(asyncio.to_thread(graph_spillover_analysis, dc, principal))
@@ -455,7 +457,7 @@ async def copilot_query(
 
                     gathered = await asyncio.gather(
                         primary_coro,
-                        asyncio.to_thread(hybrid_retrieve, principal, user_query, limit=10, use_celery_reranker=False),
+                        asyncio.to_thread(hybrid_retrieve, principal, user_query, limit=10, use_celery_reranker=settings.COPILOT_USE_CELERY_RERANKER),
                         return_exceptions=True,
                     )
                     primary_res = gathered[0] if not isinstance(gathered[0], Exception) else {"error": "EXECUTION_ERROR", "message": str(gathered[0]), "source_status": "unavailable"}
@@ -470,6 +472,11 @@ async def copilot_query(
                     "tool_status": "success" if isinstance(primary_res, dict) and "error" not in primary_res else "error",
                     "duration_ms": int(tool_calls_ms),
                 })
+
+                if isinstance(hybrid_res, dict) and "reranker_used" in hybrid_res:
+                    reranker_used = bool(hybrid_res.get("reranker_used"))
+                    raw_reranker_model = hybrid_res.get("reranker_model")
+                    reranker_model = str(raw_reranker_model) if raw_reranker_model is not None else None
 
                 has_denied = (
                     (isinstance(primary_res, dict) and primary_res.get("error") == "PERMISSION_DENIED")
@@ -1161,6 +1168,8 @@ async def copilot_query(
             policy_version=policy_res.policy_version,
             policy_checks_passed=policy_res.policy_checks_passed,
             guardrail_interventions=policy_res.guardrail_interventions,
+            reranker_used=reranker_used,
+            reranker_model=reranker_model,
         )
 
         # 9. Yield Final Done Event (Guaranteed)
@@ -1191,11 +1200,13 @@ async def copilot_query(
                 "policy_version": policy_res.policy_version,
                 "policy_checks_passed": policy_res.policy_checks_passed,
                 "guardrail_interventions": policy_res.guardrail_interventions,
+                "reranker_used": reranker_used,
+                "reranker_model": reranker_model,
             }
             yield f"event: done\ndata: {json.dumps(done_payload, default=str)}\n\n"
         except Exception as done_err:
             logger.error("Error emitting done event: %s", done_err)
-            yield f"event: done\ndata: {json.dumps({'run_id': str(run_id), 'fallback': True, 'timings': stage_timings, 'server_timing': server_timing_str, 'abstained': ver_result.abstained if ver_result else False, 'claims': [], 'evidence_pack': {'items': []}, 'policy_version': policy_res.policy_version, 'policy_checks_passed': policy_res.policy_checks_passed, 'guardrail_interventions': policy_res.guardrail_interventions})}\n\n"
+            yield f"event: done\ndata: {json.dumps({'run_id': str(run_id), 'fallback': True, 'timings': stage_timings, 'server_timing': server_timing_str, 'abstained': ver_result.abstained if ver_result else False, 'claims': [], 'evidence_pack': {'items': []}, 'policy_version': policy_res.policy_version, 'policy_checks_passed': policy_res.policy_checks_passed, 'guardrail_interventions': policy_res.guardrail_interventions, 'reranker_used': reranker_used, 'reranker_model': reranker_model})}\n\n"
 
     return StreamingResponse(
         event_generator(),
