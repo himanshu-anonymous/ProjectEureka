@@ -526,6 +526,13 @@ async def copilot_query(
                     hybrid_res = gathered[1] if not isinstance(gathered[1], Exception) else {}
                     tools_called_names.extend([primary_tool, "hybrid_retriever"])
 
+                if p_intent == "scheme_grievance_matrix" and isinstance(hybrid_res, dict):
+                    from eureka.copilot.analytical_tools import scheme_topic_pattern
+                    if scheme_topic_pattern(analytical_plan["topic"]):
+                        # Reuse the matrix's scope- and scheme-filtered evidence.
+                        data = primary_res.get("data", {}) if isinstance(primary_res, dict) else {}
+                        hybrid_res = {**hybrid_res, "hits": data.get("hits", [])}
+
                 tool_calls_ms += round((time.time() - t_tools_start) * 1000, 2)
                 executed_tools_data.append(primary_res)
                 executed_tool_calls_audit.append({
