@@ -201,17 +201,37 @@ def test_rbac_division_head_scoping():
 
 def test_rbac_active_rumors_scoping():
     """Collector querying active rumors only receives rumors for their district."""
-    palghar_collector = CopilotPrincipal(
-        username="collector_palghar",
-        role="District Collector",
-        district_code="MH-18",
-        division="Konkan",
+    from datetime import datetime, timezone
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from eureka.models.orm import CanonicalEvent, FactCheckTicket
+
+    engine = create_engine("sqlite://")
+    CanonicalEvent.__table__.create(engine)
+    FactCheckTicket.__table__.create(engine)
+    now = datetime.now(timezone.utc)
+    with Session(engine) as session:
+        for code in ("MH-03", "MH-07"):
+            event = CanonicalEvent(
+                title=code, summary=code, district_code=code,
+                first_detected_at=now, last_updated_at=now,
+            )
+            session.add(FactCheckTicket(
+                canonical_event=event, claim_text=code, event_timestamp=now, status="OPEN"
+            ))
+        session.commit()
+
+    collector = CopilotPrincipal(
+        username="collector_palghar", role="District Collector",
+        district_code="MH-03", division="Konkan",
     )
-    
-    res = tool_active_rumors(palghar_collector, ActiveRumorsArgs(district_code="MH-18"))
-    assert res["source_status"] in ("live", "demo")
-    for r in res["data"].get("rumors", []):
-        assert r["district_code"] == "MH-18"
+    with patch("eureka.copilot.tools.sync_db_context", side_effect=lambda: Session(engine)):
+        for requested in (None, "MH-03"):
+            result = tool_active_rumors(collector, ActiveRumorsArgs(district_code=requested))
+            assert result["source_status"] == "live"
+            assert [t["district_code"] for t in result["data"]["tickets"]] == ["MH-03"]
+        denied = tool_active_rumors(collector, ActiveRumorsArgs(district_code="MH-07"))
+        assert denied["error"] == "PERMISSION_DENIED"
 
 
 # ============================================================================

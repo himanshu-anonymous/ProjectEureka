@@ -58,7 +58,31 @@ DIVISION_DISTRICT_MAP: Dict[str, List[str]] = {
 }
 
 
-from eureka.core.reference_data import BORDERS, DISTRICTS, DISTRICT_ALIASES, VALID_DISTRICT_CODES
+from eureka.core.reference_data import (
+    BORDERS,
+    DISTRICTS,
+    DISTRICT_ALIASES,
+    REVENUE_DIVISIONS,
+    VALID_DISTRICT_CODES,
+)
+
+for _rev_name, _rev_codes in REVENUE_DIVISIONS.items():
+    _merged_codes = list(DIVISION_DISTRICT_MAP.get(_rev_name, []))
+    for _rev_code in _rev_codes:
+        if _rev_code not in _merged_codes:
+            _merged_codes.append(_rev_code)
+    DIVISION_DISTRICT_MAP[_rev_name] = _merged_codes
+
+_DIVISION_DISTRICT_MAP_LOWER: Dict[str, List[str]] = {
+    _div_k.strip().lower(): list(_div_v)
+    for _div_k, _div_v in DIVISION_DISTRICT_MAP.items()
+}
+
+
+def _resolve_division_district_list(division: Optional[str]) -> List[str]:
+    """Case-insensitive lookup of authorized district codes for a division claim."""
+    key = (division or "").strip().lower()
+    return list(_DIVISION_DISTRICT_MAP_LOWER.get(key, []))
 
 logger = logging.getLogger(__name__)
 
@@ -201,15 +225,21 @@ def verify_district_authorization(principal: CopilotPrincipal, district_code: st
     if any(k in role for k in ["collector", "dio_desk", "dio"]):
         user_dist = (principal.district_code or "").upper()
         if not user_dist or user_dist != district_code.upper():
-            return f"Access Denied: Officer '{principal.username}' ({principal.role}) is assigned to district '{user_dist}', and cannot inspect '{district_code}'."
+            return (
+                f"Access Denied: Officer '{principal.username}' ({principal.role}) is assigned to "
+                f"district '{user_dist}', and cannot inspect the requested out-of-scope district."
+            )
         return None
 
     # Division Head / Director Konkan is strictly bound to districts within their division
     if "director_konkan" in role or "division" in role or principal.division:
         user_div = principal.division or "Konkan"
-        allowed_districts = DIVISION_DISTRICT_MAP.get(user_div, [])
+        allowed_districts = _resolve_division_district_list(user_div)
         if district_code.upper() not in [d.upper() for d in allowed_districts]:
-            return f"Access Denied: Officer '{principal.username}' ({principal.role}) is assigned to division '{user_div}', which does not include '{district_code}'."
+            return (
+                f"Access Denied: Officer '{principal.username}' ({principal.role}) is assigned to "
+                f"division '{user_div}', which does not include the requested out-of-scope district."
+            )
         return None
 
     return "Access Denied: Unrecognized role clearance."
@@ -490,7 +520,7 @@ def tool_active_rumors(principal: CopilotPrincipal, args: ActiveRumorsArgs) -> D
         allowed_codes = [district_code]
     elif "division" in role or principal.division or "director_konkan" in role:
         division = principal.division or "Konkan"
-        allowed_codes = DIVISION_DISTRICT_MAP.get(division, [])
+        allowed_codes = _resolve_division_district_list(division)
         if not allowed_codes:
             return {
                 "error": "PERMISSION_DENIED",
@@ -657,13 +687,18 @@ def tool_forecast(principal: CopilotPrincipal, args: ForecastArgs) -> Dict[str, 
 
     risk = float(district["risk_score"])
     velocity = "HIGH" if risk >= 0.75 else "MODERATE" if risk >= 0.4 else "LOW"
+    authorized_contagion = [
+        nb
+        for nb in _NEIGHBOR_ADJACENCY.get(code, [])
+        if verify_district_authorization(principal, nb) is None
+    ][:3]
     return build_tool_response({
         "evidence_id": f"E_forecast_{code}",
         "district_code": code,
         "forecast_window": "6-Hour Predictive Horizon",
         "diffusion_risk_index": risk,
         "spread_velocity": velocity,
-        "predicted_contagion_districts": _NEIGHBOR_ADJACENCY.get(code, [])[:3],
+        "predicted_contagion_districts": authorized_contagion,
         "model": "Eureka-A3TGCN",
         "provenance": "live_temporal_db",
         "source_table": source_table,

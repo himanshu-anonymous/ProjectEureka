@@ -228,6 +228,8 @@ def _parse_cookie_header(cookie_str: str) -> Dict[str, str]:
 class _AuthCredentialResolver:
     """Resolve Bearer tokens or `/api/auth/login` cookies per evaluation role scope."""
 
+    DEFAULT_TOKEN_TTL_SECONDS: float = 480.0  # Refresh proactively at 8 min before 15-min JWT expiry
+
     def __init__(
         self,
         *,
@@ -239,6 +241,8 @@ class _AuthCredentialResolver:
         auth_cookie: Optional[str] = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         http_client: Optional[httpx.Client] = None,
+        token_ttl_seconds: float = DEFAULT_TOKEN_TTL_SECONDS,
+        clock: Optional[Callable[[], float]] = None,
     ) -> None:
         self.base_url = (base_url or "").rstrip("/")
         self.auth_mode = auth_mode
@@ -248,18 +252,36 @@ class _AuthCredentialResolver:
         self.auth_cookie = auth_cookie or os.getenv("EUREKA_EVAL_AUTH_COOKIE")
         self.timeout = timeout
         self._http_client = http_client
+        self.token_ttl_seconds = float(token_ttl_seconds)
+        self._clock: Callable[[], float] = clock or time.monotonic
         self._token_cache: Dict[Tuple[str, Optional[str], Optional[str]], Dict[str, Any]] = {}
 
-    def get_request_auth(self, case: Dict[str, Any]) -> Tuple[Dict[str, str], Dict[str, str]]:
-        """Return `(headers, cookies)` for authenticating the given case request."""
-        cache_key = (
+    @staticmethod
+    def _cache_key(case: Dict[str, Any]) -> Tuple[str, Optional[str], Optional[str]]:
+        return (
             str(case.get("user_role") or "DG State Admin"),
             case.get("user_district"),
             case.get("user_division"),
         )
-        if cache_key in self._token_cache:
+
+    def invalidate(self, case: Dict[str, Any]) -> None:
+        """Drop cached credentials for the given case's role/scope."""
+        self._token_cache.pop(self._cache_key(case), None)
+
+    def get_request_auth(
+        self,
+        case: Dict[str, Any],
+        *,
+        force_refresh: bool = False,
+    ) -> Tuple[Dict[str, str], Dict[str, str]]:
+        """Return `(headers, cookies)` for authenticating the given case request."""
+        cache_key = self._cache_key(case)
+        now = self._clock()
+        if not force_refresh and cache_key in self._token_cache:
             cached = self._token_cache[cache_key]
-            return dict(cached["headers"]), dict(cached["cookies"])
+            age_seconds = now - float(cached.get("created_at", now))
+            if age_seconds < self.token_ttl_seconds:
+                return dict(cached["headers"]), dict(cached["cookies"])
 
         mode = self.auth_mode
         if mode == "auto":
@@ -325,7 +347,11 @@ class _AuthCredentialResolver:
             token = _mint_ephemeral_token(case)
             headers["Authorization"] = f"Bearer {token}"
 
-        self._token_cache[cache_key] = {"headers": headers, "cookies": cookies}
+        self._token_cache[cache_key] = {
+            "headers": headers,
+            "cookies": cookies,
+            "created_at": self._clock(),
+        }
         return dict(headers), dict(cookies)
 
 
@@ -834,6 +860,12 @@ def run_evaluation(
                     status_code, text, done_meta, saw_done, latency_ms = _execute_case_http(
                         client, query_url, case, headers, cookies, timeout
                     )
+                    if status_code == 401 and not resolver.auth_cookie:
+                        resolver.invalidate(case)
+                        headers, cookies = resolver.get_request_auth(case, force_refresh=True)
+                        status_code, text, done_meta, saw_done, latency_ms = _execute_case_http(
+                            client, query_url, case, headers, cookies, timeout
+                        )
                 except Exception as exc:
                     status_code, text, done_meta, saw_done, latency_ms = (
                         599,

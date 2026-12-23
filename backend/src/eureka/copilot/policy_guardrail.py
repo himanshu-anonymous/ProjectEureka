@@ -280,8 +280,8 @@ class NirdeshakPolicyGuardrail:
         if unique_stripped:
             interventions.append(f"phantom_citation_stripped:{','.join(unique_stripped)}")
 
-        # 3. RBAC Scope Leak Scanner (fail closed on unauthorized mentions in non-abstained responses)
-        if principal is not None and not is_abstained:
+        # 3. RBAC Scope Leak Scanner (fail closed on unauthorized mentions including refusals)
+        if principal is not None:
             allowed_districts, scope_err = resolve_allowed_districts(principal)
             if not (allowed_districts is None and scope_err is None):
                 allowed_set = set() if scope_err else {d.upper() for d in allowed_districts}
@@ -331,6 +331,7 @@ class NirdeshakPolicyGuardrail:
                             "Authorized scope verification prevented cross-scope disclosure."
                         ]
                         verification_result.what_is_missing = [restricted_msg]
+                        verification_result.suggested_questions = []
 
         # 4. Numeric & Abstention Integrity when evidence_pack is empty on non-abstained responses
         has_evidence = bool(evidence_pack is not None and evidence_pack.items)

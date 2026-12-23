@@ -156,6 +156,14 @@ _SPILLOVER_TRIGGERS = [
     "spillover", "contagion", "cross-border", "cross border", "spread risk",
     "neighbor risk", "border sentiment", "सीमावर्ती प्रसार", "संसर्ग",
 ]
+_EXPLICIT_FORECAST_TRIGGERS = (
+    "stgnn", "forecast", "predict", "पूर्वानुमान", "अंदाज", "भविष्यवाणी",
+)
+_EXPLICIT_BORDER_SPILLOVER_TERMS = (
+    "spillover", "contagion", "cross-border", "cross border",
+    "neighbor", "neighbour", "border", "borders",
+    "सीमावर्ती", "संसर्ग", "शेजारी",
+)
 _ANOMALY_TRIGGERS = [
     "anomaly", "anomalies", "inflection", "sentiment drop", "sentiment spike",
     "negative spike", "drilldown", "drill-down", "surge", "अचानक वाढ", "नकारात्मक लाट",
@@ -204,7 +212,12 @@ def detect_analytical_plan(query: str, principal: CopilotPrincipal) -> Optional[
             "preferred_view": preferred_view if preferred_view != "auto" else "bar",
         }
 
-    if any(t in q_lower for t in _SPILLOVER_TRIGGERS):
+    has_explicit_forecast = any(t in q_lower for t in _EXPLICIT_FORECAST_TRIGGERS)
+    has_explicit_border_spillover = any(t in q_lower for t in _EXPLICIT_BORDER_SPILLOVER_TERMS)
+
+    if any(t in q_lower for t in _SPILLOVER_TRIGGERS) and not (
+        has_explicit_forecast and not has_explicit_border_spillover
+    ):
         d_code = districts[0] if districts else (principal.district_code or "MH-04")
         return {
             "intent": "graph_spillover",
@@ -314,11 +327,17 @@ def match_fast_path(
             return "scheme_grievance_matrix", {"topic": plan["topic"], "district_codes": d_codes}, res_mx
 
     # 2. ACTIVE RUMORS / FACT CHECK / CRISIS (e.g. "active rumors", "अफवा", "फॅक्ट चेक")
-    rumor_triggers = [
-        "rumor", "rumour", "fact check", "fact-check", "fake news", "sla", "countdown",
-        "अफवा", "खोट्या बातम्या", "तथ्य तपासणी", "अफ़वाह"
+    explicit_rumor_triggers = [
+        "rumor", "rumour", "fact check", "fact-check", "fake news", "countdown",
+        "अफवा", "खोट्या बातम्या", "तथ्य तपासणी", "अफ़वाह",
     ]
-    if any(t in q_lower for t in rumor_triggers):
+    profile_status_terms = [
+        "profile", "status", "performance", "score", "scorecard", "dossier",
+        "सद्यस्थिती", "स्थिती", "कामगिरी", "माहिती", "निर्देशांक", "प्रदर्शन", "स्कोर",
+    ]
+    is_explicit_rumor = any(t in q_lower for t in explicit_rumor_triggers)
+    is_pure_sla_queue = "sla" in q_lower and not any(t in q_lower for t in profile_status_terms)
+    if is_explicit_rumor or is_pure_sla_queue:
         d_code = extract_district_from_query(query, principal)
         args_r = ActiveRumorsArgs(district_code=d_code)
         res_r = tool_active_rumors(principal, args_r)
