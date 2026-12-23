@@ -43,6 +43,14 @@ describe('DGIPR Nirdeshak Fallback Reporting, Feature Flag, Auth SSE & RBAC Suit
     assert.ok(drawerSrc.includes('fixed right-0 top-1/2 -translate-y-1/2'), 'CopilotDrawer must use docked edge HUD trigger');
   });
 
+  it('keeps the 403 notice specific to a forbidden proxy response', () => {
+    const drawer = fs.readFileSync(copilotDrawerPath, 'utf8');
+    const route = fs.readFileSync(copilotRoutePath, 'utf8');
+    assert.match(drawer, /msg\.sourceStatus === 'unavailable'\s*\? 'Live data is unavailable for this request\.'/);
+    assert.doesNotMatch(drawer, /disabled or forbidden|HTTP 403/);
+    assert.match(route, /status === 403[\s\S]*Copilot Disabled on Backend \(HTTP 403\)/);
+  });
+
   it('3. Feature flag NEXT_PUBLIC_COPILOT_ENABLED gates Header, Toolbar, and DashboardLayout drawer mounts', () => {
     const headerSrc = fs.readFileSync(headerPath, 'utf8');
     const layoutSrc = fs.readFileSync(layoutPath, 'utf8');

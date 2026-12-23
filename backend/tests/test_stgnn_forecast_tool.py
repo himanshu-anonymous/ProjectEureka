@@ -1,10 +1,16 @@
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
 from eureka.core.reference_data import DISTRICTS
 from eureka.copilot import tools
+from eureka.copilot.viewspec import ViewSpecBuilder
 
 
 def _forecast_fixture():
     return {
-        "forecast_timestamp": "2026-01-02T00:00:00+00:00",
+        "forecast_timestamp": datetime.now(timezone.utc).isoformat(),
         "forecast_horizon_hours": 6,
         "provenance": "live_temporal_db",
         "district_risk_matrix": [
@@ -66,3 +72,71 @@ def test_tool_forecast_returns_unavailable_without_artifact_or_live_model(monkey
 
     assert response["error"] == "FORECAST_UNAVAILABLE"
     assert response["source_status"] == "unavailable"
+
+
+@pytest.mark.parametrize("age_hours", [5, 6, 7])
+def test_tool_forecast_validates_real_artifact_timestamp(monkeypatch, tmp_path, age_hours):
+    artifact = _forecast_fixture()
+    artifact["forecast_timestamp"] = (
+        datetime.now(timezone.utc) - timedelta(hours=age_hours)
+    ).isoformat()
+    path = tmp_path / "stgnn_forecast.json"
+    path.write_text(json.dumps(artifact), encoding="utf-8")
+    monkeypatch.setenv("STGNN_FORECAST_ARTIFACT", str(path))
+
+    def _no_live_model():
+        if age_hours < 6:
+            pytest.fail("Fresh artifact must avoid live inference")
+        raise FileNotFoundError("missing checkpoint")
+
+    monkeypatch.setattr(tools, "_run_live_forecast", _no_live_model)
+    principal = tools.CopilotPrincipal(username="state_admin", role="DG State Admin")
+    response = tools.tool_forecast(principal, tools.ForecastArgs(district_code="MH-04"))
+
+    if age_hours < 6:
+        assert response["source_status"] == "live"
+        assert response["data"]["as_of"] == artifact["forecast_timestamp"]
+        assert response["data"]["diffusion_risk_index"] == 0.73
+    else:
+        assert response["source_status"] == "unavailable"
+        assert response["error"] == "FORECAST_UNAVAILABLE"
+        assert response["reason"] == "stale_artifact"
+        assert response["max_age_seconds"] == 21600
+        assert age_hours * 3600 <= response["artifact_age_seconds"] < age_hours * 3600 + 30
+        assert "data" not in response
+
+
+def test_tool_forecast_stale_artifact_uses_fresh_live_model(monkeypatch, tmp_path):
+    artifact = _forecast_fixture()
+    artifact["forecast_timestamp"] = (
+        datetime.now(timezone.utc) - timedelta(hours=7)
+    ).isoformat()
+    path = tmp_path / "stgnn_forecast.json"
+    path.write_text(json.dumps(artifact), encoding="utf-8")
+    monkeypatch.setenv("STGNN_FORECAST_ARTIFACT", str(path))
+    fresh = _forecast_fixture()
+    monkeypatch.setattr(tools, "_run_live_forecast", lambda: fresh)
+
+    principal = tools.CopilotPrincipal(username="state_admin", role="DG State Admin")
+    response = tools.tool_forecast(principal, tools.ForecastArgs(district_code="MH-04"))
+
+    assert response["source_status"] == "live"
+    assert response["data"]["as_of"] == fresh["forecast_timestamp"]
+    assert response["data"]["source_table"] == "live_temporal_db"
+
+
+@pytest.mark.parametrize("error_code", ["NOT_FOUND", "PERMISSION_DENIED"])
+def test_viewspec_distinguishes_nested_tool_errors_from_rbac(error_code):
+    view = ViewSpecBuilder.build_from_tool_result(
+        "forecast",
+        {"data": {"error": error_code}, "source_status": "unavailable"},
+    )
+
+    if error_code == "PERMISSION_DENIED":
+        assert view.title == "Access Restricted"
+        assert "authorization" in view.to_openui_lang()
+    else:
+        assert view.title == "Data Unavailable"
+        assert view.source_status == "unavailable"
+        assert "authorization" not in view.to_openui_lang()
+        assert view.fallback is True

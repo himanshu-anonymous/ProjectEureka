@@ -62,7 +62,7 @@ from eureka.copilot.intent_gate import (
 )
 from eureka.copilot.local_llm_client import LocalLLMClient, NirdeshakBrief
 from eureka.copilot.trajectory_logger import log_trajectory
-from eureka.copilot.viewspec import ViewSpec, ViewSpecBuilder, CalloutSpec, TextSpec
+from eureka.copilot.viewspec import ViewSpec, ViewSpecBuilder, CalloutSpec, TextSpec, forecast_labels
 from eureka.copilot.intent_router import detect_analytical_plan, detect_chart_view, match_fast_path
 from eureka.copilot.evidence import (
     EvidenceItem,
@@ -526,6 +526,13 @@ async def copilot_query(
                     hybrid_res = gathered[1] if not isinstance(gathered[1], Exception) else {}
                     tools_called_names.extend([primary_tool, "hybrid_retriever"])
 
+                if p_intent == "scheme_grievance_matrix" and isinstance(hybrid_res, dict):
+                    from eureka.copilot.analytical_tools import scheme_topic_pattern
+                    if scheme_topic_pattern(analytical_plan["topic"]):
+                        # Reuse the matrix's scope- and scheme-filtered evidence.
+                        data = primary_res.get("data", {}) if isinstance(primary_res, dict) else {}
+                        hybrid_res = {**hybrid_res, "hits": data.get("hits", [])}
+
                 tool_calls_ms += round((time.time() - t_tools_start) * 1000, 2)
                 executed_tools_data.append(primary_res)
                 executed_tool_calls_audit.append({
@@ -644,15 +651,19 @@ async def copilot_query(
                     plan_meta["intent"] = fast_match[0]
                     f_tool, f_args, f_data = fast_match
                     fast_path_used = True
+                    nested = f_data.get("data")
+                    error = f_data.get("error") or (nested.get("error") if isinstance(nested, dict) else None)
+                    if error and error != "PERMISSION_DENIED":
+                        f_data = {**f_data, "source_status": "unavailable"}
                     # Live fast-path database results must report fallback=False so the UI does not show an offline warning
-                    is_live_fast_path = isinstance(f_data, dict) and f_data.get("source_status") == "live" and "error" not in f_data
+                    is_live_fast_path = f_data.get("source_status") == "live" and not error
                     fallback_used = not is_live_fast_path
                     tools_called_names.append(f_tool)
                     executed_tools_data.append(f_data)
                     executed_tool_calls_audit.append({
                         "tool_name": f_tool,
                         "tool_args": f_args,
-                        "tool_status": "success" if "error" not in f_data else "error",
+                        "tool_status": "error" if error else "success",
                         "duration_ms": 1,
                     })
                     if isinstance(f_data, dict) and f_data.get("topical_query"):
@@ -665,20 +676,26 @@ async def copilot_query(
                         })
                     yield f"event: status\ndata: {json.dumps({'step': 'tool_call', 'tool': f_tool, 'args': f_args, 'provenance': 'fast_path'}, default=str)}\n\n"
 
-                    # Build initial evidence pack from fast-path tool data
-                    evidence_pack = build_evidence_pack_from_tool_data(f_tool, f_data, scope=principal.role)
-                    try:
-                        q_type = "rumor" if f_tool == "active_rumors" else "governance"
-                        sg_ctx = get_subgraph_context(user_query, principal=principal, question_type=q_type)
-                        if sg_ctx and sg_ctx.triples_raw:
-                            merge_subgraph_into_evidence_pack(evidence_pack, sg_ctx, max_triples=15)
-                    except Exception as sg_err:
-                        logger.debug("Fast-path subgraph merge skipped: %s", sg_err)
+                    final_view_spec = ViewSpecBuilder.build_from_tool_result(
+                        f_tool, f_data, fallback=fallback_used, language=lang
+                    )
+                    if error:
+                        # Never turn an outage into a claim via unrelated graph evidence.
+                        ver_result = VerificationResult(
+                            abstained=True, abstention_reason=error, confidence="Low",
+                            what_is_missing=[final_view_spec.title],
+                        )
+                    else:
+                        evidence_pack = build_evidence_pack_from_tool_data(f_tool, f_data, scope=principal.role)
+                        try:
+                            q_type = "rumor" if f_tool == "active_rumors" else "governance"
+                            sg_ctx = get_subgraph_context(user_query, principal=principal, question_type=q_type)
+                            if sg_ctx and sg_ctx.triples_raw:
+                                merge_subgraph_into_evidence_pack(evidence_pack, sg_ctx, max_triples=15)
+                        except Exception as sg_err:
+                            logger.debug("Fast-path subgraph merge skipped: %s", sg_err)
 
-                    ver_result.evidence_pack_ids = [it.id for it in evidence_pack.items]
-                    ver_result.confidence = "High"
-
-                    final_view_spec = ViewSpecBuilder.build_from_tool_result(f_tool, f_data, fallback=fallback_used)
+                        ver_result.evidence_pack_ids = [it.id for it in evidence_pack.items]
                     final_markup = final_view_spec.to_openui_lang()
                     _enforce_policy()
                     if first_byte_ms is None:
@@ -906,7 +923,7 @@ async def copilot_query(
                             try:
                                 parsed_args = arg_model(**f_args)
                                 tool_out = fn_impl(principal, parsed_args)
-                                tool_status = "success"
+                                tool_status = "error" if isinstance(tool_out, dict) and tool_out.get("error") else "success"
                             except Exception as t_err:
                                 tool_out = {"error": "EXECUTION_ERROR", "message": str(t_err), "source_status": "unavailable"}
                                 tool_status = "error"
@@ -993,7 +1010,21 @@ async def copilot_query(
                 has_permission_denied = any(isinstance(td, dict) and td.get("error") == "PERMISSION_DENIED" for td in executed_tools_data)
                 has_not_found = any(isinstance(td, dict) and td.get("error") == "NOT_FOUND" for td in executed_tools_data)
 
-                if not evidence_pack.items or has_permission_denied or has_not_found:
+                primary_result = executed_tools_data[0] if executed_tools_data else None
+                if (
+                    not has_permission_denied and isinstance(primary_result, dict)
+                    and primary_result.get("error") == "FORECAST_UNAVAILABLE"
+                ):
+                    evidence_pack = EvidencePack(scope=principal.role)
+                    final_view_spec = ViewSpecBuilder.build_from_tool_result(
+                        "forecast", primary_result, fallback=True, language=lang
+                    )
+                    ver_result = VerificationResult(
+                        abstained=True, abstention_reason="FORECAST_UNAVAILABLE", confidence="Low",
+                        what_is_missing=[final_view_spec.title],
+                    )
+                    final_markup = final_view_spec.to_openui_lang()
+                elif not evidence_pack.items or has_permission_denied or has_not_found:
                     ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
                     if has_permission_denied:
                         denied_msg = next((td.get("message") for td in executed_tools_data if isinstance(td, dict) and td.get("error") == "PERMISSION_DENIED"), "Access Denied.")
@@ -1229,7 +1260,12 @@ async def copilot_query(
             auto_claims = []
             for it in evidence_pack.items[:8]:
                 if it.metric and it.value is not None:
-                    c_text = f"{it.entity} {it.metric.replace('_', ' ').title()}: {it.value} [{it.id}]"
+                    if it.source_table == "diffusion_forecasts" and it.metric in ("diffusion_risk_index", "spread_velocity"):
+                        labels = forecast_labels(lang)
+                        value = labels.get(str(it.value), it.value)
+                        c_text = f"{labels['title']} ({it.source_id}) {labels[it.metric]}: {value} [{it.id}]"
+                    else:
+                        c_text = f"{it.entity} {it.metric.replace('_', ' ').title()}: {it.value} [{it.id}]"
                     numbers = []
                     try:
                         numbers.append({"value": float(it.value), "evidence": it.id})
@@ -1248,7 +1284,7 @@ async def copilot_query(
                 ver_result.confidence = "High"
                 if fast_path_used and "[E1]" not in final_markup and not policy_res.abstained:
                     summary_facts = " | ".join(c.text for c in auto_claims[:4])
-                    final_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(summary_facts.strip())} />"
+                    final_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(summary_facts.strip(), ensure_ascii=False)} />"
                     _enforce_policy()
                     yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'auto_grounding', 'replace': True})}\n\n"
 
@@ -1274,7 +1310,9 @@ async def copilot_query(
                     view_data = dict(primary_data) if isinstance(primary_data, dict) else primary_data
                     if isinstance(view_data, dict) and not view_data.get("view") and chart_pref != "auto":
                         view_data["view"] = chart_pref
-                    final_view_spec = ViewSpecBuilder.build_from_tool_result(primary_tool, view_data, fallback=fallback_used)
+                    final_view_spec = ViewSpecBuilder.build_from_tool_result(
+                        primary_tool, view_data, fallback=fallback_used, language=lang
+                    )
                     if not fast_path_used:
                         final_markup = f"{final_markup}\n\n{final_view_spec.to_openui_lang()}"
                 if ver_result and not ver_result.abstained and final_view_spec and getattr(final_view_spec, "components", None):

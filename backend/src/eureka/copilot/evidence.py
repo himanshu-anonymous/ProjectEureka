@@ -117,12 +117,15 @@ def build_evidence_pack_from_tool_data(
     if not isinstance(data, dict) and not isinstance(data, list):
         return pack
 
-    # Check for error or refusal
-    if isinstance(data, dict) and data.get("error"):
+    # Outages and execution errors are not access-control evidence.
+    error = tool_data.get("error") or (data.get("error") if isinstance(data, dict) else None)
+    if error:
+        if error != "PERMISSION_DENIED":
+            return pack
         pack.add_item(
             entity="Authorization",
             metric="error",
-            value=data.get("error"),
+            value=error,
             source_table="access_control",
             source_id="refusal",
             as_of=as_of,
@@ -268,12 +271,13 @@ def build_evidence_pack_from_tool_data(
     elif tool_name == "active_rumors":
         tickets = data.get("tickets", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
         if not tickets:
-            target_entity = data.get("district_code") or "Statewide"
+            metadata = data if isinstance(data, dict) else {}
+            target_entity = metadata.get("district_code") or metadata.get("scope") or "Authorized Scope"
             pack.add_item(
                 entity=target_entity,
                 metric="active_tickets_count",
                 value=0,
-                source_table="incident_tickets",
+                source_table="fact_check_tickets",
                 source_id="zero_pending",
                 as_of=as_of,
                 source_status=source_status,

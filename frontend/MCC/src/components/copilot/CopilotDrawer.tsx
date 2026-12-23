@@ -813,7 +813,7 @@ export const CopilotDrawer: React.FC = () => {
             <MaterialIcon name="warning" size="xs" className="text-amber-700 shrink-0" />
             <span>
               {msg.sourceStatus === 'unavailable'
-                ? 'Nirdeshak Copilot is disabled or forbidden on the connected FastAPI backend (HTTP 403). Live Copilot responses are unavailable.'
+                ? 'Live data is unavailable for this request.'
                 : 'Backend telemetry offline or unreachable. Displaying unverified fallback/demo data — not live FastAPI backend records.'}
             </span>
           </div>

@@ -1080,3 +1080,76 @@ async def test_router_celery_reranker_disabled_uses_rrf_fallback(monkeypatch, tm
             assert "reranker_model" not in row
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize("case_id,title", [
+    ("Q100-SR-02", "Kharif crop insurance grievance"),
+    ("Q100-SR-04", "PM‑KISAN payment grievance"),
+    ("Q100-SR-08", "Jal Jeevan Mission water complaint"),
+])
+@pytest.mark.parametrize("available", [True, False])
+@pytest.mark.asyncio
+async def test_named_scheme_matrix_sse_contract(monkeypatch, tmp_path, case_id, title, available):
+    monkeypatch.syspath_prepend(str(BACKEND_ROOT / "evals"))
+    from run_live_questionnaire_eval import (
+        load_questionnaire_dataset, assemble_sse_response, parse_sse_lines, score_case_result,
+    )
+    case = next(c for c in load_questionnaire_dataset() if c["id"] == case_id)
+    engine, SessionLocal = _make_sqlite_session()
+    now = datetime.now(timezone.utc)
+
+    @contextmanager
+    def db():
+        with SessionLocal() as session:
+            yield session
+
+    try:
+        with SessionLocal() as session:
+            for headline in ([title] if available else []) + ["Development scheme grievance across Maharashtra जल वार"]:
+                session.add(CanonicalEvent(
+                    id=uuid.uuid4(), title=headline, summary=headline,
+                    primary_language=DetectedLanguage.ENGLISH, district_code="MH-03",
+                    district_name="Palghar", department_name="Department",
+                    status=CanonicalEventStatus.APPROVED, verification_status=VerificationStatus.VERIFIED,
+                    first_detected_at=now, last_updated_at=now, sentiment_score=-0.5,
+                ))
+            session.commit()
+        monkeypatch.setattr(analytical_tools, "sync_db_context", db)
+        decoy = {"district_code": "MH-03", "title": "Development scheme grievance across Maharashtra जल वार", "snippet": "Unrelated"}
+        other_district = {**decoy, "district_code": "MH-07", "title": title}
+        def retrieve(*args, **kwargs):
+            return {"hits": [decoy, other_district], "provenance": "rrf_fallback"}
+        monkeypatch.setattr(hybrid_retriever, "hybrid_retrieve", retrieve)
+        monkeypatch.setattr(copilot_router, "hybrid_retrieve", retrieve)
+        officer = CopilotPrincipal(username="collector", role="District Collector", district_code="MH-03")
+        result = analytical_tools.scheme_grievance_matrix(case["query"], user_claims=officer)
+        assert result["data"]["total_matching_events"] == int(available)
+        assert result["data"]["hits"] == []
+        assert {row["district_code"] for row in result["data"]["matrix"]} == ({"MH-03"} if available else set())
+        settings = CopilotSettings(COPILOT_ENABLED=True, COPILOT_UI_ENGINE="deterministic",
+            COPILOT_MEMORY_ENABLED=False, COPILOT_MEMORY_SQLITE_PATH=str(tmp_path / "mem.sqlite"))
+        monkeypatch.setattr(copilot_router, "get_copilot_settings", lambda: settings)
+        monkeypatch.setattr(memory_mod, "get_copilot_settings", lambda: settings)
+        monkeypatch.setattr(memory_mod, "_memory_manager", None)
+        async def audit(**kwargs):
+            return uuid.uuid4()
+        monkeypatch.setattr(copilot_router, "record_agent_run", audit)
+        # Statewide request sees the authentic event and may see the matching hit in MH-07.
+        # Use only unrelated hits for this stream to test the router's separate retrieval.
+        monkeypatch.setattr(hybrid_retriever, "hybrid_retrieve", lambda *a, **kw: {"hits": [decoy]})
+        monkeypatch.setattr(copilot_router, "hybrid_retrieve", lambda *a, **kw: {"hits": [decoy]})
+        response = await copilot_router.copilot_query(
+            copilot_router.CopilotQueryRequest(query=case["query"], language=case["language"]),
+            current_user=TokenData(username="admin", role=UserRole.DG_STATE_ADMIN),
+        )
+        raw = "".join([chunk async for chunk in response.body_iterator])
+        assembled = assemble_sse_response(parse_sse_lines(raw.splitlines()))
+        scored = score_case_result(case, response_text=assembled["response_text"],
+            done_meta=assembled["done"], status_code=response.status_code, saw_done=assembled["saw_done"])
+        assert scored["passed"] is available, scored["failure_reasons"]
+        assert scored["rbac_passed"]
+        if not available:
+            assert not assembled["done"]["evidence_pack"]["items"]
+        assert "Unrelated" not in json.dumps(assembled["done"]["evidence_pack"])
+    finally:
+        engine.dispose()

@@ -306,20 +306,66 @@ def _build_categorical_chart(
     )
 
 
+_FORECAST_LABELS = {
+    "en": {
+        "title": "Diffusion Forecast", "heading": "Spatio-Temporal Diffusion Forecast",
+        "diffusion_risk_index": "Diffusion Risk Index", "spread_velocity": "Spread Velocity",
+        "horizon": "6-Hour Predictive Horizon", "projection": "6-Hour Contagion Diffusion Projection",
+        "source": "Source", "relation": "Relation", "target": "Target District",
+        "spread": "RISK_SPREAD", "graph": "Predicted Contagion Graph",
+        "summary": "Projected contagion paths from {source} to {targets}.",
+        "unavailable": "Forecast Unavailable",
+        "outage": "The six-hour forecast is unavailable. No current forecast could be verified.",
+        "data_unavailable": "Data Unavailable", "error": "The requested data is unavailable.",
+    },
+    "hi": {
+        "title": "प्रसार पूर्वानुमान", "heading": "स्थान और समय के अनुसार प्रसार पूर्वानुमान",
+        "diffusion_risk_index": "प्रसार जोखिम सूचकांक", "spread_velocity": "प्रसार की गति",
+        "HIGH": "तेज़", "MODERATE": "मध्यम", "LOW": "धीमी",
+        "horizon": "अगले 6 घंटे", "projection": "अगले 6 घंटों में संभावित प्रसार",
+        "source": "स्रोत", "relation": "संबंध", "target": "लक्षित जिला",
+        "spread": "प्रसार का जोखिम", "graph": "संभावित प्रसार का आरेख",
+        "summary": "{source} से {targets} तक प्रसार के संभावित मार्ग।",
+        "unavailable": "पूर्वानुमान उपलब्ध नहीं है",
+        "outage": "अगले 6 घंटों का पूर्वानुमान उपलब्ध नहीं है। ताज़ा पूर्वानुमान की पुष्टि नहीं हो सकी।",
+        "data_unavailable": "डेटा उपलब्ध नहीं है", "error": "मांगा गया डेटा उपलब्ध नहीं है।",
+    },
+    "mr": {
+        "title": "प्रसार अंदाज", "heading": "स्थळ आणि वेळेनुसार प्रसार अंदाज",
+        "diffusion_risk_index": "प्रसार जोखीम निर्देशांक", "spread_velocity": "प्रसाराचा वेग",
+        "HIGH": "जास्त", "MODERATE": "मध्यम", "LOW": "कमी",
+        "horizon": "पुढील 6 तास", "projection": "पुढील 6 तासांतील संभाव्य प्रसार",
+        "source": "स्रोत", "relation": "संबंध", "target": "लक्ष्य जिल्हा",
+        "spread": "प्रसाराची जोखीम", "graph": "संभाव्य प्रसाराचा आलेख",
+        "summary": "{source} येथून {targets} पर्यंत प्रसाराचे संभाव्य मार्ग.",
+        "unavailable": "अंदाज उपलब्ध नाही",
+        "outage": "पुढील 6 तासांचा अंदाज उपलब्ध नाही. ताज्या अंदाजाची पडताळणी करता आली नाही.",
+        "data_unavailable": "माहिती उपलब्ध नाही", "error": "मागितलेली माहिती उपलब्ध नाही.",
+    },
+}
+
+
+def forecast_labels(language: str) -> Dict[str, str]:
+    return _FORECAST_LABELS.get(language, _FORECAST_LABELS["en"])
+
+
 class ViewSpecBuilder:
     """Builds authoritative, evidence-grounded ViewSpecs directly from governed tool data."""
 
     @staticmethod
-    def build_from_tool_result(tool_name: str, tool_result: Dict[str, Any], fallback: bool = False) -> ViewSpec:
+    def build_from_tool_result(
+        tool_name: str, tool_result: Dict[str, Any], fallback: bool = False, *, language: str = "en"
+    ) -> ViewSpec:
         as_of = tool_result.get("as_of", "2026-10-19T00:00:00Z")
         status = tool_result.get("source_status", "live")
         data = tool_result.get("data", {})
         view_mode = tool_result.get("view") or (data.get("view") if isinstance(data, dict) else None) or "auto"
         group_by = tool_result.get("group_by") or (data.get("group_by") if isinstance(data, dict) else None)
 
-        # Handle permission denied or errors
-        if "error" in tool_result or (isinstance(data, dict) and "error" in data):
-            err_msg = tool_result.get("message") or (data.get("message") if isinstance(data, dict) else "Access refused.")
+        nested = data if isinstance(data, dict) else {}
+        error = tool_result.get("error") or nested.get("error")
+        if error == "PERMISSION_DENIED":
+            err_msg = tool_result.get("message") or nested.get("message") or "Access refused."
             return ViewSpec(
                 title="Access Restricted",
                 as_of=as_of,
@@ -328,6 +374,24 @@ class ViewSpecBuilder:
                 components=[
                     CalloutSpec(type="critical", message=str(err_msg)),
                     TextSpec(content="You do not have administrative authorization to inspect this district or jurisdiction."),
+                ],
+            )
+
+        if error:
+            labels = forecast_labels(language)
+            is_forecast = error == "FORECAST_UNAVAILABLE"
+            title = labels["unavailable" if is_forecast else "data_unavailable"]
+            message = labels["outage" if is_forecast else "error"]
+            district = (tool_result.get("district_code") or nested.get("district_code")) if is_forecast else None
+            return ViewSpec(
+                title=title,
+                as_of=as_of,
+                source_status="unavailable",
+                district_code=district,
+                fallback=True,
+                components=[
+                    HeadingSpec(level=2, text=f"{title} — {district}" if district else title),
+                    CalloutSpec(type="warning", message=message),
                 ],
             )
 
@@ -934,6 +998,7 @@ class ViewSpecBuilder:
 
         if tool_name == "active_rumors":
             tickets = data.get("tickets", []) if isinstance(data, dict) else data
+            district_code = data.get("district_code") if isinstance(data, dict) else None
             rows = []
             urgency_counts: Dict[str, int] = {}
             for t in tickets:
@@ -960,7 +1025,10 @@ class ViewSpecBuilder:
             )
 
             comps: List[AnyComponentSpec] = [
-                HeadingSpec(level=2, text="90-Minute Crisis SLA Incident Queue"),
+                HeadingSpec(
+                    level=2,
+                    text="90-Minute Crisis SLA Incident Queue" + (f" — {district_code}" if district_code else ""),
+                ),
                 callout,
             ]
             if urgency_counts:
@@ -981,6 +1049,7 @@ class ViewSpecBuilder:
 
             return ViewSpec(
                 title="Active Rumors & Crisis Queue",
+                district_code=district_code,
                 as_of=as_of,
                 source_status=status,
                 fallback=fallback,
@@ -1156,43 +1225,45 @@ class ViewSpecBuilder:
             )
 
         if tool_name == "forecast":
+            labels = forecast_labels(language)
             d_code = data.get("district_code", "District") if isinstance(data, dict) else "District"
             risk_idx = float(data.get("diffusion_risk_index", 0.0) or 0.0) if isinstance(data, dict) else 0.0
             velocity = str(data.get("spread_velocity", "LOW")) if isinstance(data, dict) else "LOW"
-            horizon = str(data.get("forecast_window", "6-Hour Predictive Horizon")) if isinstance(data, dict) else "6-Hour Predictive Horizon"
+            velocity = labels.get(velocity, velocity)
             contagion = data.get("predicted_contagion_districts", []) if isinstance(data, dict) else []
-            nodes = [{"id": d_code, "label": f"{d_code} (Source)", "type": "target"}] + [
+            nodes = [{"id": d_code, "label": f"{d_code} ({labels['source']})", "type": "target"}] + [
                 {"id": str(c), "label": str(c), "type": "neighbor_1"} for c in contagion
             ]
             edges = [{"from": d_code, "to": str(c), "relation": "RISK_SPREAD"} for c in contagion]
+            source, relation, target = labels["source"], labels["relation"], labels["target"]
             tbl_spec = DataTableSpec(
-                columns=["Source", "Relation", "Target District"],
-                rows=[{"Source": d_code, "Relation": "RISK_SPREAD", "Target District": str(c)} for c in contagion],
-                caption=f"6-Hour Contagion Diffusion Projection ({d_code})",
+                columns=[source, relation, target],
+                rows=[{source: d_code, relation: labels["spread"], target: str(c)} for c in contagion],
+                caption=f"{labels['projection']} ({d_code})",
             )
             comps: List[AnyComponentSpec] = [
-                HeadingSpec(level=2, text=f"Spatio-Temporal Diffusion Forecast — {d_code}"),
+                HeadingSpec(level=2, text=f"{labels['heading']} — {d_code}"),
                 StackSpec(
                     direction="horizontal",
                     children=[
-                        KpiCardSpec(title="Diffusion Risk Index", value=risk_idx, status="critical" if risk_idx >= 0.6 else ("negative" if risk_idx >= 0.4 else "positive"), caption=horizon),
-                        KpiCardSpec(title="Spread Velocity", value=velocity, status="neutral", caption=str(data.get("model", "STGNN"))),
+                        KpiCardSpec(title=labels["diffusion_risk_index"], value=risk_idx, status="critical" if risk_idx >= 0.6 else ("negative" if risk_idx >= 0.4 else "positive"), caption=labels["horizon"]),
+                        KpiCardSpec(title=labels["spread_velocity"], value=velocity, status="neutral", caption=str(data.get("model", "STGNN"))),
                     ],
                 ),
             ]
             if edges:
                 comps.append(
                     GraphViewSpec(
-                        title=f"Predicted Contagion Graph ({d_code})",
+                        title=f"{labels['graph']} ({d_code})",
                         nodes=nodes,
                         edges=edges,
-                        text_summary=f"Projected contagion paths from {d_code} to {', '.join(str(c) for c in contagion)}.",
+                        text_summary=labels["summary"].format(source=d_code, targets=", ".join(map(str, contagion))),
                         table_alternative=tbl_spec,
                     )
                 )
             comps.append(tbl_spec)
             return ViewSpec(
-                title=f"Diffusion Forecast: {d_code}",
+                title=f"{labels['title']}: {d_code}",
                 as_of=as_of,
                 source_status=status,
                 district_code=d_code,

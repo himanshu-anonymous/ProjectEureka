@@ -901,6 +901,26 @@ def rebuttal_impact_audit(
 # 5. scheme_grievance_matrix
 # ==============================================================================
 
+# Match full scheme names across the languages used by the ingestion pipeline.
+_SCHEME_ALIASES = (
+    re.compile(r"(?<![\w\u0900-\u097f])(?:kharif[\s-]+crop[\s-]+insurance|crop[\s-]+insurance|pmfby|खरी[पफ]\s+(?:पीक\s+विमा|फसल\s+बीमा)|पीक\s+विमा|फसल\s+बीमा)(?![\w\u0900-\u097f])", re.I),
+    re.compile(r"(?<![\w\u0900-\u097f])(?:pm[\s‐‑‒–—−-]*kisan|पी\s*एम[\s‐‑‒–—−-]*किसान|किसान\s+सम्मान\s+निधि)(?![\w\u0900-\u097f])", re.I),
+    re.compile(r"(?<![\w\u0900-\u097f])(?:jal[\s‐‑‒–—−-]+jeevan(?:\s+mission)?|जल\s+जीवन(?:\s+मिशन)?|jjm)(?![\w\u0900-\u097f])", re.I),
+)
+
+
+def scheme_topic_pattern(topic: str):
+    return next((pattern for pattern in _SCHEME_ALIASES if pattern.search(topic)), None)
+
+
+def matching_scheme_hits(hits, pattern, allowed_codes):
+    return [
+        hit for hit in hits
+        if _t().normalize_district_code(str(hit.get("district_code") or "")) in allowed_codes
+        and (pattern is None or pattern.search(" ".join(str(hit.get(k) or "") for k in ("title", "snippet"))))
+    ]
+
+
 def scheme_grievance_matrix(
     topic: str,
     district_codes: Optional[Sequence[str]] = None,
@@ -939,6 +959,7 @@ def scheme_grievance_matrix(
         )
 
     keywords = [kw.lower() for kw in h_mod.extract_query_keywords(clean_topic) if len(kw) > 1]
+    pattern = scheme_topic_pattern(clean_topic)
     single_req = target_codes[0] if len(target_codes) == 1 else None
     hybrid_res = h_mod.hybrid_retrieve(
         principal,
@@ -951,6 +972,7 @@ def scheme_grievance_matrix(
         return _permission_denied(str(hybrid_res.get("message") or "Access denied."), as_of)
 
     hits = (hybrid_res.get("hits") or []) if isinstance(hybrid_res, dict) else []
+    hits = matching_scheme_hits(hits, pattern, target_codes)
     hits_by_code: Dict[str, List[Dict[str, Any]]] = {c: [] for c in target_codes}
     for hit in hits:
         hc = t_mod.normalize_district_code(str(hit.get("district_code") or ""))
@@ -972,7 +994,7 @@ def scheme_grievance_matrix(
                 if c not in events_by_code:
                     continue
                 blob = f"{ev.title or ''} {ev.summary or ''} {ev.department_name or ''}".lower()
-                if not keywords or any(kw in blob for kw in keywords):
+                if (pattern.search(blob) if pattern else not keywords or any(kw in blob for kw in keywords)):
                     events_by_code[c].append(ev)
 
             tkt_rows = session.execute(
@@ -989,7 +1011,7 @@ def scheme_grievance_matrix(
                 if c not in open_rumors_by_code:
                     continue
                 blob = f"{tkt.claim_text or ''} {ev.title or ''} {ev.summary or ''}".lower()
-                if not keywords or any(kw in blob for kw in keywords):
+                if (pattern.search(blob) if pattern else not keywords or any(kw in blob for kw in keywords)):
                     open_rumors_by_code[c] += 1
     except Exception as exc:
         logger.warning("scheme_grievance_matrix DB fallback: %s", exc)
@@ -1004,7 +1026,7 @@ def scheme_grievance_matrix(
         ev_cnt = len(evs)
         neg_ratio = round(neg_cnt / ev_cnt, 4) if ev_cnt else 0.0
         mean_pol = round(sum(pols) / len(pols), 4) if pols else 0.0
-        if district_codes or ev_cnt > 0 or len(d_hits) > 0 or open_rumors_by_code[c] > 0:
+        if (district_codes and pattern is None) or ev_cnt > 0 or len(d_hits) > 0 or open_rumors_by_code[c] > 0:
             matrix_rows.append({
                 "district_code": c,
                 "district_name": _DISTRICT_META.get(c, {}).get("name_en", c),

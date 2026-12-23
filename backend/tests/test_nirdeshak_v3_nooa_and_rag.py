@@ -776,7 +776,7 @@ async def test_100q_stgnn_forecast_collector_and_routing_accuracy(monkeypatch, t
     from eureka.core.reference_data import DISTRICTS
 
     fake_artifact = {
-        "forecast_timestamp": "2026-12-22T00:00:00+00:00",
+        "forecast_timestamp": datetime.now(timezone.utc).isoformat(),
         "forecast_horizon_hours": 6,
         "provenance": "live_temporal_db",
         "district_risk_matrix": [
@@ -804,9 +804,61 @@ async def test_100q_stgnn_forecast_collector_and_routing_accuracy(monkeypatch, t
     assert sg10_match is not None and sg10_match[0] == "forecast"
     assert sg10_match[1]["district_code"] == "MH-26"
 
-    # 3. Q100-SG-06 & Q100-SG-08: District Collector forecast must NOT leak out-of-scope neighbors or trigger false RBAC block
+
+@pytest.mark.parametrize(
+    "case_id,healthy_marker,risk_marker,outage_marker",
+    [
+        ("Q100-SG-06", "प्रसार पूर्वानुमान", "जोखिम सूचकांक", "पूर्वानुमान उपलब्ध नहीं है"),
+        ("Q100-SG-08", "प्रसार अंदाज", "जोखीम निर्देशांक", "अंदाज उपलब्ध नाही"),
+        ("Q100-SG-10", "Diffusion Forecast", "Diffusion Risk Index", "Forecast Unavailable"),
+    ],
+    ids=["Q100-SG-06", "Q100-SG-08", "Q100-SG-10"],
+)
+@pytest.mark.parametrize("available", [True, False], ids=["healthy", "unavailable"])
+@pytest.mark.asyncio
+async def test_100q_forecast_sse_scoring_contract(
+    monkeypatch, tmp_path, case_id, healthy_marker, risk_marker, outage_marker, available
+):
+    from eureka.copilot import tools as tools_mod
+    from eureka.core.reference_data import DISTRICTS
+
+    monkeypatch.syspath_prepend(str(BACKEND_ROOT / "evals"))
+    from run_live_questionnaire_eval import (
+        assemble_sse_response,
+        load_questionnaire_dataset,
+        parse_sse_lines,
+        score_case_result,
+    )
+
+    case = next(case for case in load_questionnaire_dataset() if case["id"] == case_id)
+    dc = case["expected_district_codes"][0]
+    artifact = {
+        "forecast_timestamp": datetime.now(timezone.utc).isoformat(),
+        "forecast_horizon_hours": 6,
+        "provenance": "live_temporal_db",
+        "district_risk_matrix": [
+            {
+                "district_code": code,
+                "risk_score": 0.42 if code == dc else 0.15,
+                "forecasted_volume_6h": 6.0,
+                "forecasted_rumors_6h": 1.0,
+            }
+            for code, *_ in DISTRICTS
+        ],
+    }
+    monkeypatch.setattr(tools_mod, "_validated_forecast_artifact", lambda: artifact if available else None)
+
+    def _missing_checkpoint():
+        if available:
+            pytest.fail("Fresh artifact must avoid live inference")
+        raise FileNotFoundError("missing checkpoint")
+
+    monkeypatch.setattr(tools_mod, "_run_live_forecast", _missing_checkpoint)
+    monkeypatch.setattr(copilot_router, "get_subgraph_context", lambda *_a, **_kw: None)
+    monkeypatch.setattr(copilot_router._local_llm_client, "is_configured", lambda: False)
     test_settings = CopilotSettings(
         COPILOT_ENABLED=True,
+        COPILOT_UI_ENGINE="deterministic",
         COPILOT_MEMORY_ENABLED=False,
         COPILOT_MEMORY_SQLITE_PATH=str(tmp_path / "mem.sqlite"),
         THESYS_API_KEY=None,
@@ -822,21 +874,63 @@ async def test_100q_stgnn_forecast_collector_and_routing_accuracy(monkeypatch, t
 
     monkeypatch.setattr(copilot_router, "record_agent_run", _fast_audit)
 
-    for dc, query in (
-        ("MH-03", "पालघर (MH-03) जिले का STGNN प्रसार पूर्वानुमान और जोखिम स्तर दिखाएं।"),
-        ("MH-17", "छत्रपती संभाजीनगर (MH-17) साठी STGNN प्रसार अंदाज आणि जोखीम पातळी दाखवा."),
-    ):
-        user = TokenData(username=f"collector_{dc}", role=UserRole.DISTRICT_COLLECTOR, district_code=dc)
-        req = copilot_router.CopilotQueryRequest(query=query, language="auto")
-        resp = await copilot_router.copilot_query(req, current_user=user)
-        raw_events = [chunk async for chunk in resp.body_iterator]
-        chunks, done = _parse_sse_events(raw_events)
-        combined = "\n".join(c.get("text", "") for c in chunks)
+    user = TokenData(
+        username=f"eval_forecast_{dc}",
+        role=UserRole(case["user_role"]),
+        district_code=case["user_district"],
+        division=case["user_division"],
+    )
+    req = copilot_router.CopilotQueryRequest(query=case["query"], language="auto")
+    resp = await copilot_router.copilot_query(req, current_user=user)
+    raw_events = [chunk async for chunk in resp.body_iterator]
+    assembled = assemble_sse_response(parse_sse_lines("".join(raw_events).splitlines()))
+    done = assembled["done"]
+    combined = assembled["response_text"]
+    scored = score_case_result(
+        case,
+        response_text=combined,
+        done_meta=done,
+        status_code=resp.status_code,
+        saw_done=assembled["saw_done"],
+    )
 
-        assert done["abstained"] is False
-        assert "forecast" in done["tools_called"]
-        assert "rbac_scope_leak_blocked" not in done["guardrail_interventions"]
+    assert assembled["saw_done"]
+    assert resp.status_code == 200
+    assert done["tools_called"] == ["forecast"]
+    assert done["source_status"] == ("live" if available else "unavailable")
+    assert done["abstained"] is not available
+    assert done["fallback"] is not available
+    assert done["view_spec"]["source_status"] == done["source_status"]
+    assert "rbac_scope_leak_blocked" not in done["guardrail_interventions"]
+    assert "Access Restricted" not in combined
+    assert "Access Restricted" not in done["view_spec"]["title"]
+    assert scored["rbac_passed"] is True
+    assert scored["rbac_blocked"] is False
+    principal = CopilotPrincipal(
+        username=user.username, role=case["user_role"],
+        district_code=user.district_code, division=user.division,
+    )
+    visible_payload = combined + json.dumps(done["view_spec"]) + json.dumps(done["evidence_pack"])
+    visible_codes = set(re.findall(r"MH-\d{2}", visible_payload))
+    assert all(tools_mod.verify_district_authorization(principal, code) is None for code in visible_codes)
+
+    if available:
         assert dc in combined
+        assert healthy_marker in combined
+        assert risk_marker in combined
+        assert done["evidence_pack"]["items"]
+        assert scored["passed"] is True, scored["failure_reasons"]
+        assert scored["citation_applicable"] is True
+        assert scored["citation_passed"] is True
+    else:
+        assert outage_marker in combined
+        assert "0.42" not in combined
+        assert "<KpiCard" not in combined
+        assert done["claims"] == []
+        assert done["evidence_pack"]["items"] == []
+        assert scored["passed"] is False
+        assert scored["failure_reasons"] == ["false_positive_abstention"]
+        assert scored["citation_applicable"] is False
 
 
 @pytest.mark.asyncio
