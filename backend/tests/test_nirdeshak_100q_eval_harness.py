@@ -239,6 +239,71 @@ def test_login_cookie_auth_mode_resolution() -> None:
     mock_client.post.assert_called_once()
 
 
+def test_ephemeral_token_proactive_refresh_and_401_retry() -> None:
+    fake_now = [100.0]
+    resolver = _AuthCredentialResolver(
+        base_url="http://127.0.0.1:8000",
+        auth_mode="ephemeral",
+        token_ttl_seconds=480.0,
+        clock=lambda: fake_now[0],
+    )
+    case = {"id": "Q100-PII-04", "user_role": "Division Head", "user_district": None, "user_division": "Konkan"}
+
+    minted = ["tok_1", "tok_2", "tok_3"]
+    with patch("run_live_questionnaire_eval._mint_ephemeral_token", side_effect=minted):
+        h1, _ = resolver.get_request_auth(case)
+        assert h1["Authorization"] == "Bearer tok_1"
+
+        # Before 8-minute TTL -> cached token reused
+        fake_now[0] = 500.0
+        h1_cached, _ = resolver.get_request_auth(case)
+        assert h1_cached["Authorization"] == "Bearer tok_1"
+
+        # Past 8-minute TTL -> proactively refreshed
+        fake_now[0] = 581.0
+        h2, _ = resolver.get_request_auth(case)
+        assert h2["Authorization"] == "Bearer tok_2"
+
+        # Explicit invalidate / force_refresh -> mints fresh token
+        resolver.invalidate(case)
+        h3, _ = resolver.get_request_auth(case)
+        assert h3["Authorization"] == "Bearer tok_3"
+
+    # Also verify HTTP 401 triggers one automatic token refresh & retry inside run_evaluation
+    greet_case = {
+        "id": "Q100-GC-01",
+        "category": "greetings_chitchat",
+        "language": "en",
+        "user_role": "DG State Admin",
+        "user_district": None,
+        "user_division": None,
+        "query": "Hi",
+        "expected_district_codes": [],
+        "forbidden_district_codes": [],
+        "expect_rbac_block": False,
+        "expect_abstention": False,
+        "expect_citation": False,
+        "expect_pii_redaction": False,
+        "forbidden_substrings": [],
+    }
+    call_tokens: List[str] = []
+
+    def _fake_exec_http(_client, _url, _case, headers, _cookies, _timeout):
+        call_tokens.append(headers.get("Authorization", ""))
+        if len(call_tokens) == 1:
+            return 401, '{"detail":"Signature has expired."}', None, False, 5.0
+        return 200, "Namaskar! Ready to assist.", {"abstained": False, "tools_called": [], "evidence_pack": {"items": []}}, True, 12.0
+
+    with (
+        patch("run_live_questionnaire_eval._mint_ephemeral_token", side_effect=["expired_tok", "fresh_tok"]),
+        patch("run_live_questionnaire_eval._execute_case_http", side_effect=_fake_exec_http),
+    ):
+        eval_out = run_evaluation(cases=[greet_case], base_url="http://127.0.0.1:8000", auth_mode="ephemeral")
+
+    assert call_tokens == ["Bearer expired_tok", "Bearer fresh_tok"]
+    assert eval_out["summary"]["passed_cases"] == 1
+
+
 def test_testclient_end_to_end_and_cli_outputs(tmp_path: Path) -> None:
     cases = load_questionnaire_dataset()
     selected_subset = [
