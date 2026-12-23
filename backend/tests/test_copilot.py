@@ -199,6 +199,29 @@ def test_rbac_division_head_scoping():
     assert res_nagpur.get("error") == "PERMISSION_DENIED"
 
 
+@pytest.mark.parametrize(
+    "role,code,requested",
+    [("DIO Desk", "MH-14", "MH-14"), ("District Collector", "MH-25", None)],
+    ids=["Q100-SD-08", "Q100-SR-14"],
+)
+def test_empty_rumor_queue_preserves_authorized_district(role, code, requested):
+    from eureka.copilot.evidence import build_evidence_pack_from_tool_data
+
+    officer = CopilotPrincipal(username="queue_test", role=role, district_code=code)
+    with patch("eureka.copilot.tools.sync_db_context") as db:
+        db.return_value.__enter__.return_value.execute.return_value.all.return_value = []
+        result = tool_active_rumors(officer, ActiveRumorsArgs(district_code=requested))
+
+    view = ViewSpecBuilder.build_from_tool_result("active_rumors", result)
+    pack = build_evidence_pack_from_tool_data("active_rumors", result, scope=role)
+    assert view.district_code == code
+    assert code in view.to_openui_lang()
+    assert len(pack.items) == 1
+    count = pack.items[0]
+    assert (count.entity, count.metric, count.value) == (code, "active_tickets_count", 0)
+    assert count.source_table == "fact_check_tickets"
+
+
 def test_rbac_active_rumors_scoping():
     """Collector querying active rumors only receives rumors for their district."""
     from datetime import datetime, timezone

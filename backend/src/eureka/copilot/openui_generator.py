@@ -81,8 +81,14 @@ def detect_language(text: str) -> str:
 
     if devanagari_ratio > 0.25:
         # Distinguish Marathi vs Hindi via marker words
-        marathi_markers = ["आहे", "नाही", "जिल्हा", "माहिती", "कसा", "काय", "मधील", "झाले", "करा", "यांचे", "तालुका"]
-        hindi_markers = ["है", "नहीं", "जिला", "कैसे", "क्या", "हुआ", "कीजिए", "उनका"]
+        marathi_markers = [
+            "आहे", "नाही", "जिल्हा", "माहिती", "कसा", "काय", "मधील", "झाले",
+            "करा", "यांचे", "तालुका", "साठी", "आणि", "दाखवा",
+        ]
+        hindi_markers = [
+            "है", "नहीं", "जिला", "कैसे", "क्या", "हुआ", "कीजिए", "उनका",
+            "जिले", "जिलों", "दिखाएं", "दिखाएँ",
+        ]
         
         m_count = sum(1 for w in marathi_markers if w in text)
         h_count = sum(1 for w in hindi_markers if w in text)

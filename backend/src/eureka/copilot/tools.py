@@ -584,6 +584,7 @@ def tool_active_rumors(principal: CopilotPrincipal, args: ActiveRumorsArgs) -> D
 
     return build_tool_response({
         "scope": district_code or principal.division or "Authorized Scope",
+        "district_code": district_code,
         "total_tickets": len(tickets),
         "tickets": tickets,
         "source_status": "live",
@@ -595,7 +596,11 @@ class ForecastArgs(BaseModel):
     district_code: str = Field(description="Official district code (e.g. MH-04)")
 
 
+_FORECAST_MAX_AGE_SECONDS = 6 * 60 * 60
+
+
 def _validated_forecast_artifact() -> Optional[Dict[str, Any]]:
+    """Return a current forecast or stale diagnostics without any district data."""
     configured_path = os.getenv("STGNN_FORECAST_ARTIFACT")
     default_dir = Path(__file__).resolve().parents[3] / "artifacts"
     if configured_path:
@@ -608,6 +613,8 @@ def _validated_forecast_artifact() -> Optional[Dict[str, Any]]:
         )
 
     canonical_codes = [district[0] for district in DISTRICTS]
+    now = datetime.now(timezone.utc)
+    stale_age = None
     for path in candidates:
         try:
             artifact = json.loads(path.read_text(encoding="utf-8"))
@@ -618,16 +625,31 @@ def _validated_forecast_artifact() -> Optional[Dict[str, Any]]:
                 or not isinstance(districts, list)
                 or [item.get("district_code") for item in districts] != canonical_codes
                 or any(
-                    not isinstance(item.get("risk_score"), (int, float))
+                    type(item.get("risk_score")) not in (int, float)
                     or not 0 <= item["risk_score"] <= 1
                     for item in districts
                 )
             ):
-                logger.warning("Ignoring invalid StGNN forecast artifact at %s", path)
+                logger.warning("Ignoring invalid StGNN forecast artifact")
+                continue
+            # A copied artifact can have a fresh mtime long after its horizon expires.
+            issued = datetime.fromisoformat(artifact.get("forecast_timestamp", "").replace("Z", "+00:00"))
+            if issued.tzinfo is None or issued > now:
+                continue
+            age = int((now - issued).total_seconds())
+            if age >= _FORECAST_MAX_AGE_SECONDS:
+                stale_age = age if stale_age is None else min(stale_age, age)
                 continue
             return artifact
-        except (OSError, ValueError, TypeError, AttributeError) as exc:
-            logger.warning("Could not read StGNN forecast artifact at %s: %s", path, exc)
+        except (OSError, ValueError, TypeError, AttributeError):
+            logger.warning("Could not read or validate StGNN forecast artifact")
+    if stale_age is not None:
+        return {
+            "error": "FORECAST_UNAVAILABLE",
+            "reason": "stale_artifact",
+            "artifact_age_seconds": stale_age,
+            "max_age_seconds": _FORECAST_MAX_AGE_SECONDS,
+        }
     return None
 
 
@@ -660,15 +682,18 @@ def tool_forecast(principal: CopilotPrincipal, args: ForecastArgs) -> Dict[str, 
 
     forecast = _validated_forecast_artifact()
     source_table = "stgnn_forecast_artifacts"
-    if forecast is None:
+    if forecast is None or forecast.get("error"):
+        diagnostics = forecast or {}
         try:
             forecast = _run_live_forecast()
             source_table = "live_temporal_db"
-        except Exception as exc:
-            logger.warning("Live StGNN forecast is unavailable: %s", exc)
+        except Exception:
+            logger.warning("Live StGNN forecast is unavailable")
             return {
+                **diagnostics,
                 "error": "FORECAST_UNAVAILABLE",
                 "message": "No validated live forecast artifact or usable live model/data is available.",
+                "district_code": code,
                 "as_of": as_of,
                 "source_status": "unavailable",
             }
@@ -692,7 +717,7 @@ def tool_forecast(principal: CopilotPrincipal, args: ForecastArgs) -> Dict[str, 
         for nb in _NEIGHBOR_ADJACENCY.get(code, [])
         if verify_district_authorization(principal, nb) is None
     ][:3]
-    return build_tool_response({
+    response = build_tool_response({
         "evidence_id": f"E_forecast_{code}",
         "district_code": code,
         "forecast_window": "6-Hour Predictive Horizon",
@@ -709,6 +734,8 @@ def tool_forecast(principal: CopilotPrincipal, args: ForecastArgs) -> Dict[str, 
         "forecasted_volume_6h": district.get("forecasted_volume_6h"),
         "forecasted_rumors_6h": district.get("forecasted_rumors_6h"),
     }, status="live")
+    response["as_of"] = response["data"]["as_of"]
+    return response
 
 
 class NeighborsArgs(BaseModel):
