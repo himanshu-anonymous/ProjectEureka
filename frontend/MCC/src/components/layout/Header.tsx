@@ -207,9 +207,9 @@ export const Header: React.FC = () => {
       <div
         className={`transition-all duration-200 ease-in-out ${
           isSidebarCollapsed
-            ? 'w-auto md:w-14 justify-start md:justify-center px-2 md:px-0'
-            : 'w-auto md:w-60 px-2 md:px-3 gap-1.5 md:gap-2'
-        } shrink-0 h-full md:border-r md:border-slate-800/90 flex items-center relative box-border`}
+            ? 'w-auto lg:w-14 justify-start lg:justify-center px-2 lg:px-0'
+            : 'w-auto lg:w-60 px-2 lg:px-3 gap-1.5 lg:gap-2'
+        } shrink-0 h-full lg:border-r lg:border-slate-800/90 flex items-center relative box-border`}
       >
         {/* Mobile Hamburger Drawer Trigger */}
         <button
@@ -250,7 +250,7 @@ export const Header: React.FC = () => {
       </div>
 
       {/* 2. Interactive Route Breadcrumbs */}
-      <div className="px-2 sm:px-3 hidden sm:flex items-center gap-1.5 text-xs shrink-0 relative">
+      <div className="px-2 sm:px-3 hidden lg:flex items-center gap-1.5 text-xs shrink-0 relative">
         {/* Parent Route: State Command */}
         <Link
           href="/dashboard"
@@ -342,9 +342,9 @@ export const Header: React.FC = () => {
       </div>
 
       {/* 4. High-Utility Command Center Controls (Right Navbar Zone) */}
-      <div className="px-1.5 sm:px-4 flex items-center gap-1 sm:gap-2 shrink-0">
+      <div className="px-1.5 sm:px-3 lg:px-4 flex items-center gap-1 sm:gap-1.5 lg:gap-2 shrink-0">
         {/* LIVE Status Badge */}
-        <span className="hidden md:inline-flex rounded bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 font-bold text-emerald-400 text-[10px] shadow-2xs whitespace-nowrap">
+        <span className="hidden lg:inline-flex rounded bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 font-bold text-emerald-400 text-[10px] shadow-2xs whitespace-nowrap">
           ● LIVE
         </span>
 
@@ -369,9 +369,9 @@ export const Header: React.FC = () => {
             title={language === 'mr' ? 'भाषा निवडा' : 'Select Language'}
           >
             <GlobeAltIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <span className="hidden sm:inline">{language === 'mr' ? 'मराठी' : 'English'}</span>
+            <span className="hidden lg:inline">{language === 'mr' ? 'मराठी' : 'English'}</span>
             <ChevronDownIcon
-              className={`hidden sm:inline w-3 h-3 text-slate-400 transition-transform duration-150 shrink-0 ${
+              className={`hidden lg:inline w-3 h-3 text-slate-400 transition-transform duration-150 shrink-0 ${
                 isLanguageMenuOpen ? 'rotate-180' : ''
               }`}
             />
@@ -442,8 +442,8 @@ export const Header: React.FC = () => {
             <div className="w-4 h-4 rounded bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400 group-hover:scale-105 transition-transform">
               <MaterialIcon name="auto_awesome" size="xs" />
             </div>
-            <span className="hidden sm:inline font-bold tracking-wide">Nirdeshak</span>
-            <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-amber-500/20 text-amber-200 border border-amber-500/30 hidden md:inline">
+            <span className="hidden lg:inline font-bold tracking-wide">Nirdeshak</span>
+            <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-amber-500/20 text-amber-200 border border-amber-500/30 hidden xl:inline">
               निर्देशाक
             </span>
           </button>
