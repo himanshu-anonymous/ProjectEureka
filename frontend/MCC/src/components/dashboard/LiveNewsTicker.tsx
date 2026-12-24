@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import { getTickerItems } from '@/api/endpoints';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { TickerItemData } from '@/types/dashboard';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
@@ -28,43 +29,35 @@ export const LiveNewsTicker: React.FC = () => {
     }
   }, []);
 
+  const fetchTicker = useCallback(async (signal?: AbortSignal) => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return;
+    }
+    try {
+      const data = await getTickerItems(signal);
+      if (signal?.aborted) return;
+      setItems(data.items || []);
+      setIsLive(Boolean(data.is_live));
+      setError(false);
+      setLoading(false);
+    } catch {
+      if (signal?.aborted) return;
+      setError(true);
+      setLoading(false);
+    }
+  }, []);
+
   // Fetch /api/v1/ticker and refresh every 30 seconds
   useEffect(() => {
-    let isMounted = true;
-
-    async function fetchTicker() {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        return;
-      }
-      try {
-        const res = await fetch('/api/v1/ticker', {
-          headers: { Accept: 'application/json' },
-          cache: 'no-store',
-        });
-        if (!res.ok) throw new Error('Failed to fetch ticker');
-        const data = await res.json();
-        if (isMounted) {
-          setItems(data.items || []);
-          setIsLive(Boolean(data.is_live));
-          setError(false);
-          setLoading(false);
-        }
-      } catch (err) {
-        if (isMounted) {
-          setError(true);
-          setLoading(false);
-        }
-      }
-    }
-
-    fetchTicker();
-    const interval = setInterval(fetchTicker, 30000); // 30s refresh
+    const controller = new AbortController();
+    void fetchTicker(controller.signal);
+    const interval = setInterval(() => void fetchTicker(), 30000);
 
     return () => {
-      isMounted = false;
+      controller.abort();
       clearInterval(interval);
     };
-  }, []);
+  }, [fetchTicker]);
 
   // Duplicate items for continuous infinite marquee loop
   const displayItems = items.length > 0 ? [...items, ...items] : [];
@@ -138,6 +131,16 @@ export const LiveNewsTicker: React.FC = () => {
             <div className="flex items-center gap-2 text-content-muted text-xs">
               <MaterialIcon name="error" size="xs" className="text-amber-500" />
               <span>{language === 'mr' ? 'थेट वार्ता सध्या अनुपलब्ध आहे.' : 'Ticker feed temporarily unavailable.'}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoading(true);
+                  void fetchTicker();
+                }}
+                className="underline font-semibold text-gov-primary cursor-pointer"
+              >
+                {language === 'mr' ? 'पुन्हा प्रयत्न' : 'Retry'}
+              </button>
             </div>
           )}
 

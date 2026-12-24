@@ -102,7 +102,7 @@ export interface PointsLostItem {
 }
 
 export interface CopilotMemoryResponse {
-  preferences: Array<{ key: string; value: string }>;
+  preferences: Array<{ id: string; memory: string }>;
 }
 
 export interface CopilotFeedbackPayload {

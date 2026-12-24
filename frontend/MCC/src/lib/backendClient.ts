@@ -26,7 +26,7 @@ export {
   getDistrictPositions,
 };
 
-export const FASTAPI_BACKEND_URL = process.env.BACKEND_URL || process.env.FASTAPI_BACKEND_URL || 'http://127.0.0.1:8000';
+export const FASTAPI_BACKEND_URL = getBackendBaseUrl();
 
 export interface DistrictMeta {
   code: string;
@@ -105,7 +105,7 @@ export async function getLiveDistricts(
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const res = await fetch(`${FASTAPI_BACKEND_URL}/api/v1/reports/district-performance`, {
+    const res = await fetch(getBackendEndpoint('/api/v1/reports/district-performance').toString(), {
       headers,
       cache: 'no-store',
       signal: AbortSignal.timeout(3500),
@@ -204,7 +204,7 @@ export async function getLiveIncidents(
     }
 
     const queryDistrict = district && district !== 'All' ? `?district=${encodeURIComponent(district)}` : '';
-    const res = await fetch(`${FASTAPI_BACKEND_URL}/api/v1/hermes/dm-pipelines${queryDistrict}`, {
+    const res = await fetch(getBackendEndpoint(`/api/v1/hermes/dm-pipelines${queryDistrict}`).toString(), {
       headers,
       cache: 'no-store',
       signal: AbortSignal.timeout(3500),
@@ -254,7 +254,7 @@ export async function executeLiveIncidentAction(
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const res = await fetch(`${FASTAPI_BACKEND_URL}/api/v1/hermes/dm-pipelines/${incidentId}/action`, {
+    const res = await fetch(getBackendEndpoint(`/api/v1/hermes/dm-pipelines/${incidentId}/action`).toString(), {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -280,7 +280,7 @@ export async function executeLiveIncidentAction(
  */
 export async function getLiveOverviewMetrics(role?: string, district?: string, division?: string) {
   try {
-    const res = await fetch(`${FASTAPI_BACKEND_URL}/api/v1/reports/district-performance`, {
+    const res = await fetch(getBackendEndpoint('/api/v1/reports/district-performance').toString(), {
       cache: 'no-store',
       signal: AbortSignal.timeout(3500),
     });

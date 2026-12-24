@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { getDistrictPointsLost } from '@/api/endpoints';
 import { CoreOperationalSwitchDeck } from '@/components/commandCenter/CoreOperationalSwitchDeck';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { EmergencyAlert } from '@/components/zones/EmergencyAlert/EmergencyAlert';
@@ -22,14 +23,15 @@ export const KonkanIndexScreen: React.FC = () => {
   const [pointsLost, setPointsLost] = useState<DistrictPointsLost[]>(POINTS_LOST_DATA);
 
   useEffect(() => {
-    fetch('/api/districts/points-lost')
-      .then((res) => res.json())
+    const controller = new AbortController();
+    getDistrictPointsLost(controller.signal)
       .then((data) => {
         if (data.success && data.data) {
           setPointsLost(data.data);
         }
       })
       .catch(() => {});
+    return () => controller.abort();
   }, []);
 
   const konkanDistricts = [

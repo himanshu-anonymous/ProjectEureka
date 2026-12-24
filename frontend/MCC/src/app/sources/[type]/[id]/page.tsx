@@ -1,13 +1,14 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
-import { getSourceDetail } from '@/lib/backendClient';
+import { getSourceDetailById } from '@/api/endpoints';
 import { isSafeUrl } from '@/lib/urlSecurity';
+import { formatDateTime, formatNumber } from '@/utils/formatters';
 import type { SourceDetailData } from '@/types/dashboard';
 
 export default function SourceDetailPage() {
@@ -21,35 +22,33 @@ export default function SourceDetailPage() {
   const [sourceData, setSourceData] = useState<SourceDetailData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadDetail = useCallback(async (signal?: AbortSignal) => {
     if (!type || !id) return;
-    let isMounted = true;
-    async function fetchDetail() {
-      setLoading(true);
-      setError(null);
-      try {
-        const data = await getSourceDetail(type, id);
-        if (isMounted) {
-          if (data && data.id) {
-            setSourceData(data);
-          } else {
-            setError(`Source record [${type}/${id}] not found in media database.`);
-          }
-        }
-      } catch (err: any) {
-        if (isMounted) {
-          setError(err?.message || 'Failed to retrieve media record.');
-        }
-      } finally {
-        if (isMounted) setLoading(false);
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await getSourceDetailById(type, id, signal);
+      if (signal?.aborted) return;
+      if (data && data.id) {
+        setSourceData(data);
+      } else {
+        setSourceData(null);
+        setError(`Source record [${type}/${id}] not found in media database.`);
       }
+    } catch (err) {
+      if (signal?.aborted) return;
+      setSourceData(null);
+      setError(err instanceof Error ? err.message : 'Failed to retrieve media record.');
+    } finally {
+      if (!signal?.aborted) setLoading(false);
     }
-
-    fetchDetail();
-    return () => {
-      isMounted = false;
-    };
   }, [type, id]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadDetail(controller.signal);
+    return () => controller.abort();
+  }, [loadDetail]);
 
   const targetUrl = sourceData?.source_url || sourceData?.post_url || sourceData?.clip_url || null;
   const canOpenOriginal = isSafeUrl(targetUrl);
@@ -96,12 +95,21 @@ export default function SourceDetailPage() {
               <h3 className="text-base font-bold text-slate-900 dark:text-white">Media Record Unavailable</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md">{error}</p>
             </div>
-            <Link
-              href="/"
-              className="text-xs font-semibold px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 rounded-lg text-slate-700 dark:text-slate-200 transition"
-            >
-              Return to Command Center Dashboard
-            </Link>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void loadDetail()}
+                className="text-xs font-semibold px-4 py-2 bg-gov-primary hover:bg-gov-primary-dark text-white rounded-lg transition cursor-pointer"
+              >
+                Retry
+              </button>
+              <Link
+                href="/"
+                className="text-xs font-semibold px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 rounded-lg text-slate-700 dark:text-slate-200 transition"
+              >
+                Return to Command Center Dashboard
+              </Link>
+            </div>
           </div>
         ) : (
           /* Main Record Detail Display */
@@ -186,7 +194,7 @@ export default function SourceDetailPage() {
                       <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
                         <span className="text-[10px] uppercase font-bold text-slate-400 block">Published Date</span>
                         <span className="font-medium text-slate-700 dark:text-slate-300">
-                          {sourceData.published_at ? new Date(sourceData.published_at).toLocaleString('en-IN') : 'N/A'}
+                          {formatDateTime(sourceData.published_at)}
                         </span>
                       </div>
                       <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
@@ -239,8 +247,7 @@ export default function SourceDetailPage() {
                             <MaterialIcon name="verified_user" className="text-blue-500 text-xs" />
                           </div>
                           <span className="text-xs text-slate-400">
-                            {sourceData.platform} •{' '}
-                            {sourceData.posted_at ? new Date(sourceData.posted_at).toLocaleString('en-IN') : 'Recent'}
+                            {sourceData.platform} • {formatDateTime(sourceData.posted_at)}
                           </span>
                         </div>
                       </div>
@@ -284,7 +291,7 @@ export default function SourceDetailPage() {
                             <div className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800">
                               <span className="text-[10px] text-slate-400 block">Reach</span>
                               <span className="font-bold text-slate-800 dark:text-slate-200">
-                                {(engNum * 12).toLocaleString()}
+                                {formatNumber(engNum * 12)}
                               </span>
                             </div>
                           </>
@@ -348,7 +355,7 @@ export default function SourceDetailPage() {
                       <div>
                         <span className="text-[10px] text-slate-400 uppercase font-bold block">Aired At</span>
                         <span className="font-medium text-slate-700 dark:text-slate-300">
-                          {sourceData.aired_at ? new Date(sourceData.aired_at).toLocaleString('en-IN') : 'N/A'}
+                          {formatDateTime(sourceData.aired_at)}
                         </span>
                       </div>
                       <div>

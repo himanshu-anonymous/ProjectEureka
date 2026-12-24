@@ -35,37 +35,23 @@ export const StgnnRiskForecastPanel: React.FC = () => {
       setLoading(true);
       setErrorMsg(null);
 
-      const url = withCopilotProbe
-        ? `/api/v1/predictive/stgnn?probe_copilot=1&district_code=${encodeURIComponent(probeCode)}`
-        : undefined;
-
-      if (url) {
-        const res = await fetch(url, {
-          headers: {
-            Accept: 'application/json',
-            ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-          },
-          credentials: 'same-origin',
-          cache: 'no-store',
-        });
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          setErrorMsg(body?.detail || 'STGNN Copilot probe failed.');
-        } else {
-          setForecast(body as StgnnForecastResponse);
-        }
-        setLoading(false);
-        return;
-      }
-
       const res = await fetchStgnnRiskForecast(
-        scope.lockedDistrictCode ? { district_code: scope.lockedDistrictCode } : {},
+        withCopilotProbe
+          ? { probe_copilot: 1, district_code: probeCode }
+          : scope.lockedDistrictCode
+          ? { district_code: scope.lockedDistrictCode }
+          : {},
         authToken
       );
 
       if (!res.ok) {
-        setErrorMsg(res.error || 'Unable to load STGNN risk forecast.');
-        setForecast(null);
+        setErrorMsg(
+          res.error ||
+            (withCopilotProbe
+              ? 'STGNN Copilot probe failed.'
+              : 'Unable to load STGNN risk forecast.')
+        );
+        if (!withCopilotProbe) setForecast(null);
       } else if (res.data) {
         setForecast(res.data);
       }

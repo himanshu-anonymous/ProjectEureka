@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { loginOfficer } from '@/api/endpoints';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { UserRole } from '@/types/dashboard';
@@ -25,18 +26,15 @@ export const ProfileScreen: React.FC = () => {
       login(selectedUser);
 
       // Re-issue JWT session for the selected persona
-      fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: selectedUser.username, pin: '8842' }),
-      })
-        .then((res) => res.json())
+      loginOfficer({ username: selectedUser.username, pin: '8842' })
         .then((data) => {
           if (data?.token) {
             login(selectedUser, data.token);
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          // Local persona state remains active if JWT refresh endpoint is offline
+        });
     }
   };
 

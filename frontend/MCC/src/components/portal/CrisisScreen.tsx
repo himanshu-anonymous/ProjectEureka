@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { executeIncidentAction } from '@/api/endpoints';
 import { CoreOperationalSwitchDeck } from '@/components/commandCenter/CoreOperationalSwitchDeck';
 import { EmergencyAlert } from '@/components/zones/EmergencyAlert/EmergencyAlert';
 import { ActiveAlertsPanel } from '@/components/crisis/ActiveAlertsPanel';
@@ -133,15 +134,10 @@ export const CrisisScreen: React.FC = () => {
 
     setIsSubmittingAction(true);
     try {
-      const res = await fetch(`/api/crisis/incidents/${activeIncidentId}/action`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action,
-          username: currentUser?.username || 'collector_palghar',
-        }),
+      const data = await executeIncidentAction(activeIncidentId, {
+        action,
+        username: currentUser?.username || 'collector_palghar',
       });
-      const data = await res.json();
 
       if (data.success) {
         setToast({
