@@ -8,7 +8,6 @@ import {
   getDistrictName,
   getDivisionName,
   getLocalizedCategory,
-  getLocalizedStatus,
 } from '@/lib/dataLocalization';
 import { TopLowerMatrixSkeleton } from '@/components/skeletons/TopLowerMatrixSkeleton';
 
@@ -84,9 +83,6 @@ export const TopLowerMatrix: React.FC = () => {
     if (filterMode === 'lower') return r.extreme === 'Lower Band';
     return true;
   });
-
-  const minEvent = Math.min(...matrixData.map((r) => r.event));
-  const maxEvent = Math.max(...matrixData.map((r) => r.event));
 
   if (isLoadingData) {
     return <TopLowerMatrixSkeleton />;
