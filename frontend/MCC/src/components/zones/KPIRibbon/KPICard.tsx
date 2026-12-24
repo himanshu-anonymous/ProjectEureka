@@ -75,32 +75,32 @@ export const KPICard: React.FC<KPICardProps> = ({
       unit={unit}
       targetText={targetText}
       position="bottom"
-      className="w-full h-full"
+      className="w-full h-full min-w-0"
     >
-      <div className="bg-white border border-slate-200/90 rounded-md p-1.5 flex flex-col justify-between shadow-2xs hover:border-slate-300 hover:shadow-xs transition-all h-full min-h-[44px] group">
+      <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-md)] p-2 flex flex-col justify-between shadow-[var(--shadow-2xs)] hover:border-[var(--border-standard)] hover:shadow-[var(--shadow-xs)] transition-all h-full min-h-[56px] min-w-0 overflow-hidden group">
         {/* 1. Header: Icon + Title */}
-        <div className="flex items-center justify-between mb-0.5">
-          <div className="flex items-center gap-1.5 min-w-0">
+        <div className="flex items-center justify-between gap-1 mb-0.5 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
             <div className="p-0.5 rounded bg-slate-100 group-hover:bg-blue-50 text-slate-600 group-hover:text-gov-primary transition-colors shrink-0">
               <MaterialIcon name={icon} size="xs" />
             </div>
-            <div className="min-w-0">
-              <h4 className="text-xs sm:text-[13px] font-bold text-slate-900 leading-tight truncate group-hover:text-gov-primary transition-colors">
+            <div className="min-w-0 flex-1">
+              <h4 className="text-[11px] sm:text-xs font-bold text-slate-900 leading-tight truncate group-hover:text-gov-primary transition-colors">
                 {language === 'mr' && marathiTitle ? marathiTitle : title}
               </h4>
             </div>
           </div>
-          <span className="text-[10px] text-slate-400 group-hover:text-amber-600 font-bold transition-colors">
+          <span className="text-[10px] text-slate-500 group-hover:text-amber-700 font-bold transition-colors shrink-0" aria-hidden="true">
             ⓘ
           </span>
         </div>
 
         {/* 2. Primary Metric + Micro-Chart */}
-        <div className="flex-1 flex flex-col justify-between my-0.5">
-          <div className="flex items-center justify-between gap-1">
-            <div className="flex items-baseline gap-1 text-base sm:text-lg font-black font-mono tracking-tight text-slate-900 leading-none">
+        <div className="flex-1 flex flex-col justify-between my-0.5 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 min-w-0">
+            <div className="flex items-baseline gap-1 text-sm sm:text-lg font-black font-mono tracking-tight text-slate-900 leading-none shrink-0">
               <span>{value}</span>
-              {unit && <span className="text-xs font-semibold font-sans text-slate-500">{unit}</span>}
+              {unit && <span className="text-[10px] sm:text-xs font-semibold font-sans text-slate-600">{unit}</span>}
             </div>
 
             {/* Micro-Visualizations */}
@@ -130,10 +130,10 @@ export const KPICard: React.FC<KPICardProps> = ({
             )}
 
             {chartType === 'bullet' && (
-              <div className="w-14 sm:w-16 shrink-0 flex flex-col gap-0.2" title={`Actual: ${progressPercent || 98.4}% vs Target: ${targetPercent || 95}%`}>
-                <div className="flex justify-between text-[8.5px] font-mono font-semibold text-slate-600 leading-none">
-                  <span>Tgt {targetPercent || 95}%</span>
-                  <span className="font-bold text-[#20A765]">{progressPercent || 98.4}%</span>
+              <div className="hidden sm:flex w-16 shrink-0 flex-col gap-0.5" title={`Actual: ${progressPercent || 98.4}% vs Target: ${targetPercent || 95}%`}>
+                <div className="flex justify-between gap-1 text-[8.5px] font-mono font-semibold text-slate-600 leading-none whitespace-nowrap">
+                  <span>T:{targetPercent || 95}</span>
+                  <span className="font-bold text-emerald-700">{progressPercent || 98.4}%</span>
                 </div>
                 <div className="relative w-full h-1 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
                   <div
@@ -149,9 +149,9 @@ export const KPICard: React.FC<KPICardProps> = ({
             )}
 
             {chartType === 'sentimentBar' && (
-              <div className="w-14 sm:w-16 shrink-0 flex flex-col gap-0.2" title="Sentiment distribution">
-                <div className="flex justify-between text-[8.5px] font-mono font-semibold text-slate-600 leading-none">
-                  <span className="text-[#20A765] font-bold">Pos</span>
+              <div className="hidden sm:flex w-16 shrink-0 flex-col gap-0.5" title="Sentiment distribution">
+                <div className="flex justify-between gap-1 text-[8.5px] font-mono font-semibold text-slate-600 leading-none whitespace-nowrap">
+                  <span className="text-emerald-700 font-bold">Pos</span>
                   <span className="font-bold">{progressPercent || 78}%</span>
                 </div>
                 <div className="w-full h-1 rounded-full overflow-hidden flex bg-slate-100 border border-slate-200">
@@ -163,10 +163,10 @@ export const KPICard: React.FC<KPICardProps> = ({
             )}
 
             {chartType === 'statusSplit' && (
-              <div className="w-14 sm:w-16 shrink-0 flex flex-col gap-0.2" title={`${resolvedCount || 41} Resolved, ${openCount || 3} Open`}>
-                <div className="flex justify-between text-[8.5px] font-mono font-semibold text-slate-600 leading-none">
-                  <span className="text-[#20A765] font-bold">{resolvedCount || 41} Res</span>
-                  <span className="text-[#E94B4B] font-bold">{openCount || 3} Op</span>
+              <div className="hidden sm:flex w-16 shrink-0 flex-col gap-0.5" title={`${resolvedCount || 41} Resolved, ${openCount || 3} Open`}>
+                <div className="flex justify-between gap-1 text-[8.5px] font-mono font-semibold text-slate-600 leading-none whitespace-nowrap">
+                  <span className="text-emerald-700 font-bold">{resolvedCount || 41}R</span>
+                  <span className="text-rose-700 font-bold">{openCount || 3}O</span>
                 </div>
                 <div className="w-full h-1 rounded-full overflow-hidden flex bg-slate-100 border border-slate-200">
                   <div
@@ -184,10 +184,10 @@ export const KPICard: React.FC<KPICardProps> = ({
         </div>
 
         {/* 3. Supporting Context Footer */}
-        <div className="flex items-center justify-between text-xs mt-0.5 pt-0.5 border-t border-slate-100">
+        <div className="flex items-center justify-between gap-1 text-xs mt-0.5 pt-0.5 border-t border-slate-100 min-w-0">
           <span
-            className={`inline-flex items-center gap-1 font-semibold text-[10.5px] sm:text-xs truncate max-w-[130px] ${
-              isTargetMet ? 'text-[#20A765]' : 'text-slate-600'
+            className={`inline-flex items-center gap-1 font-semibold text-[10px] sm:text-[11px] truncate min-w-0 flex-1 ${
+              isTargetMet ? 'text-emerald-700' : 'text-slate-600'
             }`}
             title={targetText}
           >
@@ -195,12 +195,13 @@ export const KPICard: React.FC<KPICardProps> = ({
               className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                 isTargetMet ? 'bg-[#20A765]' : 'bg-slate-400'
               }`}
+              aria-hidden="true"
             />
             <span className="truncate">{targetText}</span>
           </span>
           <div
-            className={`flex items-center gap-0.5 font-mono text-[10.5px] sm:text-xs font-bold shrink-0 ${
-              isHealthy ? 'text-[#20A765]' : 'text-[#E94B4B]'
+            className={`flex items-center gap-0.5 font-mono text-[10px] sm:text-[11px] font-bold shrink-0 whitespace-nowrap ${
+              isHealthy ? 'text-emerald-700' : 'text-rose-700'
             }`}
           >
             {trendDirection === 'up' && <ArrowTrendingUpIcon className="w-3 h-3 shrink-0" />}

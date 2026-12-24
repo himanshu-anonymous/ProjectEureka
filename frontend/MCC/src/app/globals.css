@@ -55,6 +55,12 @@ body {
   background: var(--text-muted);
 }
 
+/* Keyboard focus visibility (WCAG 2.4.7) */
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 /* Accessibility / Reduced Motion */
 @media (prefers-reduced-motion: reduce) {
   *,

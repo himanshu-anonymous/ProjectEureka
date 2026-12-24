@@ -102,14 +102,15 @@ export const EmergencyAlert: React.FC<EmergencyAlertProps> = () => {
   return (
     <div className="bg-white border border-slate-200/90 rounded-xl shadow-sm border-t-2 border-t-rose-600 flex flex-col shrink-0">
       {/* Sleek Dark-Slate Institutional Command Bar (Single Axis) */}
-      <div className="bg-slate-900 px-2.5 py-1 rounded-t-[8px] flex items-center justify-between gap-1.5 select-none">
-        {/* Left Side: Solid ShieldExclamationIcon, Title (no wrap, text-xs on Dashboard), Subtitle on /crisis */}
-        <div className="flex items-center gap-1.5 min-w-0">
-          <ShieldExclamationIcon className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+      <div className="bg-slate-900 px-2.5 py-1.5 rounded-t-[8px] flex items-center justify-between gap-2 select-none overflow-hidden">
+        {/* Left Side: Solid ShieldExclamationIcon, Title (truncates cleanly to prevent overlap) */}
+        <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+          <ShieldExclamationIcon className="w-3.5 h-3.5 text-rose-500 shrink-0" aria-hidden="true" />
           <h3
-            className={`font-bold text-white whitespace-nowrap ${
-              isCrisisRoute ? 'text-xs sm:text-sm' : 'text-xs sm:text-[12.5px]'
+            className={`font-bold text-white truncate min-w-0 ${
+              isCrisisRoute ? 'text-xs sm:text-sm' : 'text-[11px] sm:text-xs'
             }`}
+            title={t.zone5.title}
           >
             {t.zone5.title}
           </h3>
@@ -121,11 +122,12 @@ export const EmergencyAlert: React.FC<EmergencyAlertProps> = () => {
         </div>
 
         {/* Right Side: Unboxed Pulsing Status Dot + Count + Divider + Tactile Toggle Button */}
-        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-          <div className="flex items-center gap-1 text-[11px] font-mono font-bold text-amber-400 shrink-0 whitespace-nowrap">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0 inline-block" />
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 text-[10.5px] font-mono font-bold text-amber-300 shrink-0 whitespace-nowrap">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0 inline-block" aria-hidden="true" />
             <span>
-              {scopeIncidents.length} {t.zone5.pendingCount}
+              {scopeIncidents.length}
+              <span className="hidden 2xl:inline"> {t.zone5.pendingCount}</span>
             </span>
           </div>
 
@@ -231,31 +233,32 @@ export const EmergencyAlert: React.FC<EmergencyAlertProps> = () => {
 
       {/* Professional Collapsed State (Tactical Live Summary Strip) */}
       {!isCrisisRoute && isCollapsed && primaryIncident && (
-        <div
+        <button
+          type="button"
           onClick={() => setIsCollapsed(false)}
-          className="px-2.5 py-1 rounded-b-md border-b border-rose-100 flex items-center justify-between gap-1.5 cursor-pointer hover:bg-rose-50/70 transition-colors select-none"
+          className="w-full text-left px-2.5 py-1.5 rounded-b-md border-b border-rose-100 flex items-center justify-between gap-2 cursor-pointer hover:bg-rose-50/70 transition-colors select-none overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
         >
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="w-2 h-2 rounded-full bg-rose-600 inline-block animate-pulse shrink-0" />
-            <span className="font-mono font-bold text-slate-800 text-[11px] sm:text-xs shrink-0">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+            <span className="w-2 h-2 rounded-full bg-rose-600 inline-block animate-pulse shrink-0" aria-hidden="true" />
+            <span className="font-mono font-bold text-slate-800 text-[10.5px] sm:text-[11px] shrink-0">
               {primaryIncident.id}
             </span>
-            <span className="text-slate-300 select-none shrink-0">•</span>
-            <span className="text-[11px] sm:text-xs font-semibold text-rose-700 whitespace-nowrap shrink-0">
+            <span className="text-slate-300 select-none shrink-0 hidden sm:inline">•</span>
+            <span className="text-[10.5px] font-semibold text-rose-700 whitespace-nowrap truncate hidden 2xl:inline">
               {getLocalizedStatus(primaryIncident.severity, language)} {t.zone5.threatLabel}
             </span>
-            <span className="text-slate-300 select-none shrink-0">•</span>
-            <span className="text-[11px] sm:text-xs text-slate-700 truncate min-w-0 font-medium">
+            <span className="text-slate-300 select-none shrink-0 hidden 2xl:inline">•</span>
+            <span className="text-[10.5px] sm:text-[11px] text-slate-700 truncate min-w-0 font-medium">
               {getLocalizedIncidentSummary(primaryIncident, language)}
             </span>
           </div>
 
-          <div className="text-[11px] sm:text-xs font-semibold text-rose-600 hover:text-rose-700 whitespace-nowrap shrink-0 ml-1">
+          <span className="text-[10.5px] font-semibold text-rose-700 whitespace-nowrap shrink-0">
             {language === 'mr'
-              ? `विस्तार (+${secondaryIncidents.length})`
-              : `Expand (+${secondaryIncidents.length})`}
-          </div>
-        </div>
+              ? `+${secondaryIncidents.length}`
+              : `Open (+${secondaryIncidents.length})`}
+          </span>
+        </button>
       )}
 
       {/* Main Alert Body (Expanded or Crisis Route) */}

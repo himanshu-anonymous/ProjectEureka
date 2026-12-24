@@ -103,10 +103,10 @@ export const BreakingNewsTicker: React.FC<BreakingNewsTickerProps> = ({
             </span>
           </div>
 
-          {/* Integrated Power BI Radial / Circle Chart (Citizen Sentiment Index) */}
-          <div className="hidden xl:flex items-center gap-1.5 pl-2 border-l border-red-500/60 shrink-0 text-[10px]">
+          {/* Integrated Citizen Sentiment Badge (only shown on 2xl to prevent ticker overlap) */}
+          <div className="hidden 2xl:flex items-center gap-1.5 pl-2 border-l border-red-500/60 shrink-0 text-[10px]">
             <span className="font-bold text-white font-mono leading-none">74.2%</span>
-            <span className="text-[8.5px] font-bold text-emerald-300 bg-red-950/70 px-1.5 py-0.2 rounded border border-emerald-400/40 leading-none">
+            <span className="text-[9px] font-bold text-emerald-200 bg-red-950/80 px-1.5 py-0.5 rounded border border-emerald-400/40 leading-none">
               ▲ +2.4%
             </span>
           </div>
@@ -131,9 +131,10 @@ export const BreakingNewsTicker: React.FC<BreakingNewsTickerProps> = ({
 
               return (
                 <div key={`${item.id}-${idx}`} className="inline-flex items-center gap-2 shrink-0">
-                  <div
+                  <button
+                    type="button"
                     onClick={() => setSelectedArticle(item)}
-                    className="inline-flex items-center gap-2 shrink-0 group hover:bg-red-800/80 px-2 py-0.5 rounded-md border border-transparent hover:border-red-400/60 transition-all duration-150 cursor-pointer"
+                    className="inline-flex items-center gap-2 shrink-0 group hover:bg-red-800/80 px-2 py-0.5 rounded-md border border-transparent hover:border-red-400/60 transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
                     title={language === 'mr' ? 'तपशील पाहण्यासाठी क्लिक करा' : 'Click to inspect detailed dispatch'}
                   >
                     <span
@@ -152,11 +153,11 @@ export const BreakingNewsTicker: React.FC<BreakingNewsTickerProps> = ({
                       {localizedDistrict}
                     </span>
 
-                    <span className="text-white text-xs sm:text-[13px] font-semibold group-hover:text-amber-200 group-hover:underline underline-offset-2 tracking-tight line-clamp-1 max-w-[340px] md:max-w-[500px] xl:max-w-[620px] leading-tight">
+                    <span className="text-white text-xs sm:text-[13px] font-semibold group-hover:text-amber-200 group-hover:underline underline-offset-2 tracking-tight whitespace-nowrap max-w-[340px] md:max-w-[500px] xl:max-w-[620px] truncate leading-tight">
                       {headline}
                     </span>
-                    <ArrowTopRightOnSquareIcon className="w-3.5 h-3.5 text-red-200 group-hover:text-amber-200 shrink-0 opacity-80 group-hover:opacity-100 transition-opacity" />
-                  </div>
+                    <ArrowTopRightOnSquareIcon className="w-3.5 h-3.5 text-red-200 group-hover:text-amber-200 shrink-0 opacity-80 group-hover:opacity-100 transition-opacity" aria-hidden="true" />
+                  </button>
 
                   {/* Clean Visual Separator Between Ticker Dispatches */}
                   <div className="h-4 w-px bg-red-500/50 shrink-0 select-none" />

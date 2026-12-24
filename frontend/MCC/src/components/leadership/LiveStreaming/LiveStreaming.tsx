@@ -110,22 +110,23 @@ export const LiveStreaming: React.FC<LiveStreamingProps> = ({ layout = 'default'
           {/* Video Player Box - Responsive Canvas: aspect-video min-h-[240px] sm:min-h-[280px] */}
           <div className="w-full aspect-video max-h-[135px] sm:max-h-[145px] xl:max-h-[155px] min-h-0 rounded-xl overflow-hidden bg-slate-950 border border-slate-800 relative flex flex-col justify-between shadow-md shrink-0 mx-auto">
             {/* Top Video Status Overlay */}
-            <div className="p-2 flex items-center justify-between text-white text-[11px] bg-gradient-to-b from-black/80 to-transparent z-10">
-              <div className="flex items-center gap-1.5">
-                <span className="px-1.5 py-0.2 rounded bg-red-600 text-[10px] font-bold">
+            <div className="p-2 flex items-center justify-between gap-2 text-white text-[11px] bg-gradient-to-b from-black/80 to-transparent z-10 min-w-0 overflow-hidden">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+                <span className="px-1.5 py-0.5 rounded bg-red-600 text-[9.5px] font-bold shrink-0">
                   {language === 'mr' ? 'थेट' : 'LIVE'}
                 </span>
-                <span className="font-semibold truncate max-w-[200px]">{currentChannel.title}</span>
+                <span className="font-semibold truncate min-w-0">{currentChannel.title}</span>
               </div>
 
-              <div className="flex items-center gap-1.5 font-mono text-[10px]">
+              <div className="flex items-center gap-1 font-mono text-[9.5px] shrink-0">
                 <button
+                  type="button"
                   onClick={() => setStreamSource(streamSource === 'video' ? 'youtube' : 'video')}
-                  className="px-1.5 py-0.5 rounded bg-black/60 border border-white/20 hover:bg-slate-800 text-slate-200 cursor-pointer text-[9px]"
+                  className="px-1.5 py-0.5 rounded bg-black/70 border border-white/25 hover:bg-slate-800 text-slate-100 cursor-pointer whitespace-nowrap"
                 >
                   {streamSource === 'video' ? 'HD Video' : 'YouTube'}
                 </button>
-                <span className="text-slate-300 text-[9px]">1080p HD</span>
+                <span className="hidden 2xl:inline text-slate-300 whitespace-nowrap">1080p</span>
               </div>
             </div>
 
