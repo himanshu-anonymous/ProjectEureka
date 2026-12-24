@@ -16,7 +16,6 @@ export interface KPIRibbonProps {
 export const KPIRibbon: React.FC<KPIRibbonProps> = ({ layout = 'ribbon' }) => {
   const {
     language,
-    overviewMetrics,
     selectedDistrictId,
     setSelectedDistrictId,
     selectedPeriod,
@@ -69,13 +68,10 @@ export const KPIRibbon: React.FC<KPIRibbonProps> = ({ layout = 'ribbon' }) => {
   const reactiveMetrics = useMemo(() => {
     // 1. Time multiplier scaling
     let periodMultiplier = 1;
-    let trendPeriodText = 'vs last week';
     if (selectedPeriod === 'Last 30 days') {
       periodMultiplier = 3.8;
-      trendPeriodText = 'vs last month';
     } else if (selectedPeriod === 'Last 90 days') {
       periodMultiplier = 11.2;
-      trendPeriodText = 'vs last quarter';
     }
 
     // 2. Total Releases Calculation
@@ -130,9 +126,6 @@ export const KPIRibbon: React.FC<KPIRibbonProps> = ({ layout = 'ribbon' }) => {
     const sentimentTrend = sentimentBreakdown.newsPolarityShift >= 0
       ? `+${(6 + sentimentBreakdown.newsPolarityShift).toFixed(1)}%`
       : `${(6 + sentimentBreakdown.newsPolarityShift).toFixed(1)}%`;
-    const liveCountBadge = sentimentBreakdown.totalNewsItemsAnalyzed > 0
-      ? ` (${sentimentBreakdown.totalNewsItemsAnalyzed} ${language === 'mr' ? 'थेट बातम्या' : 'live wires'})`
-      : '';
     const sentimentChannelsText = language === 'mr'
       ? `प्रिंट ${sentimentBreakdown.printOcr}% • टीव्ही ${sentimentBreakdown.broadcastTv}% • सोशल ${sentimentBreakdown.socialListening}%`
       : `Print ${sentimentBreakdown.printOcr}% • TV ${sentimentBreakdown.broadcastTv}% • Social ${sentimentBreakdown.socialListening}%`;

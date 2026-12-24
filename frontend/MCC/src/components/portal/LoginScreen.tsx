@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { ApiError, loginOfficer } from '@/api';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { GovEmblem } from '@/components/shared/GovEmblem';
@@ -355,18 +356,12 @@ export const LoginScreen: React.FC = () => {
     timersRef.current.push(t1, t2);
 
     try {
-      const [res] = await Promise.all([
-        fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: cleanUsername, pin: cleanPin }),
-        }),
+      const [data] = await Promise.all([
+        loginOfficer({ username: cleanUsername, pin: cleanPin }),
         new Promise((r) => setTimeout(r, 1350)),
       ]);
 
-      const data = await res.json();
-
-      if (res.ok && data.success && data.user) {
+      if (data.success && data.user) {
         login(data.user, data.token);
         router.push('/');
       } else {
@@ -380,9 +375,11 @@ export const LoginScreen: React.FC = () => {
         setLoadingStage(0);
         refreshCaptcha();
       }
-    } catch {
+    } catch (err) {
       setErrorMessage(
-        currentLang === 'mr'
+        err instanceof ApiError && !err.isNetworkError
+          ? err.message
+          : currentLang === 'mr'
           ? 'प्रमाणीकरण सर्व्हरशी संपर्क होऊ शकला नाही. कृपया पुन्हा प्रयत्न करा.'
           : 'Unable to connect to authentication server. Please try again.'
       );
@@ -404,17 +401,12 @@ export const LoginScreen: React.FC = () => {
     timersRef.current.push(t1, t2);
 
     try {
-      const [res] = await Promise.all([
-        fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: ssoTargetUser, pin: '8842' }),
-        }),
+      const [data] = await Promise.all([
+        loginOfficer({ username: ssoTargetUser, pin: '8842' }),
         new Promise((r) => setTimeout(r, 1350)),
       ]);
 
-      const data = await res.json();
-      if (res.ok && data.success && data.user) {
+      if (data.success && data.user) {
         login(data.user, data.token);
         router.push('/');
       } else {

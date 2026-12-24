@@ -8,7 +8,6 @@ import {
   getDistrictName,
   getDivisionName,
   getLocalizedCategory,
-  getLocalizedStatus,
 } from '@/lib/dataLocalization';
 import { TopLowerMatrixSkeleton } from '@/components/skeletons/TopLowerMatrixSkeleton';
 
@@ -85,9 +84,6 @@ export const TopLowerMatrix: React.FC = () => {
     return true;
   });
 
-  const minEvent = Math.min(...matrixData.map((r) => r.event));
-  const maxEvent = Math.max(...matrixData.map((r) => r.event));
-
   if (isLoadingData) {
     return <TopLowerMatrixSkeleton />;
   }
@@ -146,10 +142,10 @@ export const TopLowerMatrix: React.FC = () => {
         <div className="overflow-x-auto -mx-1 px-1 border border-slate-200/90 rounded-lg shadow-2xs flex-1 min-h-0 overflow-y-auto scrollbar-thin">
           <table className="w-full text-left text-xs table-fixed">
             <colgroup>
-              <col className="w-[32%]" />
+              <col className="w-[38%]" />
+              <col className="w-[18%]" />
               <col className="w-[22%]" />
-              <col className="w-[26%]" />
-              <col className="w-[20%]" />
+              <col className="w-[22%]" />
             </colgroup>
             <thead className="bg-slate-50 text-gov-primary font-bold border-b border-slate-200 text-xs sticky top-0 z-10">
               <tr>

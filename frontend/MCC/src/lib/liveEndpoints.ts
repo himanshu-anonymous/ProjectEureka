@@ -1,6 +1,12 @@
 // Pure TypeScript client helpers & RBAC utilities for live FastAPI governance endpoints.
 // Note: No '@/' path aliases here so Node's --experimental-strip-types test runner can import directly.
 
+import {
+  getActiveAlerts,
+  getRebuttalFeedbackLoop,
+  getStgnnRiskForecast,
+  postPrintClipping,
+} from '../api/endpoints.ts';
 import type {
   ActiveAlertsResponse,
   PrintClippingRequestPayload,
@@ -263,17 +269,6 @@ export function formatPrintOcrOutcomeNotice(
   };
 }
 
-function buildAuthHeaders(token?: string | null, extra?: Record<string, string>): Record<string, string> {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    ...extra,
-  };
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-  return headers;
-}
-
 export async function fetchActiveAlerts(
   params: {
     district_code?: string;
@@ -282,32 +277,10 @@ export async function fetchActiveAlerts(
     page?: number;
     page_size?: number;
   } = {},
-  token?: string | null
+  token?: string | null,
+  signal?: AbortSignal
 ): Promise<{ ok: boolean; status: number; data?: ActiveAlertsResponse; error?: string }> {
-  const search = new URLSearchParams();
-  if (params.district_code) search.set('district_code', params.district_code);
-  if (params.lookback_hours) search.set('lookback_hours', String(params.lookback_hours));
-  if (params.min_events) search.set('min_events', String(params.min_events));
-  if (params.page) search.set('page', String(params.page));
-  if (params.page_size) search.set('page_size', String(params.page_size));
-
-  const qs = search.toString();
-  const res = await fetch(`/api/v1/alerts/active${qs ? `?${qs}` : ''}`, {
-    method: 'GET',
-    headers: buildAuthHeaders(token),
-    credentials: 'same-origin',
-    cache: 'no-store',
-  });
-
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    return {
-      ok: false,
-      status: res.status,
-      error: body?.detail || body?.message || `Failed to load active alerts (${res.status})`,
-    };
-  }
-  return { ok: true, status: res.status, data: body as ActiveAlertsResponse };
+  return getActiveAlerts(params, token, signal);
 }
 
 export async function fetchRebuttalFeedbackLoop(
@@ -316,76 +289,23 @@ export async function fetchRebuttalFeedbackLoop(
     page?: number;
     page_size?: number;
   } = {},
-  token?: string | null
+  token?: string | null,
+  signal?: AbortSignal
 ): Promise<{ ok: boolean; status: number; data?: RebuttalFeedbackResponse; error?: string }> {
-  const search = new URLSearchParams();
-  if (params.district_code) search.set('district_code', params.district_code);
-  if (params.page) search.set('page', String(params.page));
-  if (params.page_size) search.set('page_size', String(params.page_size));
-
-  const qs = search.toString();
-  const res = await fetch(`/api/v1/hermes/feedback-loop${qs ? `?${qs}` : ''}`, {
-    method: 'GET',
-    headers: buildAuthHeaders(token),
-    credentials: 'same-origin',
-    cache: 'no-store',
-  });
-
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    return {
-      ok: false,
-      status: res.status,
-      error: body?.detail || body?.message || `Failed to load feedback loop (${res.status})`,
-    };
-  }
-  return { ok: true, status: res.status, data: body as RebuttalFeedbackResponse };
+  return getRebuttalFeedbackLoop(params, token, signal);
 }
 
 export async function submitPrintClipping(
   payload: PrintClippingRequestPayload,
   token?: string | null
 ): Promise<{ ok: boolean; status: number; data?: PrintClippingResponse; error?: string }> {
-  const res = await fetch('/api/v1/ingestion/print-clipping', {
-    method: 'POST',
-    headers: buildAuthHeaders(token, { 'Content-Type': 'application/json' }),
-    credentials: 'same-origin',
-    body: JSON.stringify(payload),
-  });
-
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    return {
-      ok: false,
-      status: res.status,
-      error: body?.detail || body?.message || `Print clipping submission failed (${res.status})`,
-    };
-  }
-  return { ok: true, status: res.status, data: body as PrintClippingResponse };
+  return postPrintClipping(payload, token);
 }
 
 export async function fetchStgnnRiskForecast(
-  params: { district_code?: string } = {},
-  token?: string | null
+  params: { district_code?: string; probe_copilot?: number } = {},
+  token?: string | null,
+  signal?: AbortSignal
 ): Promise<{ ok: boolean; status: number; data?: StgnnForecastResponse; error?: string }> {
-  const search = new URLSearchParams();
-  if (params.district_code) search.set('district_code', params.district_code);
-
-  const qs = search.toString();
-  const res = await fetch(`/api/v1/predictive/stgnn${qs ? `?${qs}` : ''}`, {
-    method: 'GET',
-    headers: buildAuthHeaders(token),
-    credentials: 'same-origin',
-    cache: 'no-store',
-  });
-
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    return {
-      ok: false,
-      status: res.status,
-      error: body?.detail || body?.message || `Failed to load STGNN risk forecast (${res.status})`,
-    };
-  }
-  return { ok: true, status: res.status, data: body as StgnnForecastResponse };
+  return getStgnnRiskForecast(params, token, signal);
 }

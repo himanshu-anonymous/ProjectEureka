@@ -1,6 +1,17 @@
 import { create } from 'zustand';
 import { UserRole, Language, DistrictData, IncidentData, OCRRecord, AuthUser } from '@/types/dashboard';
 import { INITIAL_DISTRICTS, INITIAL_INCIDENTS, INITIAL_OCR_FEED } from '@/data/dashboardData';
+import {
+  ApiError,
+  createOcrEntry,
+  executeIncidentAction,
+  getCurrentSession,
+  getDistricts,
+  getIncidents,
+  getOcrFeed,
+  getOverviewMetrics,
+  logoutOfficer,
+} from '@/api';
 
 export interface OverviewMetricsData {
   scopeName: string;
@@ -88,6 +99,8 @@ interface DashboardStore {
   sentimentFilter: string;
   setSentimentFilter: (sentiment: string) => void;
   isLoadingData: boolean;
+  dataErrors: Record<string, string | null>;
+  clearDataError: (key: string) => void;
 
   // Toast Notification
   toast: ToastNotification | null;
@@ -163,7 +176,7 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
 
   logout: async () => {
     try {
-      await fetch('/api/auth/logout', { method: 'POST' });
+      await logoutOfficer();
     } catch {}
 
     try {
@@ -190,32 +203,26 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
       // Check via API with JWT verification (strict 12-hour TTL validation)
       try {
         const storedToken = typeof window !== 'undefined' ? localStorage.getItem('maha_auth_token') : null;
-        const headers: Record<string, string> = {};
-        if (storedToken) {
-          headers['Authorization'] = `Bearer ${storedToken}`;
+        const data = await getCurrentSession(storedToken);
+        if (data.authenticated && data.user) {
+          try {
+            localStorage.setItem('maha_auth_user', JSON.stringify(data.user));
+          } catch {}
+
+          set({
+            isAuthenticated: true,
+            authInitialized: true,
+            currentUser: data.user,
+            authToken: storedToken || null,
+            userRole: data.user.role,
+            selectedDivision: data.user.division,
+            selectedDistrictId: data.user.district === 'All' ? 'thane' : data.user.district.toLowerCase(),
+          });
+          get().fetchAllData();
+          return;
         }
-
-        const res = await fetch('/api/auth/me', { headers });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.authenticated && data.user) {
-            try {
-              localStorage.setItem('maha_auth_user', JSON.stringify(data.user));
-            } catch {}
-
-            set({
-              isAuthenticated: true,
-              authInitialized: true,
-              currentUser: data.user,
-              authToken: storedToken || null,
-              userRole: data.user.role,
-              selectedDivision: data.user.division,
-              selectedDistrictId: data.user.district === 'All' ? 'thane' : data.user.district.toLowerCase(),
-            });
-            get().fetchAllData();
-            return;
-          }
-        } else if (res.status === 401) {
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
           // Explicit 401: JWT expired (>12-hour TTL) or signature invalid
           try {
             localStorage.removeItem('maha_auth_user');
@@ -224,7 +231,7 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
           set({ isAuthenticated: false, authInitialized: true, currentUser: null, authToken: null });
           return;
         }
-      } catch {}
+      }
 
       // Fallback to localStorage only if network error occurred, while validating officer names
       try {
@@ -313,6 +320,9 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
   ocrFeed: INITIAL_OCR_FEED,
   sentimentFilter: 'All',
   isLoadingData: false,
+  dataErrors: {},
+  clearDataError: (key) =>
+    set((state) => ({ dataErrors: { ...state.dataErrors, [key]: null } })),
   toast: null,
   setToast: (toast) => set({ toast }),
 
@@ -324,83 +334,77 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
   fetchOverviewMetrics: async () => {
     const { userRole, currentUser, selectedDivision } = get();
     try {
-      const params = new URLSearchParams();
-      if (userRole) params.set('role', userRole);
-      if (currentUser?.district && currentUser.district !== 'All') {
-        params.set('district', currentUser.district);
-      }
-      if (selectedDivision) params.set('division', selectedDivision);
-
-      const res = await fetch(`/api/dashboard/overview?${params.toString()}`);
-      if (res.ok) {
-        const result = await res.json();
-        if (result.success) {
-          set({ overviewMetrics: result.data });
-        }
+      const result = await getOverviewMetrics({
+        role: userRole,
+        district: currentUser?.district && currentUser.district !== 'All' ? currentUser.district : undefined,
+        division: selectedDivision || undefined,
+      });
+      if (result.success) {
+        set((state) => ({
+          overviewMetrics: result.data,
+          dataErrors: { ...state.dataErrors, overview: null },
+        }));
       }
     } catch (err) {
-      console.warn('Failed to fetch overview metrics:', err);
+      const msg = err instanceof Error ? err.message : 'Failed to fetch overview metrics.';
+      set((state) => ({ dataErrors: { ...state.dataErrors, overview: msg } }));
     }
   },
 
   fetchDistricts: async () => {
     const { userRole, currentUser, selectedDivision } = get();
     try {
-      const params = new URLSearchParams();
-      if (userRole) params.set('role', userRole);
-      if (currentUser?.district && currentUser.district !== 'All') {
-        params.set('district', currentUser.district);
-      }
-      if (selectedDivision) params.set('division', selectedDivision);
-
-      const res = await fetch(`/api/districts?${params.toString()}`);
-      if (res.ok) {
-        const result = await res.json();
-        if (result.success && Array.isArray(result.data)) {
-          set({ districts: result.data });
-        }
+      const result = await getDistricts({
+        role: userRole,
+        district: currentUser?.district && currentUser.district !== 'All' ? currentUser.district : undefined,
+        division: selectedDivision || undefined,
+      });
+      if (result.success && Array.isArray(result.data)) {
+        set((state) => ({
+          districts: result.data,
+          dataErrors: { ...state.dataErrors, districts: null },
+        }));
       }
     } catch (err) {
-      console.warn('Failed to fetch districts:', err);
+      const msg = err instanceof Error ? err.message : 'Failed to fetch districts.';
+      set((state) => ({ dataErrors: { ...state.dataErrors, districts: msg } }));
     }
   },
 
   fetchIncidents: async () => {
     const { userRole, currentUser } = get();
     try {
-      const params = new URLSearchParams();
-      if (userRole) params.set('role', userRole);
-      if (currentUser?.district && currentUser.district !== 'All') {
-        params.set('district', currentUser.district);
-      }
-
-      const res = await fetch(`/api/crisis/incidents?${params.toString()}`);
-      if (res.ok) {
-        const result = await res.json();
-        if (result.success && Array.isArray(result.data)) {
-          set({ incidents: result.data });
-        }
+      const result = await getIncidents({
+        role: userRole,
+        district: currentUser?.district && currentUser.district !== 'All' ? currentUser.district : undefined,
+      });
+      if (result.success && Array.isArray(result.data)) {
+        set((state) => ({
+          incidents: result.data,
+          dataErrors: { ...state.dataErrors, incidents: null },
+        }));
       }
     } catch (err) {
-      console.warn('Failed to fetch incidents:', err);
+      const msg = err instanceof Error ? err.message : 'Failed to fetch incidents.';
+      set((state) => ({ dataErrors: { ...state.dataErrors, incidents: msg } }));
     }
   },
 
   fetchOcrFeed: async () => {
     const { sentimentFilter } = get();
     try {
-      const params = new URLSearchParams();
-      if (sentimentFilter) params.set('sentiment', sentimentFilter);
-
-      const res = await fetch(`/api/ocr/stream?${params.toString()}`);
-      if (res.ok) {
-        const result = await res.json();
-        if (result.success && Array.isArray(result.data)) {
-          set({ ocrFeed: result.data });
-        }
+      const result = await getOcrFeed({
+        sentiment: sentimentFilter || undefined,
+      });
+      if (result.success && Array.isArray(result.data)) {
+        set((state) => ({
+          ocrFeed: result.data,
+          dataErrors: { ...state.dataErrors, ocr: null },
+        }));
       }
     } catch (err) {
-      console.warn('Failed to fetch OCR feed:', err);
+      const msg = err instanceof Error ? err.message : 'Failed to fetch OCR feed.';
+      set((state) => ({ dataErrors: { ...state.dataErrors, ocr: msg } }));
     }
   },
 
@@ -436,19 +440,13 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
   authorizeRebuttalApi: async (incidentId, action = 'authorize') => {
     const { currentUser, userRole } = get();
     try {
-      const res = await fetch(`/api/crisis/incidents/${incidentId}/action`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action,
-          username: currentUser?.username,
-          role: userRole,
-        }),
+      const result = await executeIncidentAction(incidentId, {
+        action,
+        username: currentUser?.username,
+        role: userRole,
       });
 
-      const result = await res.json();
-
-      if (res.ok && result.success) {
+      if (result.success) {
         // Update local incidents state
         set((state) => ({
           incidents: state.incidents.map((inc) =>
@@ -480,7 +478,10 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
         return { success: false, message: result.message };
       }
     } catch (err) {
-      const msg = 'Network error while executing action.';
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : 'Network error while executing action.';
       set({ toast: { message: msg, type: 'error' } });
       return { success: false, message: msg };
     }
@@ -676,20 +677,12 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
 
     let newItem: OCRRecord | null = null;
     try {
-      const res = await fetch('/api/ocr/stream', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      if (res.ok) {
-        const result = await res.json();
-        if (result.success && result.data) {
-          newItem = result.data;
-        }
+      const result = await createOcrEntry(payload);
+      if (result.success && result.data) {
+        newItem = result.data;
       }
-    } catch (err) {
-      console.warn('Network call to /api/ocr/stream skipped, applying local state ingestion:', err);
+    } catch {
+      // Offline / unreachable: apply local state ingestion fallback below
     }
 
     if (!newItem) {
