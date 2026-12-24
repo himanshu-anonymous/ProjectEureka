@@ -8,6 +8,7 @@
     "build:geo": "node scripts/build-maharashtra-geo.mjs",
     "start": "next start",
     "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.mjs",
     "verify:runtime": "node scripts/verify-frontend-runtime.mjs"
   },
