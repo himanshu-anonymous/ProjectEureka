@@ -1,0 +1,9 @@
+node_modules
+.next
+out
+build
+coverage
+.vercel
+next-env.d.ts
+src/data/maharashtraGeo.generated.ts
+*.log

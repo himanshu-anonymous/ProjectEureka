@@ -1,0 +1,106 @@
+name: Frontend CI
+
+on:
+  push:
+    branches: [frontend-parth, main]
+  pull_request:
+    branches: [frontend-parth, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Lint, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI: true
+      NEXT_PUBLIC_API_BASE_URL: ""
+      BACKEND_URL: http://127.0.0.1:8000 # placeholder; unit tests mock the API
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check formatting
+        run: npm run format:check --if-present
+
+      - name: Lint
+        run: npm run lint --if-present
+
+      - name: Generate GIS cartography dataset
+        run: npm run build:geo
+
+      - name: Type check
+        run: npm run typecheck --if-present
+
+      - name: Run tests
+        run: npm test --if-present
+        env:
+          NODE_OPTIONS: "--experimental-strip-types"
+
+      - name: Build
+        run: npm run build
+
+      - name: Dependency audit (non-blocking)
+        run: npm audit --omit=dev --audit-level=high
+        continue-on-error: true
+
+      - name: Upload build output
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-next-build
+          path: |
+            .next
+            !.next/cache
+          retention-days: 7
+
+  lighthouse:
+    name: Lighthouse performance and accessibility
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: true
+      NEXT_PUBLIC_API_BASE_URL: ""
+      BACKEND_URL: http://127.0.0.1:8000
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate GIS cartography dataset
+        run: npm run build:geo
+
+      - name: Build
+        run: npm run build
+
+      - name: Run Lighthouse CI
+        run: npx -y @lhci/cli@0.14.0 autorun
