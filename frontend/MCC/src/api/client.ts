@@ -50,16 +50,12 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 const RETRYABLE_STATUSES = new Set([502, 503, 504]);
 
 export function getApiBaseUrl(): string {
+  // Client API helpers target same-origin Next.js /api proxy routes unless explicitly overridden.
+  // Server-only BACKEND_URL / FASTAPI_BACKEND_URL belong strictly in src/lib/districtSectionClient.ts.
   if (typeof process !== 'undefined' && process.env) {
     const publicBase = (process.env.NEXT_PUBLIC_API_BASE_URL || '').trim();
     if (publicBase) {
       return publicBase.replace(/\/$/, '');
-    }
-    if (typeof window === 'undefined') {
-      const serverBase = (process.env.BACKEND_URL || process.env.FASTAPI_BACKEND_URL || '').trim();
-      if (serverBase) {
-        return serverBase.replace(/\/$/, '');
-      }
     }
   }
   return '';

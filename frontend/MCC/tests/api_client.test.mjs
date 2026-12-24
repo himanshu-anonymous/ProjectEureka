@@ -15,6 +15,21 @@ describe('Centralized API Client Suite (Mocked Fetch)', () => {
     );
   });
 
+  it('ignores server-only BACKEND_URL so client proxy requests stay relative', () => {
+    const prevBackend = process.env.BACKEND_URL;
+    const prevPublic = process.env.NEXT_PUBLIC_API_BASE_URL;
+    process.env.BACKEND_URL = 'http://127.0.0.1:8000';
+    process.env.NEXT_PUBLIC_API_BASE_URL = '';
+    try {
+      assert.equal(buildApiUrl('/api/v1/ticker'), '/api/v1/ticker');
+    } finally {
+      if (prevBackend === undefined) delete process.env.BACKEND_URL;
+      else process.env.BACKEND_URL = prevBackend;
+      if (prevPublic === undefined) delete process.env.NEXT_PUBLIC_API_BASE_URL;
+      else process.env.NEXT_PUBLIC_API_BASE_URL = prevPublic;
+    }
+  });
+
   it('sends JSON headers, credentials, and Bearer token; parses JSON responses', async () => {
     const origFetch = globalThis.fetch;
     const calls = [];
