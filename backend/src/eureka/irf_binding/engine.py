@@ -391,6 +391,6 @@ class SemIfOpenJevBindingEngine:
             created_at=datetime.now(timezone.utc),
         )
         session.add(outbox)
-        session.commit()
+        session.flush()
 
         return canonical, decision

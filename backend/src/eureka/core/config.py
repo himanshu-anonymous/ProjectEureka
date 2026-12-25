@@ -133,6 +133,12 @@ class Settings(BaseSettings):
     OUTBOX_BATCH_SIZE: int = Field(default=100)
     OUTBOX_MAX_RETRIES: int = Field(default=5)
 
+    # Raw events whose binding task was lost
+    RAW_EVENT_SWEEP_INTERVAL_SECONDS: int = Field(default=600, ge=60)
+    RAW_EVENT_SWEEP_BATCH_SIZE: int = Field(default=100, ge=1, le=1000)
+    RAW_EVENT_SWEEP_MIN_AGE_MINUTES: int = Field(default=10, ge=1)
+    RAW_EVENT_SWEEP_MAX_AGE_HOURS: int = Field(default=168, ge=1)
+
     # ML, NLP & Triton Inference
     MURIL_MODEL_ID: str = Field(default="google/muril-base-cased")
     MURIL_ONNX_ENABLED: bool = Field(
