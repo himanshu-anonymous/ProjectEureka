@@ -22,6 +22,7 @@ import logging
 import math
 import re
 import socket
+import unicodedata
 from urllib.parse import urlparse
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
@@ -188,6 +189,18 @@ def resolve_allowed_districts(
     return [], "Unrecognized role clearance."
 
 
+_NUKTA_LETTERS = [chr(cp) for cp in (0x0929, 0x0931, 0x0934, *range(0x0958, 0x0960))]
+_FOLD_FROM = "०१२३४५६७८९" + "".join(_NUKTA_LETTERS)
+_FOLD_TO = "0123456789" + "".join(unicodedata.normalize("NFD", ch)[0] for ch in _NUKTA_LETTERS)
+_FOLD_DROP = "\u200c\u200d\u093c"
+_FOLD_TABLE = str.maketrans(_FOLD_FROM, _FOLD_TO, _FOLD_DROP)
+
+
+def fold(text: str) -> str:
+    """Lowercase and drop spelling noise: nukta, joiners and Devanagari digits."""
+    return unicodedata.normalize("NFC", text or "").translate(_FOLD_TABLE).lower()
+
+
 def extract_query_keywords(query: str) -> List[str]:
     """Extract Marathi, Hindi, and English search terms preserving scheme/taluka nouns."""
     words = re.findall(r"[\w\u0900-\u097F]+", (query or "").strip())
@@ -265,21 +278,22 @@ def _score_python_lexical(text_content: str, raw_query: str, keywords: Sequence[
     """Compute token-overlap + exact phrase score with recency decay (for SQLite fallback & boosts)."""
     if not text_content:
         return 0.0
-    lower = text_content.lower()
+    lower = fold(text_content)
+    phrase = fold(raw_query).strip()
     hits = 0
     matched_terms = 0
     for term in keywords:
         if len(term) < 2:
             continue
-        cnt = lower.count(term.lower())
+        cnt = lower.count(fold(term))
         if cnt > 0:
             matched_terms += 1
             hits += cnt
 
-    if hits == 0 and raw_query.strip().lower() not in lower:
+    if hits == 0 and phrase not in lower:
         return 0.0
 
-    phrase_bonus = 0.5 if raw_query.strip().lower() in lower else 0.0
+    phrase_bonus = 0.5 if phrase in lower else 0.0
     coverage = matched_terms / max(len(keywords), 1)
     tf = 1.0 + math.log(1.0 + hits)
 
@@ -385,7 +399,8 @@ def _retrieve_channel_lexical(
             dialect_name = bind.dialect.name if bind is not None else ""
             is_postgres = dialect_name == "postgresql"
             candidates: List[Dict[str, Any]] = []
-            kw_terms = [k for k in keywords if len(k) >= 2][:8]
+            raw_terms = [k for k in keywords if len(k) >= 2][:8]
+            kw_terms = [fold(k) for k in raw_terms]
 
             if is_postgres:
                 # 1. CanonicalEvent via PostgreSQL to_tsvector + plainto_tsquery + ts_rank_cd + ILIKE
@@ -399,7 +414,8 @@ def _retrieve_channel_lexical(
                 event_tsv = func.to_tsvector("simple", event_doc)
                 ts_query = func.plainto_tsquery("simple", query)
                 event_rank = func.ts_rank_cd(event_tsv, ts_query)
-                event_ilike = [event_doc.ilike(f"%{kw}%") for kw in kw_terms]
+                event_folded = func.translate(event_doc, _FOLD_FROM + _FOLD_DROP, _FOLD_TO)
+                event_ilike = [event_folded.ilike(f"%{kw}%") for kw in kw_terms]
                 event_match = (
                     or_(event_tsv.op("@@")(ts_query), *event_ilike)
                     if event_ilike
@@ -448,7 +464,8 @@ def _retrieve_channel_lexical(
                 )
                 ticket_tsv = func.to_tsvector("simple", ticket_doc)
                 ticket_rank = func.ts_rank_cd(ticket_tsv, ts_query)
-                ticket_ilike = [ticket_doc.ilike(f"%{kw}%") for kw in kw_terms]
+                ticket_folded = func.translate(ticket_doc, _FOLD_FROM + _FOLD_DROP, _FOLD_TO)
+                ticket_ilike = [ticket_folded.ilike(f"%{kw}%") for kw in kw_terms]
                 ticket_match = (
                     or_(ticket_tsv.op("@@")(ts_query), *ticket_ilike)
                     if ticket_ilike
@@ -490,7 +507,9 @@ def _retrieve_channel_lexical(
                     )
                 mode = "ok:postgresql_fts"
             else:
-                # SQLite / offline dialect fallback using strict RBAC SQL filters + ILIKE + Python overlap
+                # SQLite / offline dialect fallback using strict RBAC SQL filters + ILIKE + Python overlap.
+                # It has no translate(), so the raw spelling is matched as well.
+                kw_terms = list(dict.fromkeys(raw_terms + kw_terms))
                 event_stmt = select(CanonicalEvent).where(
                     CanonicalEvent.status == _APPROVED,
                     CanonicalEvent.verification_status == _VERIFIED,
