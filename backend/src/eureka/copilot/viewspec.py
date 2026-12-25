@@ -693,12 +693,12 @@ class ViewSpecBuilder:
             if hybrid_hits:
                 hit_rows = [
                     {
-                        "Citation": f"[E{idx}]" if not h.get("evidence_id") else str(h.get("evidence_id")),
+                        "Citation": f"[{h['evidence_id']}]" if h.get("evidence_id") else "",
                         "District": str(h.get("district_code") or "Statewide"),
                         "Source": str(h.get("source_type") or h.get("source_table") or "canonical_events"),
                         "Excerpt": str(h.get("snippet") or h.get("title") or "")[:180],
                     }
-                    for idx, h in enumerate(hybrid_hits[:8], start=1)
+                    for h in hybrid_hits[:8]
                 ]
                 comps.append(
                     DataTableSpec(

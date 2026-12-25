@@ -68,6 +68,7 @@ from eureka.copilot.evidence import (
     EvidenceItem,
     EvidencePack,
     build_evidence_pack_from_tool_data,
+    cite_hits,
     merge_hybrid_hits_into_evidence_pack,
     merge_subgraph_into_evidence_pack,
     merge_snippets_into_evidence_pack,
@@ -599,7 +600,7 @@ async def copilot_query(
                     if spillover_results:
                         view_payload["spillover_analyses"] = spillover_results
                     if isinstance(hybrid_res, dict) and hybrid_res.get("hits"):
-                        view_payload["hybrid_hits"] = hybrid_res.get("hits", [])
+                        view_payload["hybrid_hits"] = cite_hits(evidence_pack, hybrid_res["hits"])
 
                     final_view_spec = ViewSpecBuilder.build_from_tool_result(primary_tool, view_payload, fallback=False)
                     md_summary, synth_claims = _build_analytical_markdown_and_claims(

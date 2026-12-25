@@ -249,6 +249,26 @@ async def test_marathi_brief_naming_a_foreign_district_is_blocked(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_comparison_table_cites_real_evidence_ids(monkeypatch):
+    comparison = {
+        "source_status": "live",
+        "data": {
+            "districts": [
+                {"district_code": code, "name_en": name, "rank": 1, "composite_index": 80.0}
+                for code, name in (("MH-03", "Palghar"), ("MH-04", "Thane"))
+            ]
+        },
+    }
+    monkeypatch.setattr(copilot_router, "extreme_compare_districts", lambda *_: comparison)
+    monkeypatch.setattr(copilot_router, "graph_spillover_analysis", lambda *_: {"error": "UNAVAILABLE"})
+    _use_hits(monkeypatch, _hit("a", evidence_id="E1"), _hit("b"))
+    _, done = await _ask("Compare Palghar and Thane", ADMIN)
+    ids = {item["source_id"]: item["id"] for item in done["evidence_pack"]["items"]}
+    table = next(c for c in done["view_spec"]["components"] if "Hybrid RAG" in str(c.get("caption")))
+    assert [row["Citation"] for row in table["rows"]] == [f"[{ids['a']}]", f"[{ids['b']}]"]
+
+
+@pytest.mark.asyncio
 async def test_explicit_foreign_request_is_denied_before_retrieval(monkeypatch):
     def must_not_run(*_args, **_kwargs):
         raise AssertionError("retrieval ran for a denied request")

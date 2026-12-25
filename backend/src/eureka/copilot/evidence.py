@@ -8,7 +8,7 @@ MANDATORY RULES:
 3. Every claim and every number generated in response must cite valid evidence IDs from this pack.
 """
 
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 from pydantic import BaseModel, Field
 
 
@@ -670,6 +670,19 @@ def merge_snippets_into_evidence_pack(
     return added
 
 
+def _hit_key(hit: Dict[str, Any]) -> Tuple[str, str]:
+    return (
+        str(hit.get("source_type") or hit.get("source_table") or "canonical_events"),
+        str(hit.get("source_id") or "unknown"),
+    )
+
+
+def cite_hits(pack: EvidencePack, hits: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Label each hit with the ID its evidence holds in the pack, or none when it is absent."""
+    ids = {(it.source_table, it.source_id): it.id for it in pack.items}
+    return [{**hit, "evidence_id": ids.get(_hit_key(hit))} for hit in hits]
+
+
 def merge_hybrid_hits_into_evidence_pack(
     pack: EvidencePack,
     retrieval_result: Dict[str, Any],
@@ -686,8 +699,7 @@ def merge_hybrid_hits_into_evidence_pack(
     existing_keys = {(it.source_table, it.source_id) for it in pack.items}
     added = 0
     for hit in hits[:max_items]:
-        src_table = str(hit.get("source_type") or hit.get("source_table") or "canonical_events")
-        src_id = str(hit.get("source_id") or "unknown")
+        src_table, src_id = _hit_key(hit)
         if (src_table, src_id) in existing_keys:
             continue
         existing_keys.add((src_table, src_id))
