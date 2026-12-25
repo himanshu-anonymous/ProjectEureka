@@ -162,3 +162,79 @@ async def test_done_evidence_is_scrubbed_and_scoped(monkeypatch):
     raw = done["evidence_pack"]["items"][0]["raw_data"]
     assert raw["reporter"] == "[REDACTED_EMAIL]"
     assert raw["origin"] == "Thane desk" and len(raw["related"]) == 2
+
+
+FOREIGN_HITS = (
+    _hit("title", title="Thane project"),
+    _hit("body", snippet="The project also covers Thane (MH-04)."),
+    _hit("metadata", district="MH-04", snippet="Water supply review."),
+)
+ANOMALY = {
+    "source_status": "live",
+    "data": {
+        "district_code": "MH-03",
+        "district_name": "Palghar",
+        "baseline_negative_ratio": 0.2,
+        "peak_inflection_days": [{"date": "2026-07-01", "negative_ratio": 0.6, "top_headline": "Thane flood spreads"}],
+        "driving_headlines": [
+            {"event_id": "h1", "title": "Thane flood spreads"},
+            {"event_id": "h2", "title": "Palghar water shortage"},
+        ],
+    },
+}
+
+
+@pytest.mark.asyncio
+async def test_analytical_answer_drops_foreign_excerpts_only(monkeypatch):
+    monkeypatch.setattr(copilot_router, "temporal_anomaly_drilldown", lambda *_: ANOMALY)
+    _use_hits(monkeypatch, *FOREIGN_HITS, _hit("clean"))
+
+    stream, done = await _ask(ANOMALY_QUERY, COLLECTOR)
+    assert done["abstained"] is False
+    assert "Thane" not in stream and "MH-04" not in stream
+    sources = {item["source_id"] for item in done["evidence_pack"]["items"]}
+    assert {"clean", "h2", "MH-03:2026-07-01"} <= sources
+    assert not sources & {"title", "body", "metadata", "h1"}
+
+    _, done = await _ask(ANOMALY_QUERY, ADMIN)
+    sources = {item["source_id"] for item in done["evidence_pack"]["items"]}
+    assert {"title", "body", "metadata", "clean", "h1", "h2"} <= sources
+
+
+@pytest.mark.asyncio
+async def test_analytical_answer_abstains_when_nothing_in_scope_remains(monkeypatch):
+    monkeypatch.setattr(copilot_router, "temporal_anomaly_drilldown", lambda *_: {"error": "EXECUTION_ERROR"})
+    _use_hits(monkeypatch, *FOREIGN_HITS)
+    stream, done = await _ask(ANOMALY_QUERY, COLLECTOR)
+    assert done["abstained"] is True
+    assert done["evidence_pack"]["items"] == []
+    assert "Thane" not in stream
+
+
+@pytest.mark.asyncio
+async def test_rag_answer_drops_foreign_excerpts_and_abstains_when_none_remain(monkeypatch):
+    _use_brief(monkeypatch, answer="Palghar water supply was reviewed [E1].", cited_ids=["E1"])
+    _use_hits(monkeypatch, *FOREIGN_HITS, _hit("clean"))
+    stream, done = await _ask(RAG_QUERY, COLLECTOR)
+    assert done["abstained"] is False
+    assert [item["source_id"] for item in done["evidence_pack"]["items"]] == ["clean"]
+    assert "Thane" not in stream
+
+    _use_hits(monkeypatch, *FOREIGN_HITS)
+    stream, done = await _ask(RAG_QUERY, COLLECTOR)
+    assert done["abstained"] is True
+    assert done["evidence_pack"]["items"] == []
+    assert "Thane" not in stream
+
+
+@pytest.mark.asyncio
+async def test_explicit_foreign_request_is_denied_before_retrieval(monkeypatch):
+    def must_not_run(*_args, **_kwargs):
+        raise AssertionError("retrieval ran for a denied request")
+
+    monkeypatch.setattr(copilot_router, "temporal_anomaly_drilldown", must_not_run)
+    monkeypatch.setattr(copilot_router, "hybrid_retrieve", must_not_run)
+    _, done = await _ask("Show the sentiment drop anomaly in Thane", COLLECTOR)
+    assert done["abstained"] is True
+    assert done["evidence_pack"]["items"] == []
+    assert done["tools_called"] == []

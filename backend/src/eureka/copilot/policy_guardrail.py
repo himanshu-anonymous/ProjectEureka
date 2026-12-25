@@ -197,6 +197,40 @@ def _collect_viewspec_numbers(obj: Any, *, skip_keys: Set[str] = frozenset({"as_
     return nums
 
 
+_EXCERPT_LISTS = frozenset({"hits", "snippets", "topical_snippets", "driving_headlines"})
+_HEADLINE_ROWS = frozenset({"daily_series", "peak_inflection_days"})
+_EXCERPT_FIELDS = ("district_code", "title", "snippet", "text", "top_headline")
+
+
+def drop_out_of_scope_excerpts(result: Any, principal: CopilotPrincipal) -> Any:
+    """Drop each retrieved excerpt that names a district outside the officer's scope.
+
+    Daily metric rows keep their figures and lose only the offending headline.
+    """
+    allowed_districts, scope_err = resolve_allowed_districts(principal)
+    if not isinstance(result, dict) or (allowed_districts is None and scope_err is None):
+        return result
+    if scope_err is None and _in_scope(result, set(allowed_districts)):
+        return result
+
+    def _keep(excerpt: Any) -> bool:
+        return (
+            scope_err is None
+            and isinstance(excerpt, dict)
+            and _in_scope(" ".join(str(excerpt.get(f) or "") for f in _EXCERPT_FIELDS), set(allowed_districts))
+        )
+
+    scoped = dict(result)
+    for key, value in result.items():
+        if key == "data":
+            scoped[key] = drop_out_of_scope_excerpts(value, principal)
+        elif key in _EXCERPT_LISTS and isinstance(value, list):
+            scoped[key] = [excerpt for excerpt in value if _keep(excerpt)]
+        elif key in _HEADLINE_ROWS and isinstance(value, list):
+            scoped[key] = [row if _keep(row) else {**row, "top_headline": ""} for row in value]
+    return scoped
+
+
 def _in_scope(node: Any, allowed: Set[str]) -> bool:
     text = node if isinstance(node, str) else json.dumps(node, default=str, ensure_ascii=False)
     return _extract_district_mentions(text) <= allowed

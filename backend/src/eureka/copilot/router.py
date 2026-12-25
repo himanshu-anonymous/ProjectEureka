@@ -84,6 +84,7 @@ from eureka.copilot.policy_guardrail import (
     NIRDESHAK_POLICY_VERSION,
     NirdeshakPolicyGuardrail,
     PolicyGuardrailResult,
+    drop_out_of_scope_excerpts,
     sanitize_evidence_pack,
 )
 
@@ -162,7 +163,7 @@ def _resolve_fallback_tool_and_data(user_query: str, principal: CopilotPrincipal
             from eureka.copilot.retrieval_tool import tool_search_media_and_text, SearchMediaAndTextArgs
             data = tool_search_media_and_text(principal, SearchMediaAndTextArgs(query=user_query, district_code=district_code))
             if data and not data.get("error"):
-                return "search_media_and_text", data
+                return "search_media_and_text", drop_out_of_scope_excerpts(data, principal)
         except Exception as e:
             logger.warning("Fallback search_media_and_text failed: %s", e)
 
@@ -557,6 +558,9 @@ async def copilot_query(
                         data = primary_res.get("data", {}) if isinstance(primary_res, dict) else {}
                         hybrid_res = {**hybrid_res, "hits": data.get("hits", [])}
 
+                primary_res = drop_out_of_scope_excerpts(primary_res, principal)
+                hybrid_res = drop_out_of_scope_excerpts(hybrid_res, principal)
+
                 tool_calls_ms += round((time.time() - t_tools_start) * 1000, 2)
                 executed_tools_data.append(primary_res)
                 executed_tool_calls_audit.append({
@@ -575,37 +579,39 @@ async def copilot_query(
                     (isinstance(primary_res, dict) and primary_res.get("error") == "PERMISSION_DENIED")
                     or any(isinstance(sp, dict) and sp.get("error") == "PERMISSION_DENIED" for sp in spillover_results)
                 )
-                if has_denied:
+                evidence_pack = build_evidence_pack_from_tool_data(primary_tool, primary_res, scope=principal.role)
+                for sp in spillover_results:
+                    sp_pack = build_evidence_pack_from_tool_data("graph_spillover_analysis", sp, scope=principal.role)
+                    evidence_pack.extend(sp_pack.items)
+                if isinstance(hybrid_res, dict):
+                    merge_hybrid_hits_into_evidence_pack(evidence_pack, hybrid_res, max_items=10)
+
+                if has_denied or not evidence_pack.items:
+                    evidence_pack = EvidencePack(scope=principal.role)
                     fallback_used = True
                     validation_result = "abstained"
-                    denied_msg = (
-                        primary_res.get("message")
-                        if isinstance(primary_res, dict) and primary_res.get("error") == "PERMISSION_DENIED"
-                        else "Access Denied."
-                    )
+                    if not has_denied:
+                        denied_msg = "No evidence within your authorized scope answers this query."
+                    elif isinstance(primary_res, dict) and primary_res.get("error") == "PERMISSION_DENIED":
+                        denied_msg = primary_res.get("message")
+                    else:
+                        denied_msg = "Access Denied."
                     ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
                     ver_result.what_is_missing = [str(denied_msg)]
                     final_markup = ver_result.render_output_text(lang)
                     final_view_spec = ViewSpec(
-                        title="Access Restricted",
+                        title="Access Restricted" if has_denied else "Notice: Insufficient Evidence",
                         as_of=datetime.now(timezone.utc).isoformat(),
                         source_status="unavailable",
                         fallback=True,
                         components=[
-                            CalloutSpec(type="critical", message=str(denied_msg)),
+                            CalloutSpec(type="critical" if has_denied else "warning", message=str(denied_msg)),
                             TextSpec(content=final_markup),
                         ],
                     )
                     _enforce_policy(force_abstained=True)
                     yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'abstention'})}\n\n"
                 else:
-                    evidence_pack = build_evidence_pack_from_tool_data(primary_tool, primary_res, scope=principal.role)
-                    for sp in spillover_results:
-                        sp_pack = build_evidence_pack_from_tool_data("graph_spillover_analysis", sp, scope=principal.role)
-                        evidence_pack.extend(sp_pack.items)
-                    if isinstance(hybrid_res, dict):
-                        merge_hybrid_hits_into_evidence_pack(evidence_pack, hybrid_res, max_items=10)
-
                     view_payload = dict(primary_res) if isinstance(primary_res, dict) else {"data": primary_res}
                     view_payload["view"] = analytical_plan.get("preferred_view", "bar")
                     if spillover_results:
@@ -806,6 +812,9 @@ async def copilot_query(
                         limit=10,
                         use_celery_reranker=settings.COPILOT_USE_CELERY_RERANKER,
                     )
+                    found_hits = isinstance(hybrid_res, dict) and bool(hybrid_res.get("hits"))
+                    hybrid_res = drop_out_of_scope_excerpts(hybrid_res, principal)
+                    all_out_of_scope = found_hits and not hybrid_res["hits"]
                     tool_calls_ms += round((time.time() - t_hybrid_start) * 1000, 2)
                     if isinstance(hybrid_res, dict) and "reranker_used" in hybrid_res:
                         reranker_used = bool(hybrid_res.get("reranker_used"))
@@ -832,7 +841,9 @@ async def copilot_query(
                             ],
                         )
                         _enforce_policy(force_abstained=True)
-                    elif isinstance(hybrid_res, dict) and hybrid_res.get("reranker_used") is True and len(hybrid_res.get("hits", [])) == 0:
+                    elif all_out_of_scope or (
+                        isinstance(hybrid_res, dict) and hybrid_res.get("reranker_used") is True and len(hybrid_res.get("hits", [])) == 0
+                    ):
                         # Hard relevance floor (< COPILOT_RERANKER_MIN_SCORE): Abstain cleanly without dumping MH-01
                         plan_meta["mode"] = "hybrid_rag_abstention"
                         tools_called_names.append("hybrid_retriever")
@@ -840,7 +851,7 @@ async def copilot_query(
                         executed_tool_calls_audit.append({
                             "tool_name": "hybrid_retriever",
                             "tool_args": {"query": user_query, "district_code": target_dc},
-                            "tool_status": "abstained_low_relevance",
+                            "tool_status": "abstained_out_of_scope" if all_out_of_scope else "abstained_low_relevance",
                             "duration_ms": int(tool_calls_ms),
                         })
                         fallback_used = True
@@ -853,6 +864,9 @@ async def copilot_query(
                         ver_result.what_is_missing = [
                             f"No verified records scored >= {settings.COPILOT_RERANKER_MIN_SCORE:.2f} for this query."
                         ]
+                        if all_out_of_scope:
+                            ver_result.what_was_found = ["No matching official records found within authorized scope."]
+                            ver_result.what_is_missing = ["No evidence within your authorized scope answers this query."]
                         final_markup = ver_result.render_output_text(lang)
                         _enforce_policy(force_abstained=True)
                     elif isinstance(hybrid_res, dict) and hybrid_res.get("hits"):
@@ -921,7 +935,7 @@ async def copilot_query(
                             arg_model, fn_impl = tool_def
                             try:
                                 parsed_args = arg_model(**f_args)
-                                tool_out = fn_impl(principal, parsed_args)
+                                tool_out = drop_out_of_scope_excerpts(fn_impl(principal, parsed_args), principal)
                                 tool_status = "error" if isinstance(tool_out, dict) and tool_out.get("error") else "success"
                             except Exception as t_err:
                                 tool_out = {"error": "EXECUTION_ERROR", "message": str(t_err), "source_status": "unavailable"}

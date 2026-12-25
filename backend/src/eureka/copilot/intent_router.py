@@ -408,8 +408,7 @@ def match_fast_path(
         if isinstance(res_p, dict) and "error" not in res_p and _has_topical_district_terms(query, d_code):
             res_p["topical_query"] = True
             try:
-                from eureka.copilot.hybrid_retriever import resolve_allowed_districts
-                from eureka.copilot.policy_guardrail import _extract_district_mentions
+                from eureka.copilot.policy_guardrail import drop_out_of_scope_excerpts
                 from eureka.copilot.retrieval_tool import SearchMediaAndTextArgs, tool_search_media_and_text
 
                 ret_res = tool_search_media_and_text(
@@ -417,21 +416,9 @@ def match_fast_path(
                     SearchMediaAndTextArgs(query=query, district_code=d_code, limit=10),
                 )
                 if isinstance(ret_res, dict) and "error" not in ret_res:
+                    ret_res = drop_out_of_scope_excerpts(ret_res, principal)
                     ret_data = ret_res.get("data") if isinstance(ret_res.get("data"), dict) else ret_res
-                    snippets = ret_data.get("snippets", []) if isinstance(ret_data, dict) else []
-                    allowed, scope_error = resolve_allowed_districts(principal)
-                    if scope_error:
-                        snippets = []
-                    elif allowed is not None:
-                        allowed_codes = set(allowed)
-                        snippets = [
-                            snippet for snippet in snippets
-                            if isinstance(snippet, dict)
-                            and _extract_district_mentions(
-                                " ".join(str(snippet.get(field) or "") for field in ("district_code", "title", "snippet"))
-                            ) <= allowed_codes
-                        ]
-                    res_p["topical_snippets"] = snippets
+                    res_p["topical_snippets"] = ret_data.get("snippets", [])
                     res_p["retrieval_source_status"] = ret_res.get("source_status", "live")
             except Exception:
                 res_p.setdefault("topical_snippets", [])
