@@ -233,8 +233,14 @@ def _differs_only_in_ending(word: str, other: str) -> bool:
     )
 
 
+@lru_cache(maxsize=1024)
+def _names_district(term: str) -> bool:
+    return bool(extract_referenced_districts(term))
+
+
 def _is_weak_match(text_content: str, keywords: Sequence[str]) -> bool:
-    """True when the only support is one loosely similar word, which is often a coincidence."""
+    """True when the only support is a district name or one loosely similar word."""
+    keywords = [term for term in keywords if not _names_district(term)] or keywords
     folded = fold(text_content)
     terms = [fold(term) for term in keywords if len(term) > 1]
     if any(term in folded for term in terms):

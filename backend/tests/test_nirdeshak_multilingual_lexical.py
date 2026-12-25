@@ -10,7 +10,8 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from eureka.copilot import hybrid_retriever
-from eureka.copilot.tools import CopilotPrincipal
+from eureka.copilot.tools import ALIAS_TO_DISTRICT_CODE, CopilotPrincipal
+from eureka.ingestion.district_tagger import MULTILINGUAL_DISTRICT_CITY_ALIASES
 from eureka.models.orm import Base, CanonicalEvent
 
 NOW = datetime.now(timezone.utc)
@@ -116,3 +117,19 @@ def test_inflected_match_stays_inside_officer_scope(search):
     assert search("पाण्याच्या टंचाईची स्थिती", events, role="district_collector", district_code="MH-03") == [
         "शहरात पाणी टंचाई"
     ]
+
+
+def test_district_name_alone_is_not_evidence_for_a_topic(search):
+    events = [_event("Metro line inspection in Pune", district="MH-07")]
+    assert search("cotton procurement in Pune", events) == []
+    assert search("Pune", events) == [events[0].title]
+
+
+def test_copilot_and_ingestion_agree_on_district_spellings():
+    conflicts = [
+        (alias, code, ALIAS_TO_DISTRICT_CODE[alias.lower()])
+        for code, aliases in MULTILINGUAL_DISTRICT_CITY_ALIASES.items()
+        for alias in aliases
+        if ALIAS_TO_DISTRICT_CODE.get(alias.lower(), code) != code
+    ]
+    assert conflicts == []
