@@ -1,0 +1,147 @@
+"""The scope scanner must see inflected, escaped and structured mentions, but not ordinary words."""
+
+import json
+
+import pytest
+
+from eureka.copilot.evidence import EvidencePack
+from eureka.copilot.policy_guardrail import NirdeshakPolicyGuardrail, _extract_district_mentions
+from eureka.copilot.tools import CopilotPrincipal
+from eureka.copilot.verifier import VerificationResult, VerifiedClaim
+
+COLLECTOR = CopilotPrincipal(username="collector", role="District Collector", district_code="MH-03")
+
+INFLECTED = {
+    "MH-01": "मुंबई शहरातही मुंबई शहराच्या",
+    "MH-02": "मुंबई उपनगरातही मुंबई उपनगराच्या",
+    "MH-03": "पालघरातही पालघरच्या",
+    "MH-04": "ठाण्यातही ठाण्याच्या",
+    "MH-05": "रायगडातही रायगडच्या",
+    "MH-06": "रत्नागिरीतही रत्नागिरीच्या",
+    "MH-07": "पुण्यातही पुण्याच्या",
+    "MH-08": "साताऱ्यातही साताऱ्याच्या",
+    "MH-09": "सोलापुरातही सोलापूरच्या",
+    "MH-10": "कोल्हापुरातही कोल्हापूरच्या",
+    "MH-11": "सांगलीतही सांगलीच्या",
+    "MH-12": "सिंधुदुर्गातही सिंधुदुर्गच्या",
+    "MH-13": "लातुरातही लातूरच्या",
+    "MH-14": "धाराशिवातही धाराशिवच्या",
+    "MH-15": "नांदेडातही नांदेडच्या",
+    "MH-16": "हिंगोलीतही हिंगोलीच्या",
+    "MH-17": "छत्रपती संभाजीनगरातही छत्रपती संभाजीनगरच्या",
+    "MH-18": "जालन्यातही जालन्याच्या",
+    "MH-19": "परभणीतही परभणीच्या",
+    "MH-20": "बीडमध्येही बीडच्या",
+    "MH-21": "नाशकातही नाशिकच्या",
+    "MH-22": "जळगावातही जळगावच्या",
+    "MH-23": "धुळ्यातही धुळ्याच्या",
+    "MH-24": "नंदुरबारातही नंदुरबारच्या",
+    "MH-25": "अहिल्यानगरातही अहिल्यानगरच्या",
+    "MH-26": "अमरावतीतही अमरावतीच्या",
+    "MH-27": "बुलढाण्यातही बुलढाण्याच्या",
+    "MH-28": "वाशिमातही वाशिमच्या",
+    "MH-29": "यवतमाळातही यवतमाळच्या",
+    "MH-30": "अकोल्यातही अकोल्याच्या",
+    "MH-31": "नागपुरातही नागपूरच्या",
+    "MH-32": "वर्ध्यातही वर्ध्याच्या",
+    "MH-33": "भंडाऱ्यातही भंडाऱ्याच्या",
+    "MH-34": "गोंदियातही गोंदियाच्या",
+    "MH-35": "गडचिरोलीतही गडचिरोलीच्या",
+    "MH-36": "चंद्रपुरातही चंद्रपूरच्या",
+}
+# Each entry holds the locative and the genitive, split in half by word count.
+CASES = [
+    (code, " ".join(words))
+    for code, text in INFLECTED.items()
+    for half in [len(text.split()) // 2]
+    for words in (text.split()[:half], text.split()[half:])
+]
+
+
+def test_every_district_is_covered():
+    assert len(INFLECTED) == 36
+
+
+@pytest.mark.parametrize(("code", "name"), CASES)
+def test_inflected_names_resolve_to_their_district(code, name):
+    assert _extract_district_mentions(f"{name} हीच परिस्थिती आहे.") == {code}
+
+
+@pytest.mark.parametrize(
+    ("code", "text"),
+    [
+        ("MH-01", "मुंबईतील पाणीपुरवठा"),
+        ("MH-01", "मुंबईतही पाऊस"),
+        ("MH-04", "नवी मुंबईतही पाऊस"),
+        ("MH-14", "उस्मानाबादच्या शेतकऱ्यांना"),
+        ("MH-14", "उस्मानाबादेतही पाऊस"),
+        ("MH-17", "औरंगाबादमधील रस्ते"),
+        ("MH-17", "संभाजीनगरातही पाऊस"),
+        ("MH-25", "अहमदनगरातही पाऊस"),
+        ("MH-08", "सतारा जिले में बारिश"),
+        ("MH-35", "गढ़चिरौली में बारिश"),
+        ("MH-08", "सातार्‍यातही पाऊस"),
+        ("MH-04", "थाने जिले में बारिश"),
+        ("MH-04", "ठाणे पोलीस ठाण्यात तक्रार"),
+        ("MH-15", "नान्देड में बारिश"),
+        ("MH-36", "चन्द्रपुर में बारिश"),
+        ("MH-05", "Flooding was reported in Pen taluka."),
+        ("MH-05", "Flooding was reported in Pen."),
+        ("MH-20", "Relief reached Bid district."),
+    ],
+)
+def test_former_names_and_spelling_variants(code, text):
+    assert _extract_district_mentions(text) == {code}
+
+
+def test_hindi_thane_beside_another_district_is_a_place():
+    assert _extract_district_mentions("थाने और पालघर में बारिश") == {"MH-03", "MH-04"}
+    assert _extract_district_mentions("पालघर, थाने में बारिश") == {"MH-03", "MH-04"}
+    assert _extract_district_mentions("पालघर में अस्पताल और थाने बने") == {"MH-03"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "पोलीस ठाण्यात तक्रार नोंदवली.",
+        "पोलिस ठाणे येथे बैठक झाली.",
+        "पुलिस थाने में शिकायत दर्ज हुई।",
+        "थाने में शिकायत दर्ज हुई।",
+        "शाळेचा वर्धापन दिन साजरा झाला.",
+        "महात्मा फुले पुण्यतिथी कार्यक्रम.",
+        "बीडी कामगारांची नोंदणी सुरू आहे.",
+        "The lowest bid was accepted for the road tender.",
+        "Officers signed with a pen.",
+        "Bid evaluation is complete.",
+        "शेतकऱ्यांना मदत मिळाली.",
+        "नाशकारक किडीचा प्रादुर्भाव.",
+    ],
+)
+def test_ordinary_sentences_name_no_district(text):
+    assert _extract_district_mentions(text) == set()
+
+
+def _enforce(text="", **verification):
+    pack = EvidencePack()
+    pack.add_item(entity="Palghar (MH-03)", metric="score", value=70)
+    result = VerificationResult(**verification)
+    return NirdeshakPolicyGuardrail().evaluate_and_enforce(
+        response_text=text, principal=COLLECTOR, evidence_pack=pack, verification_result=result
+    )
+
+
+@pytest.mark.parametrize("escaped", [True, False])
+@pytest.mark.parametrize("brief", ["ठाणे जिल्ह्यात हीच परिस्थिती आहे [E1]", "ठाण्यातही हीच परिस्थिती आहे [E1]"])
+def test_marathi_leak_is_blocked_whatever_the_encoding(brief, escaped):
+    res = _enforce(f"<Callout message={json.dumps(brief, ensure_ascii=escaped)} />")
+    assert res.leaked_districts == ["MH-04"]
+
+
+@pytest.mark.parametrize("field", ["gaps", "follow_ups", "suggested_questions", "what_was_found", "what_is_missing"])
+def test_structured_text_is_scanned(field):
+    assert _enforce("Palghar is stable [E1].", **{field: ["Thane is worse"]}).leaked_districts == ["MH-04"]
+
+
+def test_claim_text_is_scanned():
+    claims = [VerifiedClaim(text="Thane is worse", evidence=["E1"])]
+    assert _enforce("Palghar is stable [E1].", claims=claims).leaked_districts == ["MH-04"]

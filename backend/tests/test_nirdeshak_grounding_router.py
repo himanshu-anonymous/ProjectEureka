@@ -229,6 +229,17 @@ async def test_rag_answer_drops_foreign_excerpts_and_abstains_when_none_remain(m
 
 
 @pytest.mark.asyncio
+async def test_marathi_brief_naming_a_foreign_district_is_blocked(monkeypatch):
+    profile = {"source_status": "live", "data": {"district_code": "MH-03", "composite_index": 80.0}}
+    monkeypatch.setattr(copilot_router, "match_fast_path", lambda *_: ("district_profile", {}, profile))
+    monkeypatch.setattr(llc, "_ungrounded_numbers", lambda *_: [])
+    _use_brief(monkeypatch, answer="ठाण्यातही हीच परिस्थिती आहे [E1].", cited_ids=["E1"])
+    stream, done = await _ask("Palghar profile", COLLECTOR)
+    assert "rbac_scope_leak_blocked" in done["guardrail_interventions"]
+    assert "ठाण्यातही" not in stream and json.dumps("ठाण्यातही")[1:-1] not in stream
+
+
+@pytest.mark.asyncio
 async def test_explicit_foreign_request_is_denied_before_retrieval(monkeypatch):
     def must_not_run(*_args, **_kwargs):
         raise AssertionError("retrieval ran for a denied request")

@@ -586,6 +586,7 @@ async def copilot_query(
                 if isinstance(hybrid_res, dict):
                     merge_hybrid_hits_into_evidence_pack(evidence_pack, hybrid_res, max_items=10)
 
+                evidence_pack = sanitize_evidence_pack(evidence_pack, principal)
                 if has_denied or not evidence_pack.items:
                     evidence_pack = EvidencePack(scope=principal.role)
                     fallback_used = True
@@ -756,7 +757,7 @@ async def copilot_query(
                                 ver_result = _verification_from_brief(brief, evidence_pack)
                                 cit_suffix = " ".join(f"[{eid}]" for eid in brief.cited_ids if f"[{eid}]" not in brief.answer)
                                 callout_msg = f"{brief.answer} {cit_suffix}".strip()
-                                final_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(callout_msg)} />"
+                                final_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(callout_msg, ensure_ascii=False)} />"
                                 _enforce_policy()
                                 yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'local_llm_upgrade', 'replace': True})}\n\n"
                         else:
@@ -796,7 +797,7 @@ async def copilot_query(
                                         if not fp_ver.abstained and fp_ver.claims:
                                             ver_result = fp_ver
                                             valid_narrative = " ".join(f"{c.text} {' '.join(f'[{ev}]' for ev in c.evidence)}" for c in fp_ver.claims if c.status == 'verified')
-                                            upgraded_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(valid_narrative.strip())} />"
+                                            upgraded_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(valid_narrative.strip(), ensure_ascii=False)} />"
                                             final_markup = upgraded_markup
                                             _enforce_policy()
                                             yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'model_upgrade', 'replace': True})}\n\n"

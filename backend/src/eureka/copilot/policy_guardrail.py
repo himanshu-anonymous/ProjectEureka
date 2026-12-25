@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from functools import lru_cache
+import html
 import re
+import unicodedata
 from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
 
 from pydantic import BaseModel, Field
@@ -36,6 +38,78 @@ for _code, _div, _name_en, _name_mr, _former_en in DISTRICTS:
         _CANONICAL_NAME_LOOKUP.append(
             (re.compile(r"\b" + re.escape(_former_en.strip().lower()) + r"\b"), _code)
         )
+
+
+# Former names, Hindi spellings and short forms that inflect like the canonical Marathi names.
+_MARATHI_NAME_VARIANTS = {
+    "MH-01": ("मुंबई",),
+    "MH-04": ("नवी मुंबई",),
+    "MH-08": ("सतारा",),
+    "MH-14": ("उस्मानाबाद",),
+    "MH-17": ("औरंगाबाद", "संभाजीनगर"),
+    "MH-25": ("अहमदनगर",),
+}
+_CASE_ENDING = (
+    r"(?:त|तील|तून|तल(?:ा|ी|े|्या)|च(?:ा|ी|े|ं|्या)|ला|स|ने|नी|नं|ना|शी|हून|वर(?:ून|ील)?|कड(?:े|ून|ील)|साठी|"
+    r"मध(?:्ये|ील|ून|ल(?:ा|ी|े|्या))|पासून|पर्यंत|जवळ(?:ील)?|लगत|सह|सोबत|प्रमाणे|पेक्षा|बाबत|विषयी|मार्गे|करिता|"
+    r"कर(?:ांनी|ांना|ां?च(?:ा|ी|े|्या))?)"
+)
+_CLITIC = r"(?:ही|च|सुद्धा|देखील)"
+# Letters that Marathi and Hindi spellings of one name exchange; short names stay strict to avoid homographs.
+_SPELLING_CLASSES = {"ु": "[ुू]", "ू": "[ुू]", "ि": "[िी]", "ी": "[िी]", "ळ": "[ळल]", "ण": "[णन]", "ढ": "[ढड]", "ड": "[ढड]", "ो": "[ोौ]"}
+
+
+def _fold_devanagari(text: str) -> str:
+    """Unify nukta, joiner and nasal spellings: ऱ्या, र्‍या and र्या; ढ़ and ढ; चन्द्र and चंद्र."""
+    text = re.sub("[\u093c\u200c\u200d]", "", unicodedata.normalize("NFD", text))
+    return re.sub("न्(?=[तथदधटठडढ])|म्(?=[पफबभ])", "ं", text)
+
+
+def _inflected_name_pattern(name: str) -> re.Pattern[str]:
+    """Match a Marathi district name with its oblique stem, case endings and clitics."""
+    name = _fold_devanagari(name)
+
+    def _spell(text: str) -> str:
+        return "".join(_SPELLING_CLASSES.get(ch, ch) for ch in text) if len(name) >= 5 else text
+
+    forms = [rf"{_spell(name)}(?:[ाे](?={_CASE_ENDING}))?{_CASE_ENDING}{{0,3}}"]
+    if name[-1] in "ाे":  # ठाणे -> ठाण्या-, सातारा -> साताऱ्या-
+        forms.append(rf"{_spell(name[:-1])}्या{_CASE_ENDING}{{1,3}}")
+    if name == "नाशिक":
+        forms.append(rf"नाशका{_CASE_ENDING}{{1,3}}")
+    # Navi Mumbai lies in Thane and Mumbai Suburban is its own district.
+    before, after = ("(?<!नवी )", r"(?!\s+उपनगर)") if name == "मुंबई" else ("", "")
+    return re.compile(rf"(?<![\w\u0900-\u097F]){before}(?:{'|'.join(forms)}){_CLITIC}?(?![\w\u0900-\u097F]){after}")
+
+
+_INFLECTED_NAME_LOOKUP = [
+    (_inflected_name_pattern(name), code)
+    for code, _div, _name_en, name_mr, _former_en in DISTRICTS
+    for name in (name_mr, *_MARATHI_NAME_VARIANTS.get(code, ()))
+]
+
+_POLICE = r"(?:पोली?स|पोलिस|पुलिस|सायबर)"
+# Everyday words that share a spelling with a district or taluka name.
+_HOMOGRAPH_RE = re.compile(
+    rf"{_POLICE}\s+(?!\S+\s+जिल)(?:ठाण|थान)[\u0900-\u097F]*"  # police station, not Thane
+    r"|(?<![\u0900-\u097F])(?:वर्धापन|ब[ीि]डी)[\u0900-\u097F]*"  # anniversary, bidi; not Wardha, Beed
+    r"|\b(?:pen|bid)\b(?!\s+(?i:district|taluka|tehsil|city|town)\b)"
+    r"|(?<!\bin )(?<!\bat )(?<!\bof )(?<!\bnear )(?<!\bfrom )(?<!\band )(?<!, )"
+    r"\b(?:Pen|Bid|PEN|BID)\b(?!,|\s+(?i:district|taluka|tehsil|city|town)\b)"
+)
+# Hindi थाने also means police stations, so it needs a district word or a neighbouring district name.
+_LISTED = r"\s*(?:,|-|और|तथा|एवं|व)\s*"
+_ANY_NAME = "|".join(name_mr for _code, _div, _name_en, name_mr, _former_en in DISTRICTS)
+_THANE_HINDI_RE = re.compile(
+    rf"थाने(?=\s+(?:जिल|ज़िल|शहर|महानगर|नगर निगम)|{_LISTED}(?:{_ANY_NAME}))|(?P<listed>(?:{_ANY_NAME}){_LISTED})थाने"
+)
+_MUMBAI_SUBURBAN_RE = re.compile(r"(मुंबई उपनगर)[\u0900-\u097F]+")
+
+
+def _decode_escapes(text: str) -> str:
+    """Undo JSON and HTML escaping so the scanner reads what the officer will see."""
+    text = re.sub(r"\\[nrt]", " ", text)
+    return html.unescape(re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), text))
 
 
 class PolicyGuardrailResult(BaseModel):
@@ -94,7 +168,8 @@ def _extract_district_mentions(text: str) -> Set[str]:
 @lru_cache(maxsize=2048)
 def _district_mentions(text: str) -> FrozenSet[str]:
     # Entity linking is slow and evidence repeats the same strings, so each is matched once.
-    norm = normalize_numerals(text)
+    norm = _HOMOGRAPH_RE.sub(" ", normalize_numerals(_decode_escapes(text)))
+    norm = _MUMBAI_SUBURBAN_RE.sub(r"\1", _THANE_HINDI_RE.sub(lambda m: f"{m['listed'] or ''}ठाणे", norm))
     found: Set[str] = set()
 
     for match in _MH_CODE_RE.finditer(norm):
@@ -114,6 +189,9 @@ def _district_mentions(text: str) -> FrozenSet[str]:
     for code, _div, _name_en, name_mr, _former_en in DISTRICTS:
         if name_mr and name_mr in norm:
             found.add(code)
+
+    folded = _fold_devanagari(norm)
+    found.update(code for pattern, code in _INFLECTED_NAME_LOOKUP if pattern.search(folded))
 
     return frozenset(found)
 
@@ -376,6 +454,16 @@ class NirdeshakPolicyGuardrail:
                         mentioned.add(clean_view_spec.district_code.upper())
                     for s in _collect_viewspec_strings(clean_view_spec.model_dump()):
                         mentioned.update(_extract_district_mentions(s))
+                if verification_result is not None:
+                    for s in (
+                        *(claim.text for claim in verification_result.claims),
+                        *verification_result.gaps,
+                        *verification_result.follow_ups,
+                        *verification_result.suggested_questions,
+                        *verification_result.what_was_found,
+                        *verification_result.what_is_missing,
+                    ):
+                        mentioned.update(_extract_district_mentions(s))
                 leaked_districts = sorted(mentioned - allowed_set)
                 if leaked_districts:
                     is_abstained = True
@@ -410,6 +498,8 @@ class NirdeshakPolicyGuardrail:
                         verification_result.abstained = True
                         verification_result.abstention_reason = "RBAC Scope Leak Blocked"
                         verification_result.claims = []
+                        verification_result.gaps = []
+                        verification_result.follow_ups = []
                         verification_result.confidence = "Low"
                         verification_result.evidence_pack_ids = []
                         verification_result.what_was_found = [
