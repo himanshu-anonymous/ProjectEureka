@@ -37,6 +37,7 @@ from eureka.core.reference_data import (
     validate_district_id,
     validate_district_payload,
 )
+from eureka.models.enums import VerificationStatus
 from eureka.models.orm import (
     CanonicalEvent,
     FactCheckTicket,
@@ -619,7 +620,7 @@ class CompositeScoringEngine:
         )
         ev_ver_stmt = select(func.count(CanonicalEvent.id)).where(
             CanonicalEvent.last_updated_at >= window_start,
-            CanonicalEvent.verification_status == "verified",
+            CanonicalEvent.verification_status == VerificationStatus.VERIFIED.value,
         )
         if validated_code:
             ev_tot_stmt = ev_tot_stmt.where(CanonicalEvent.district_code == validated_code)
@@ -632,11 +633,11 @@ class CompositeScoringEngine:
         # P3: Public Sentiment & Risk Mitigation (classified CanonicalEvents NSI normalized to [0.0, 1.0])
         pos_stmt = select(func.count(CanonicalEvent.id)).where(
             CanonicalEvent.last_updated_at >= window_start,
-            CanonicalEvent.sentiment_label == "Positive",
+            func.lower(CanonicalEvent.sentiment_label) == "positive",
         )
         neg_stmt = select(func.count(CanonicalEvent.id)).where(
             CanonicalEvent.last_updated_at >= window_start,
-            CanonicalEvent.sentiment_label == "Negative",
+            func.lower(CanonicalEvent.sentiment_label) == "negative",
         )
         tot_stmt = select(func.count(CanonicalEvent.id)).where(
             CanonicalEvent.last_updated_at >= window_start,

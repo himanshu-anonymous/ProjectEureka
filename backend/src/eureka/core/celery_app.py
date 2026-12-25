@@ -126,6 +126,16 @@ celery_app.conf.beat_schedule = {
         "schedule": float(settings.RSS_POLL_INTERVAL_SECONDS),
         "options": {"queue": "quad_ingestion"},
     },
+    "redispatch-unbound-raw-events": {
+        "task": "eureka.irf_binding.binding_tasks.redispatch_unbound_events_task",
+        "schedule": float(settings.RAW_EVENT_SWEEP_INTERVAL_SECONDS),
+        "options": {"queue": "irf_binding", "expires": settings.RAW_EVENT_SWEEP_INTERVAL_SECONDS},
+    },
+    "refresh-evidence-index": {
+        "task": "eureka.copilot.evidence_index.index_approved_evidence_task",
+        "schedule": float(settings.EVIDENCE_INDEX_INTERVAL_SECONDS),
+        "options": {"queue": "ml_inference", "expires": settings.EVIDENCE_INDEX_INTERVAL_SECONDS},
+    },
     "evaluate-governance-alerts-every-5m": {
         "task": "eureka.alerts.rules_engine.evaluate_alert_rules_task",
         "schedule": 300.0,
