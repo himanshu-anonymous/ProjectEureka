@@ -5,20 +5,20 @@ import { verifyAuthToken } from '@/lib/jwt';
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Intercept requests to /login for already authenticated sessions
+  const token = request.cookies.get('maha_auth_token')?.value;
+  const signedIn = Boolean(token) && (await verifyAuthToken(token as string)).valid;
+
   if (pathname === '/login') {
-    const token = request.cookies.get('maha_auth_token')?.value;
-    if (token) {
-      const verification = await verifyAuthToken(token);
-      if (verification.valid) {
-        return NextResponse.redirect(new URL('/', request.url));
-      }
-    }
+    return signedIn ? NextResponse.redirect(new URL('/', request.url)) : NextResponse.next();
+  }
+  if (!signedIn) {
+    return NextResponse.redirect(new URL('/login', request.url));
   }
 
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ['/login'],
+  // Pages only: API routes answer 401 themselves, and files need no session.
+  matcher: ['/((?!api|_next|.*\\..*).*)'],
 };

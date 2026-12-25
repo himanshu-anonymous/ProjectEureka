@@ -67,8 +67,8 @@ describe('Authenticated Session & /login Redirection Suite', () => {
       "Middleware must redirect to '/' when authenticated"
     );
     assert.ok(
-      content.includes("matcher: ['/login']"),
-      "Middleware config matcher must include '/login'"
+      new RegExp(`^${content.match(/matcher: \['(.+)'\]/)[1].replaceAll('\\\\', '\\')}$`).test('/login'),
+      'Middleware must run on /login'
     );
   });
 

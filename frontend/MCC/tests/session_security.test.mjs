@@ -42,6 +42,16 @@ describe('sessions', () => {
     assert.equal((await middleware(request('/login', { cookies: forged }))).headers.get('location'), null);
   });
 
+  it('sends every page to sign-in without a signed session', async () => {
+    const location = async (path, cookies) => (await middleware(request(path, { cookies }))).headers.get('location');
+    for (const path of ['/', '/dashboard', '/reports']) {
+      assert.equal(await location(path, {}), 'http://localhost/login');
+      assert.equal(await location(path, forged), 'http://localhost/login');
+      assert.equal(await location(path, await sessionFor('admin')), null);
+    }
+    assert.equal(await location('/login', await sessionFor('admin')), 'http://localhost/');
+  });
+
   it('accepts a signed session', async () => {
     const response = await me.GET(request('/api/auth/me', { cookies: await sessionFor('collector_thane') }));
     assert.equal((await response.json()).user.username, 'collector_thane');
