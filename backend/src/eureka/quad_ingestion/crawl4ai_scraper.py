@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 from sqlalchemy.orm import Session
 
+from eureka.quad_ingestion.api_connectors import is_known_payload
 from eureka.quad_ingestion.url_safety import validate_public_http_url
 from eureka.models.entities import RawEvent, SourceRegistry
 from eureka.models.enums import SourceLane
@@ -175,10 +176,12 @@ class Crawl4AIScraperService:
         ingestion_run_id: uuid.UUID,
         source: SourceRegistry,
         crawl_result: Dict[str, Any],
-    ) -> RawEvent:
-        """Write raw scraped content directly to raw_events table preserving provenance."""
+    ) -> Optional[RawEvent]:
+        """Write scraped content to raw_events preserving provenance, or return None if already stored."""
         raw_content = crawl_result.get("markdown") or crawl_result.get("cleaned_html") or ""
         payload_hash = compute_payload_hash(raw_content)
+        if is_known_payload(session, source.id, payload_hash):
+            return None
 
         raw_event = RawEvent(
             id=uuid.uuid4(),
@@ -224,7 +227,8 @@ class Crawl4AIScraperService:
             try:
                 crawl_res = self.scrape_url_sync(url, css_selector, js_code)
                 raw_event = self.persist_raw_event(session, ingestion_run_id, source, crawl_res)
-                raw_events.append(raw_event)
+                if raw_event:
+                    raw_events.append(raw_event)
             except Exception as exc:
                 logger.error("Failed to scrape URL %s for source %s: %s", url, source.name, exc)
 
