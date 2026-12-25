@@ -1,131 +1,112 @@
-"""FastAPI router for generating live performance reports and composite index calculations via PostgreSQL / SQLite."""
+"""FastAPI router for the district performance report."""
 
-import os
-from pathlib import Path
-from typing import Any, Dict
-from fastapi import APIRouter, HTTPException
-import pandas as pd
-from sqlalchemy import create_engine
+import logging
+from typing import Any, Dict, List, Optional, Set
 
-from eureka.core.database import is_sqlite_fallback_allowed
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import case, func, select, text
+from sqlalchemy.exc import SQLAlchemyError
+
+from eureka.api.auth import (
+    TokenData,
+    enforce_district_scope,
+    require_roles,
+    resolve_division_district_codes,
+)
+from eureka.core.database import sync_db_context
+from eureka.core.reference_data import DISTRICT_ALIASES, DISTRICTS
+from eureka.db.models import MediaEvent
+from eureka.models.enums import UserRole
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/reports", tags=["System Reports"])
 
-
-def resolve_db_path() -> str:
-    """Resolve location of eureka_db.db dynamically."""
-    current_dir = os.path.dirname(os.path.abspath(__file__))
-    root_dir = os.path.abspath(os.path.join(current_dir, "../../../../"))
-    candidates = [
-        os.path.join(root_dir, "eureka_db.db"),
-        os.path.abspath("eureka_db.db"),
-        os.path.join(os.getcwd(), "eureka_db.db"),
-    ]
-    for candidate in candidates:
-        if os.path.exists(candidate):
-            return os.path.abspath(candidate)
-    return os.path.join(root_dir, "eureka_db.db")
+REPORT_STATEMENT_TIMEOUT_MS = 15_000
 
 
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:5432/eureka_db")
+def _allowed_district_codes(user: TokenData) -> Optional[Set[str]]:
+    """Return the district codes the user may read, or None for statewide access."""
+    if user.role == UserRole.DG_STATE_ADMIN:
+        return None
+    if user.role == UserRole.DIVISION_HEAD:
+        codes = set(resolve_division_district_codes(user.division))
+        if not codes:
+            raise HTTPException(status_code=403, detail="Division-scoped role has no valid division claim.")
+        return codes
+    return {enforce_district_scope(user, user.district_code or "")}
 
 
-def normalize_db_url(url: str) -> str:
-    """Ensure standard postgresql:// URLs use installed psycopg2 driver in SQLAlchemy 2.0."""
-    if url.startswith("postgresql://") and not url.startswith("postgresql+"):
-        return url.replace("postgresql://", "postgresql+psycopg2://", 1)
-    return url
+def _stored_district_names(codes: Set[str]) -> List[str]:
+    names = {d[2] for d in DISTRICTS if d[0] in codes}
+    names.update(alias for alias, code, lang, _ in DISTRICT_ALIASES if code in codes and lang == "en")
+    return sorted(names)
+
+
+def _district_totals(session, codes: Optional[Set[str]]) -> List[Any]:
+    is_release = MediaEvent.event_type == "Press Release"
+    is_crisis = MediaEvent.event_type == "Fact-Check Ticket"
+    stmt = select(
+        MediaEvent.district,
+        func.count().label("records"),
+        func.sum(case((is_release, 1), else_=0)).label("releases"),
+        func.avg(MediaEvent.sentiment_score).label("sentiment"),
+        func.sum(case((is_crisis, 1), else_=0)).label("crises"),
+        func.sum(case((is_crisis & MediaEvent.crisis_resolved.is_(True), 1), else_=0)).label("resolved"),
+    ).where(MediaEvent.district.is_not(None)).group_by(MediaEvent.district)
+    if codes is not None:
+        stmt = stmt.where(MediaEvent.district.in_(_stored_district_names(codes)))
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(text(f"SET LOCAL statement_timeout = {REPORT_STATEMENT_TIMEOUT_MS}"))
+    return session.execute(stmt).all()
+
+
+def _score_row(row: Any) -> Dict[str, Any]:
+    resolved_ratio = row.resolved / row.crises if row.crises else 1.0
+    volume = min(35.0, row.releases / 300.0 * 35.0)
+    crisis = resolved_ratio * 30.0
+    sentiment = None if row.sentiment is None else (float(row.sentiment) + 1.0) / 2.0 * 35.0
+    return {
+        "district": row.district,
+        "raw_metrics": {
+            "total_releases": row.releases,
+            "net_sentiment": None if row.sentiment is None else round(float(row.sentiment), 3),
+            "crisis_resolution_rate": f"{round(resolved_ratio * 100, 1)}%",
+        },
+        "pillar_scores": {
+            "volume": round(volume, 2),
+            "sentiment": None if sentiment is None else round(sentiment, 2),
+            "crisis_sla": round(crisis, 2),
+        },
+        "total_index": None if sentiment is None else round(volume + sentiment + crisis, 2),
+    }
 
 
 @router.get("/district-performance", summary="Generate 100-Point District Leaderboard Report")
-def get_district_performance_report() -> Dict[str, Any]:
-    active_db_url = normalize_db_url(os.getenv("DATABASE_URL", DATABASE_URL))
-    datastore_name = "PostgreSQL (127.0.0.1:5432/eureka_db)"
-
-    query = "SELECT district, event_type, turnaround_time_mins, sentiment_score, crisis_resolved FROM media_events"
-    df = None
-
+def get_district_performance_report(
+    user: TokenData = Depends(
+        require_roles(
+            [UserRole.DG_STATE_ADMIN, UserRole.DIVISION_HEAD, UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK]
+        )
+    ),
+) -> Dict[str, Any]:
+    codes = _allowed_district_codes(user)
     try:
-        if "sqlite" in active_db_url.lower() and not is_sqlite_fallback_allowed():
-            raise HTTPException(
-                status_code=503,
-                detail="SQLite reporting database is disabled in this environment.",
-            )
-        engine = create_engine(active_db_url)
-        df = pd.read_sql(query, engine)
-        if "sqlite" in active_db_url.lower():
-            datastore_name = "SQLite embedded (eureka_db.db)"
-    except HTTPException:
-        raise
-    except Exception as pg_err:
-        # Fallback to local SQLite ONLY when explicitly allowed in non-production environments
-        if not is_sqlite_fallback_allowed():
-            raise HTTPException(
-                status_code=503,
-                detail="Primary database is unavailable; SQLite fallback is disabled.",
-            ) from pg_err
-        db_path = resolve_db_path()
-        if os.path.exists(db_path):
-            sqlite_url = f"sqlite:///{Path(db_path).as_posix()}"
-            engine = create_engine(sqlite_url)
-            df = pd.read_sql(query, engine)
-            datastore_name = "SQLite embedded (eureka_db.db)"
-        else:
-            raise HTTPException(
-                status_code=500,
-                detail=f"Database connection error: {str(pg_err)}",
-            )
+        with sync_db_context() as session:
+            datastore = "PostgreSQL" if session.get_bind().dialect.name == "postgresql" else "SQLite embedded"
+            rows = _district_totals(session, codes)
+    except SQLAlchemyError as exc:
+        logger.warning("District performance report query failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="District performance data is temporarily unavailable.") from exc
 
-    if df is None or df.empty:
-        raise HTTPException(status_code=404, detail="Table 'media_events' is empty or not seeded.")
+    if not rows:
+        raise HTTPException(status_code=404, detail="No district performance data is available.")
 
-    try:
-        report_data = []
-        for district, group in df.groupby("district"):
-            total_releases = len(group[group["event_type"] == "Press Release"])
-            avg_tat = float(group["turnaround_time_mins"].mean())
-            net_sentiment = float(group["sentiment_score"].mean())
-
-            crisis_tickets = group[group["event_type"] == "Fact-Check Ticket"]
-            resolved_ratio = (
-                float(crisis_tickets["crisis_resolved"].sum() / len(crisis_tickets))
-                if len(crisis_tickets) > 0
-                else 1.0
-            )
-
-            # 100-Point Composite Metric Calculations (TAT removed per meeting changes):
-            # 1. Volume: min(35, (total_releases / 300) * 35)
-            volume_score = min(35.0, (total_releases / 300.0) * 35.0)
-
-            # 2. Media Sentiment: ((NSI + 1.0) / 2) * 35
-            sentiment_score = ((net_sentiment + 1.0) / 2.0) * 35.0
-
-            # 3. Crisis Containment SLA: (Rumors Refuted / Total Rumors) * 30
-            crisis_score = resolved_ratio * 30.0
-
-            total_index = volume_score + sentiment_score + crisis_score
-
-            report_data.append({
-                "district": district,
-                "raw_metrics": {
-                    "total_releases": total_releases,
-                    "net_sentiment": round(net_sentiment, 3),
-                    "crisis_resolution_rate": f"{round(resolved_ratio * 100, 1)}%",
-                },
-                "pillar_scores": {
-                    "volume": round(volume_score, 2),
-                    "sentiment": round(sentiment_score, 2),
-                    "crisis_sla": round(crisis_score, 2),
-                },
-                "total_index": round(total_index, 2),
-            })
-
-        report_data.sort(key=lambda x: x["total_index"], reverse=True)
-        return {
-            "status": "success",
-            "datastore": datastore_name,
-            "evaluated_rows": len(df),
-            "leaderboard": report_data,
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    leaderboard = [_score_row(row) for row in rows]
+    leaderboard.sort(key=lambda item: (item["total_index"] is None, -(item["total_index"] or 0.0)))
+    return {
+        "status": "success",
+        "datastore": datastore,
+        "evaluated_rows": sum(row.records for row in rows),
+        "leaderboard": leaderboard,
+    }

@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from eureka.api.auth import TokenData, get_current_user, require_roles
+from eureka.api.auth import TokenData, get_current_user, require_roles, resolve_division_district_codes
 from eureka.core.config import get_settings
 from eureka.core.database import sync_db_context
 from eureka.core.reference_data import DISTRICTS, DIVISIONS
@@ -51,7 +51,11 @@ class HermesExecuteRequest(BaseModel):
 
 
 class TranslateRequest(BaseModel):
-    text: str = Field(..., description="Raw incident, headline, or claim text in any Indic dialect or English.")
+    text: str = Field(
+        ...,
+        max_length=10_000,
+        description="Raw incident, headline, or claim text in any Indic dialect or English.",
+    )
     source_hint: Optional[str] = "auto"
 
 
@@ -78,14 +82,20 @@ def _allowed_district_codes(user: TokenData) -> List[str]:
     if user.role in (UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK):
         code = _canonical_district_for_user(user)
         return [code] if code else []
-    division = (user.division or "").strip().casefold()
-    division_code = next(
-        (item[0] for item in DIVISIONS if item[0].casefold() == division or item[1].casefold() == division),
-        None,
-    )
-    if not division_code:
+    codes = resolve_division_district_codes(user.division)
+    if not codes:
         raise HTTPException(status_code=403, detail="Division-scoped role is missing a valid division claim.")
-    return [district[0] for district in DISTRICTS if district[1] == division_code]
+    return codes
+
+
+def _limit_to_user_districts(result: Dict[str, Any], user: TokenData) -> Dict[str, Any]:
+    """Drop districts, and the statewide totals built from them, that the user may not read."""
+    if user.role == UserRole.DG_STATE_ADMIN or "districts" not in result:
+        return result
+    allowed = set(_allowed_district_codes(user))
+    districts = [row for row in result["districts"] if row.get("district_code") in allowed]
+    scoped = {key: value for key, value in result.items() if key != "statewide_overview"}
+    return {**scoped, "districts": districts, "total_districts": len(districts)}
 
 
 def _pipeline_response(
@@ -146,21 +156,27 @@ async def get_hermes_health():
 @router.post("/execute", summary="Execute Orchestrated Hermes Autonomous Task")
 async def execute_hermes_task(
     payload: HermesExecuteRequest,
-    current_user: Optional[TokenData] = Depends(get_current_user),
+    current_user: TokenData = Depends(get_current_user),
 ):
     """Runs an orchestrated governance task via Hermes Agent API Server with allowlisted guardrails."""
     orchestrator = get_hermes_orchestrator()
     ctx = payload.context or {}
-    if payload.district_code:
-        ctx["district_code"] = payload.district_code
     if payload.ticket_id:
         ctx["ticket_id"] = payload.ticket_id
-    if current_user:
-        ctx["reviewer_id"] = current_user.username
-        ctx["role"] = current_user.role
+    ctx["reviewer_id"] = current_user.username
+    ctx["role"] = current_user.role
+    district_code = _canonical_district_for_user(
+        current_user, payload.district_code or ctx.get("district_code")
+    )
+    if district_code:
+        ctx["district_code"] = district_code
+    elif current_user.role == UserRole.DIVISION_HEAD:
+        raise HTTPException(status_code=422, detail="district_code is required for division-scoped users.")
 
     try:
         result = orchestrator.run_task(prompt=payload.task, context=ctx)
+        if isinstance(result.get("tool_result"), dict):
+            result["tool_result"] = _limit_to_user_districts(result["tool_result"], current_user)
         return result
     except PermissionError as perm_err:
         raise HTTPException(
@@ -168,10 +184,11 @@ async def execute_hermes_task(
             detail=str(perm_err),
         )
     except Exception as exc:
+        logger.exception("Hermes task execution failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Hermes execution error: {exc}",
-        )
+            detail="Hermes task execution failed.",
+        ) from exc
 
 
 @router.get("/dm-queue/{district_code}", summary="Get Collector's 90-Minute Crisis War Room Queue")
@@ -239,7 +256,7 @@ def get_collector_dm_queue(
 
 
 @router.post("/translate", summary="Direct Indic Translation & Normalization via Gemini Flash")
-def translate_indic_content(payload: TranslateRequest):
+def translate_indic_content(payload: TranslateRequest, current_user: TokenData = Depends(get_current_user)):
     """Direct translation endpoint utilizing Google AI Studio (gemini-flash-latest)."""
     result = translate_and_normalize_indic(payload.text, source_hint=payload.source_hint or "auto")
     return result
@@ -387,7 +404,7 @@ async def get_executive_dossier(
 
 
 @router.get("/stats")
-async def get_hermes_stats():
+async def get_hermes_stats(current_user: TokenData = Depends(get_current_user)):
     """Returns real-time 90-minute SLA adherence statistics aggregated from FactCheckTicket records."""
     try:
         with sync_db_context() as session:
@@ -494,10 +511,12 @@ def get_all_36_districts(
     division: Optional[str] = Query(None, description="Optional division filter e.g. Konkan, Pune, Nashik"),
     include_metrics: bool = Query(True, description="Whether to include live calculated 100-point governance metrics"),
     sort_by: str = Query("composite_index", description="Sorting field: composite_index, display_order, name_en, volume, sentiment, crisis_sla"),
+    current_user: TokenData = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Retrieves authoritative PostgreSQL database records and live governance scores for all 36 Maharashtra districts."""
-    return tool_query_all_36_districts(
+    result = tool_query_all_36_districts(
         division=division,
         include_metrics=include_metrics,
         sort_by=sort_by,
     )
+    return _limit_to_user_districts(result, current_user)

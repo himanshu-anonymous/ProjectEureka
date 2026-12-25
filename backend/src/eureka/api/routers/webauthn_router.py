@@ -12,7 +12,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import create_engine, select, delete
 from sqlalchemy.orm import Session, sessionmaker
@@ -35,12 +35,12 @@ from webauthn.helpers.structs import (
 from webauthn.helpers.cose import COSEAlgorithmIdentifier
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
-from eureka.api.auth import TokenData, create_access_token, get_current_user, normalize_division_claim
+from eureka.api.auth import TokenData, create_access_token, get_current_user, parse_user_role
 from eureka.core.config import get_settings
 from eureka.core.database import is_sqlite_fallback_allowed
 from eureka.models.base import Base
 from eureka.models.entities import WebAuthnCredential
-from eureka.models.enums import UserRole
+from eureka.models.orm import User
 
 logger = logging.getLogger("eureka.auth.webauthn")
 settings = get_settings()
@@ -149,7 +149,6 @@ def parse_challenge_token(token: str, expected_flow: str) -> tuple[bytes, str]:
 
 # Request & Response Schemas
 class RegisterOptionsRequest(BaseModel):
-    username: Optional[str] = None
     display_name: Optional[str] = None
 
 
@@ -183,12 +182,11 @@ class CredentialSummary(BaseModel):
 @router.post("/register-options")
 def get_register_options(
     req: RegisterOptionsRequest,
-    current_user: Optional[TokenData] = Depends(lambda: None),
+    current_user: TokenData = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Generate WebAuthn registration options for platform biometric face lock."""
-    # Resolve user
-    user_id = req.username or (current_user.username if current_user else "dg_admin")
+    user_id = current_user.username
     display_name = req.display_name or user_id
 
     # Exclude already registered credentials for this user
@@ -240,10 +238,13 @@ def get_register_options(
 @router.post("/verify-registration")
 def verify_registration(
     req: VerifyRegistrationRequest,
+    current_user: TokenData = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Verify WebAuthn attestation response and persist credential public key."""
     expected_challenge, user_id = parse_challenge_token(req.challenge_token, "registration")
+    if user_id != current_user.username:
+        raise HTTPException(status_code=403, detail="This registration belongs to another account.")
     allowed_origins = get_allowed_origins()
 
     try:
@@ -258,8 +259,8 @@ def verify_registration(
         logger.warning(f"WebAuthn registration verification failed: {exc}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Biometric registration verification failed: {str(exc)}",
-        )
+            detail="Biometric registration verification failed.",
+        ) from exc
 
     cred_id_str = bytes_to_base64url(verified.credential_id)
     pub_key_str = bytes_to_base64url(verified.credential_public_key)
@@ -270,12 +271,10 @@ def verify_registration(
     ).scalar_one_or_none()
 
     if existing:
-        existing.public_key = pub_key_str
-        existing.sign_count = verified.sign_count
-        existing.label = req.label or existing.label
-        existing.last_used_at = datetime.now(timezone.utc)
-    else:
-        new_cred = WebAuthnCredential(
+        raise HTTPException(status_code=409, detail="This authenticator is already registered.")
+
+    db.add(
+        WebAuthnCredential(
             user_id=user_id,
             credential_id=cred_id_str,
             public_key=pub_key_str,
@@ -283,8 +282,7 @@ def verify_registration(
             label=req.label or "Face ID / Windows Hello",
             created_at=datetime.now(timezone.utc),
         )
-        db.add(new_cred)
-
+    )
     db.commit()
 
     return {
@@ -359,7 +357,7 @@ def verify_login(
         select(WebAuthnCredential).where(WebAuthnCredential.credential_id == raw_cred_id)
     ).scalar_one_or_none()
 
-    if not cred_record:
+    if not cred_record or cred_record.user_id != token_user_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Biometric credential not registered on this device or account.",
@@ -379,29 +377,24 @@ def verify_login(
         logger.warning(f"WebAuthn assertion verification failed: {exc}")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Biometric face verification rejected: {str(exc)}",
-        )
+            detail="Biometric face verification rejected.",
+        ) from exc
+
+    user_id = cred_record.user_id
+    account = db.execute(select(User).where(User.username == user_id)).scalar_one_or_none()
+    if account is None or not account.is_active or account.is_placeholder:
+        raise HTTPException(status_code=403, detail="This account is not enabled for biometric sign-in.")
+    try:
+        role = parse_user_role(account.role)
+    except ValueError as exc:
+        raise HTTPException(status_code=403, detail="This account has no recognised role.") from exc
+    district_code = account.district_code
+    division = account.division_code
 
     # Update sign count & last used
     cred_record.sign_count = verified.new_sign_count
     cred_record.last_used_at = datetime.now(timezone.utc)
     db.commit()
-
-    # Determine user role from username
-    user_id = cred_record.user_id
-    role = UserRole.DG_STATE_ADMIN
-    district_code = None
-    division = None
-
-    if "collector" in user_id.lower():
-        role = UserRole.DISTRICT_COLLECTOR
-        district_code = "MH-12"
-    elif "dio" in user_id.lower():
-        role = UserRole.DIO_DESK
-        district_code = "MH-12"
-    elif "director" in user_id.lower() or "division" in user_id.lower():
-        role = UserRole.DIVISION_HEAD
-        division = normalize_division_claim(None, role, username=user_id) or "Konkan"
 
     access_token = create_access_token(
         username=user_id,
@@ -429,10 +422,11 @@ def verify_login(
 # ---------------------------------------------------------------------------
 @router.get("/credentials")
 def list_credentials(
-    username: str = Query(default="dg_admin"),
+    current_user: TokenData = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """List registered WebAuthn authenticators for the user."""
+    """List the signed-in user's WebAuthn authenticators."""
+    username = current_user.username
     creds = db.execute(
         select(WebAuthnCredential).where(WebAuthnCredential.user_id == username)
     ).scalars().all()
@@ -460,12 +454,14 @@ def list_credentials(
 @router.delete("/credentials/{credential_id}")
 def delete_credential(
     credential_id: str,
+    current_user: TokenData = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Deregister a biometric authenticator."""
+    """Deregister one of the signed-in user's authenticators."""
     cred = db.execute(
         select(WebAuthnCredential).where(
-            (WebAuthnCredential.id == credential_id) | (WebAuthnCredential.credential_id == credential_id)
+            WebAuthnCredential.user_id == current_user.username,
+            (WebAuthnCredential.id == credential_id) | (WebAuthnCredential.credential_id == credential_id),
         )
     ).scalar_one_or_none()
 
