@@ -52,6 +52,7 @@ from eureka.processor.onnx_reranker import (
 logger = logging.getLogger("eureka.copilot.hybrid_retriever")
 
 RRF_K = 60
+LEXICAL_SCAN_CAP = 500
 DEFAULT_RRF_WEIGHTS: Dict[str, float] = {
     "dense": 1.0,
     "lexical": 1.0,
@@ -413,7 +414,7 @@ def _retrieve_channel_lexical(
                         event_match,
                     )
                     .order_by(event_rank.desc(), CanonicalEvent.last_updated_at.desc())
-                    .limit(limit)
+                    .limit(LEXICAL_SCAN_CAP)
                 )
                 for event, fts_rank in session.execute(event_stmt).all():
                     d_code = normalize_district_code(event.district_code or "")
@@ -464,7 +465,7 @@ def _retrieve_channel_lexical(
                         ticket_match,
                     )
                     .order_by(ticket_rank.desc(), FactCheckTicket.updated_at.desc())
-                    .limit(limit)
+                    .limit(LEXICAL_SCAN_CAP)
                 )
                 for ticket, event, fts_rank in session.execute(ticket_stmt).all():
                     d_code = normalize_district_code(event.district_code or "")
@@ -490,8 +491,6 @@ def _retrieve_channel_lexical(
                 mode = "ok:postgresql_fts"
             else:
                 # SQLite / offline dialect fallback using strict RBAC SQL filters + ILIKE + Python overlap
-                scan_cap = min(max(limit * 5, 50), 150)
-
                 event_stmt = select(CanonicalEvent).where(
                     CanonicalEvent.status == _APPROVED,
                     CanonicalEvent.verification_status == _VERIFIED,
@@ -511,7 +510,7 @@ def _retrieve_channel_lexical(
                         )
                     )
                 for event in (
-                    session.execute(event_stmt.order_by(CanonicalEvent.last_updated_at.desc()).limit(scan_cap))
+                    session.execute(event_stmt.order_by(CanonicalEvent.last_updated_at.desc()).limit(LEXICAL_SCAN_CAP))
                     .scalars()
                     .all()
                 ):
@@ -565,7 +564,7 @@ def _retrieve_channel_lexical(
                         )
                     )
                 for ticket, event in session.execute(
-                    ticket_stmt.order_by(FactCheckTicket.updated_at.desc()).limit(scan_cap)
+                    ticket_stmt.order_by(FactCheckTicket.updated_at.desc()).limit(LEXICAL_SCAN_CAP)
                 ).all():
                     d_code = normalize_district_code(event.district_code or "")
                     if not d_code or d_code not in allowed_set:
