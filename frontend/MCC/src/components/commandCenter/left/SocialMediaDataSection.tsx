@@ -80,7 +80,7 @@ export const SocialMediaDataSection: React.FC = () => {
           <MaterialIcon name="share" size="md" className="text-gov-primary" />
           <div>
             <h4 className="text-xs font-bold text-gov-primary">Social Media Ingestion & Velocity</h4>
-            <p className="text-[10px] text-slate-500">Real-Time Viral Sentiment & Velocity</p>
+            <p className="text-[10px] text-slate-500">Viral Sentiment & Velocity</p>
           </div>
         </div>
         <span className="text-xs font-mono font-medium text-slate-500 whitespace-nowrap">

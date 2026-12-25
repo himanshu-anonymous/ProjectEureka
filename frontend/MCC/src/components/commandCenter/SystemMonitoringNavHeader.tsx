@@ -11,6 +11,7 @@ import {
   ArrowRightIcon,
   ArrowDownTrayIcon,
 } from '@heroicons/react/20/solid';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
 import { useDashboardStore } from '@/stores/dashboardStore';
 
 interface NavTabItem {
@@ -22,16 +23,7 @@ interface NavTabItem {
 
 export const SystemMonitoringNavHeader: React.FC = React.memo(() => {
   const pathname = usePathname();
-  const { language, setToast } = useDashboardStore();
-
-  const handleExport = () => {
-    setToast({
-      type: 'success',
-      message: language === 'mr'
-        ? 'माहिती व ऑडिट नोंदी यशस्वीरित्या निर्यात केल्या.'
-        : 'Infrastructure audit & telemetry logs exported successfully (CSV/JSON).',
-    });
-  };
+  const { language } = useDashboardStore();
 
   const tabs: NavTabItem[] = [
     {
@@ -129,15 +121,10 @@ export const SystemMonitoringNavHeader: React.FC = React.memo(() => {
             SLA: 99.98%
           </div>
 
-          <button
-            type="button"
-            onClick={handleExport}
-            className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
-            title="Export Infrastructure & Audit Dossier"
-          >
+          <NotConnectedButton className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white flex items-center gap-1.5 transition-colors shadow-xs">
             <ArrowDownTrayIcon className="w-3.5 h-3.5 shrink-0" />
             <span>{language === 'mr' ? 'निर्यात' : 'Export'}</span>
-          </button>
+          </NotConnectedButton>
         </div>
       </div>
     </div>

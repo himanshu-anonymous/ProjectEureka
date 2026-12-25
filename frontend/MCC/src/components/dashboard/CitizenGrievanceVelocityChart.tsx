@@ -3,6 +3,7 @@
 import React, { useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useDashboardStore } from '@/stores/dashboardStore';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 
 const ReactECharts = dynamic(() => import('echarts-for-react'), { ssr: false });
 
@@ -147,9 +148,7 @@ export const CitizenGrievanceVelocityChart: React.FC = () => {
             {language === 'mr' ? 'नागरी तक्रार निवारण व चॅनेल वेग' : 'Citizen Grievance & Intake Velocity'}
           </h4>
         </div>
-        <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-          97.4% Avg
-        </span>
+        <SampleDataBadge />
       </div>
 
       <div className="h-44 w-full pt-1">

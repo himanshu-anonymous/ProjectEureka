@@ -89,7 +89,7 @@ export const AccidentHoverDetail: React.FC<AccidentHoverDetailProps> = ({
                 {isAccident ? (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 uppercase tracking-wider text-[10px]">
                     <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" />
-                    {language === 'mr' ? 'थेट अपघात व नागरी मदत' : 'Live Accident & Rescue'}
+                    {language === 'mr' ? 'अपघात व नागरी मदत' : 'Accident & Rescue'}
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 uppercase tracking-wider text-[10px]">
@@ -150,7 +150,7 @@ export const AccidentHoverDetail: React.FC<AccidentHoverDetailProps> = ({
 
                 <div className="bg-emerald-950/50 border border-emerald-800/60 rounded p-1.5">
                   <span className="text-[10px] text-emerald-300 block font-semibold">{language === 'mr' ? 'जीवितहानी' : 'Fatalities'}</span>
-                  <strong className="text-sm font-mono text-emerald-400">{people.fatalities} (Zero)</strong>
+                  <strong className="text-sm font-mono text-emerald-400">{people.fatalities}</strong>
                 </div>
               </div>
 
@@ -219,7 +219,7 @@ export const AccidentHoverDetail: React.FC<AccidentHoverDetailProps> = ({
               <span className="text-slate-400">
                 {language === 'mr' ? 'माहिती पडताळणी व अधिकृत स्रोत:' : 'Source Verification & Validation:'}
               </span>
-              <span className="text-emerald-400 font-mono font-semibold">100% Verified</span>
+              <span className="text-slate-300 font-semibold">{incident.verificationStatus}</span>
             </div>
 
             {/* If Fake News or Debunked, clearly show status and supporting evidence */}

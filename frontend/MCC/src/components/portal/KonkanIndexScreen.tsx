@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { CoreOperationalSwitchDeck } from '@/components/commandCenter/CoreOperationalSwitchDeck';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { EmergencyAlert } from '@/components/zones/EmergencyAlert/EmergencyAlert';
 import { OCRFeed } from '@/components/zones/OCRFeed/OCRFeed';
@@ -14,7 +15,6 @@ import {
   ShieldCheckIcon,
   ArrowTrendingUpIcon,
   ArrowTrendingDownIcon,
-  ExclamationTriangleIcon,
 } from '@heroicons/react/20/solid';
 
 export const KonkanIndexScreen: React.FC = () => {
@@ -102,6 +102,7 @@ export const KonkanIndexScreen: React.FC = () => {
       <CoreOperationalSwitchDeck currentActive="konkan-index" />
 
       {/* 2. Top KPI Ribbon (4 Ribbon Counters) */}
+      <SampleDataBadge size="sm" />
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Total Releases */}
         <div className="bg-white rounded-xl border border-slate-200/90 p-4 shadow-2xs space-y-1">
@@ -190,9 +191,7 @@ export const KonkanIndexScreen: React.FC = () => {
                     : '4 Pillars: Volume (25) + Speed/TAT (25) + Sentiment (25) + Crisis SLA (25)'}
                 </p>
               </div>
-              <span className="text-xs font-mono px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
-                Pilot · 5 Districts
-              </span>
+              <SampleDataBadge />
             </div>
 
             <div className="overflow-x-auto">
@@ -356,10 +355,7 @@ export const KonkanIndexScreen: React.FC = () => {
                     : 'Deductions from the 25-point benchmark per pillar across pilot districts'}
                 </p>
               </div>
-              <span className="text-xs font-mono text-rose-700 bg-rose-50 px-2.5 py-1 rounded-lg border border-rose-200 font-semibold flex items-center gap-1">
-                <ExclamationTriangleIcon className="w-3.5 h-3.5" />
-                Sindhudurg Volume Gap: -9.08 pts
-              </span>
+              <SampleDataBadge />
             </div>
 
             {/* Visual Bar Comparison */}
@@ -428,10 +424,10 @@ export const KonkanIndexScreen: React.FC = () => {
             className="min-h-[440px] shadow-sm"
           />
 
-          {/* Emergency Alerts & Live Rumors */}
+          {/* Emergency Alerts */}
           <EmergencyAlert />
 
-          {/* Live Ingestion Stream (OCR Feed) */}
+          {/* Clippings (OCR Feed) */}
           <OCRFeed />
         </div>
       </div>

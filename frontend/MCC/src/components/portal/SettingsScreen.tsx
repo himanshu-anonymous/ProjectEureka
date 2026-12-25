@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 
@@ -18,16 +19,6 @@ export const SettingsScreen: React.FC = () => {
   const [defaultDivision, setDefaultDivision] = useState<string>('all');
   const [showNumbersOnLoad, setShowNumbersOnLoad] = useState<boolean>(true);
   const [showHighwaysOnLoad, setShowHighwaysOnLoad] = useState<boolean>(true);
-
-  const handleSaveSettings = () => {
-    setToast({
-      message:
-        language === 'mr'
-          ? 'प्रणाली संरचना व सेटिंग्ज यशस्वीरित्या जतन करण्यात आल्या.'
-          : 'Institutional settings and governance preferences saved successfully.',
-      type: 'success',
-    });
-  };
 
   const handleResetDefaults = () => {
     setNumeralsStyle('standard');
@@ -72,13 +63,10 @@ export const SettingsScreen: React.FC = () => {
           >
             {language === 'mr' ? 'डीफॉल्ट' : 'Reset'}
           </button>
-          <button
-            onClick={handleSaveSettings}
-            className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
-          >
+          <NotConnectedButton className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-2xs">
             <MaterialIcon name="check" size="xs" />
             <span>{language === 'mr' ? 'जतन करा' : 'Save Changes'}</span>
-          </button>
+          </NotConnectedButton>
         </div>
       </div>
 
@@ -426,8 +414,8 @@ export const SettingsScreen: React.FC = () => {
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 {language === 'mr'
-                  ? 'डिजिटल स्वाक्षरी प्रमाणपत्र आणि शासकीय मंजुरी अधिकार पडताळणी.'
-                  : 'Verified cryptographic identity token and administrative tier clearance.'}
+                  ? 'सध्या साइन इन केलेले अधिकारी आणि त्यांची भूमिका.'
+                  : 'The signed-in officer and their role.'}
               </p>
             </div>
 

@@ -141,7 +141,7 @@ export const TVChannelDataSection: React.FC = () => {
         <div className="flex items-center justify-between text-[10px] text-slate-500 mb-0.5">
           <span className="uppercase font-mono flex items-center gap-1.5 font-semibold text-slate-700">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
-            {language === 'mr' ? 'थेट इलेक्ट्रॉनिक संनियंत्रण • एबीपी माझा' : 'Live Electronic Monitor • ABP Majha'}
+            {language === 'mr' ? 'नमुना इलेक्ट्रॉनिक संनियंत्रण • एबीपी माझा' : 'Sample Electronic Monitor • ABP Majha'}
           </span>
           <span className="font-mono text-emerald-700 font-bold">
             {language === 'mr' ? '७४% सकारात्मक सूर' : '74% Pos Tone'}

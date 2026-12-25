@@ -7,6 +7,7 @@ import {
   LockClosedIcon,
   InformationCircleIcon,
 } from '@heroicons/react/20/solid';
+import { displayValue } from '@/lib/displayValue';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import {
   fetchStgnnRiskForecast,
@@ -78,12 +79,14 @@ export const StgnnRiskForecastPanel: React.FC = () => {
     void loadForecast(false);
   }, [loadForecast]);
 
+  const isUnavailable = forecast?.source_status === 'unavailable';
+
   const scopedRows = useMemo(() => {
-    const base = forecast?.district_risk_matrix || [];
+    const base = isUnavailable ? [] : forecast?.district_risk_matrix || [];
     const rbacFiltered = filterStgnnMatrixByScope(base, scope);
     if (tierFilter === 'ALL') return rbacFiltered;
     return rbacFiltered.filter((row) => String(row.risk_level).toUpperCase() === tierFilter);
-  }, [forecast?.district_risk_matrix, scope, tierFilter]);
+  }, [forecast?.district_risk_matrix, isUnavailable, scope, tierFilter]);
 
   const riskBadgeClass = (level: string) => {
     switch (level.toUpperCase()) {
@@ -100,7 +103,7 @@ export const StgnnRiskForecastPanel: React.FC = () => {
 
   const provenanceLabel = forecast?.provenance || 'unavailable';
   const provenanceTone =
-    provenanceLabel === 'unavailable'
+    provenanceLabel === 'unavailable' || forecast?.source_status !== 'live'
       ? 'bg-amber-100 text-amber-900 border-amber-300'
       : provenanceLabel === 'local_onnx' || provenanceLabel === 'live_temporal_db'
       ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
@@ -108,7 +111,7 @@ export const StgnnRiskForecastPanel: React.FC = () => {
 
   return (
     <section
-      aria-label={language === 'mr' ? 'STGNN ३६-जिल्हा जोखीम अंदाज' : 'Live STGNN 36-District Risk Forecast'}
+      aria-label={language === 'mr' ? 'STGNN ३६-जिल्हा जोखीम अंदाज' : 'STGNN 36-District Risk Forecast'}
       className="bg-white border border-slate-200/90 border-t-2 border-t-indigo-600 rounded-xl shadow-2xs overflow-hidden flex flex-col"
     >
       <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
@@ -118,7 +121,7 @@ export const StgnnRiskForecastPanel: React.FC = () => {
             <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
               {language === 'mr'
                 ? 'STGNN ३६-जिल्हा प्रसार जोखीम अंदाज (६ तास)'
-                : 'Live STGNN 36-District Risk Forecast (6h Horizon)'}
+                : 'STGNN 36-District Risk Forecast (6h Horizon)'}
             </h3>
             <p className="text-[11px] text-slate-500">
               Eureka-A3TGCN spatio-temporal diffusion matrix ·{' '}
@@ -140,7 +143,7 @@ export const StgnnRiskForecastPanel: React.FC = () => {
             data-testid="stgnn-provenance-badge"
             className={`px-2 py-0.5 rounded border text-[11px] font-mono font-bold ${provenanceTone}`}
           >
-            provenance: {provenanceLabel}
+            provenance: {provenanceLabel} · {forecast?.source_status || 'unavailable'}
           </span>
 
           <select
@@ -169,7 +172,7 @@ export const StgnnRiskForecastPanel: React.FC = () => {
       </div>
 
       {/* 5-Zone Summary Strip if returned by backend */}
-      {forecast?.dgipr_5_zone_summary && (
+      {!isUnavailable && forecast?.dgipr_5_zone_summary && (
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 p-3 border-b border-slate-100 bg-slate-50/50">
           {Object.entries(forecast.dgipr_5_zone_summary).map(([zone, score]) => (
             <div key={zone} className="p-2 rounded-lg bg-white border border-slate-200 text-xs">
@@ -229,6 +232,12 @@ export const StgnnRiskForecastPanel: React.FC = () => {
           </div>
         )}
 
+        {!loading && isUnavailable && !forecast?.rsi_gap && (
+          <p role="status" className="py-5 text-center text-xs text-slate-600">
+            {language === 'mr' ? 'थेट अंदाज सध्या उपलब्ध नाही.' : 'No live forecast is available right now.'}
+          </p>
+        )}
+
         {loading && (
           <div className="py-5 text-center text-xs text-slate-500">
             {language === 'mr' ? 'STGNN अंदाज लोड होत आहे…' : 'Querying STGNN spatio-temporal risk forecast…'}
@@ -267,9 +276,9 @@ export const StgnnRiskForecastPanel: React.FC = () => {
                     <td className="py-1.5 px-2 font-mono font-bold text-slate-900">
                       {Number(row.risk_score).toFixed(3)}
                     </td>
-                    <td className="py-1.5 px-2 font-mono text-slate-700">{row.forecasted_volume_6h}</td>
+                    <td className="py-1.5 px-2 font-mono text-slate-700">{displayValue(row.forecasted_volume_6h, language)}</td>
                     <td className="py-1.5 pl-2 text-right font-mono text-slate-700">
-                      {row.forecasted_rumors_6h}
+                      {displayValue(row.forecasted_rumors_6h, language)}
                     </td>
                   </tr>
                 ))}

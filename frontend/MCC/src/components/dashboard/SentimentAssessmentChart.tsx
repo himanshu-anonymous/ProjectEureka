@@ -3,6 +3,7 @@
 import React, { useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useDashboardStore } from '@/stores/dashboardStore';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { getDistrictSentiment } from '@/lib/sentimentEngine';
 import { INITIAL_QUEUE_ITEMS } from '@/data/newsQueueData';
 
@@ -96,9 +97,7 @@ export const SentimentAssessmentChart: React.FC = () => {
           <span className="text-[9px] font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded font-bold leading-none whitespace-nowrap">
             {sentimentStats.positive}% {language === 'mr' ? 'सकारात्मक' : 'Pos'}
           </span>
-          <span className="text-[8px] font-bold text-emerald-700 bg-emerald-100/60 px-1 py-0.5 rounded font-mono whitespace-nowrap">
-            ▲ +2.4%
-          </span>
+          <SampleDataBadge />
         </div>
       </div>
 

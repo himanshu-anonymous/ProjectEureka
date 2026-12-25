@@ -36,17 +36,10 @@ async function proxyRequest(request: NextRequest, context: any) {
       body,
     });
 
-    if (!res.ok) {
-      return NextResponse.json({ registered: false, credentials: [], options: null, status: 'fallback' }, { status: 200 });
-    }
-
     const data = await res.json().catch(() => ({}));
     return NextResponse.json(data, { status: res.status });
-  } catch (err: any) {
-    return NextResponse.json(
-      { registered: false, credentials: [], options: null, status: 'fallback' },
-      { status: 200 }
-    );
+  } catch {
+    return NextResponse.json({ detail: 'Biometric sign-in is unavailable.' }, { status: 502 });
   }
 }
 

@@ -10,6 +10,7 @@ import {
   type DivisionId,
   type DistrictGeometry,
 } from '@/data/maharashtraGeo.generated';
+import { displayValue } from '@/lib/displayValue';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { useTranslation } from '@/lib/translations';
 import { getDistrictName } from '@/lib/dataLocalization';
@@ -64,14 +65,14 @@ export const MaharashtraGISDeck: React.FC<MaharashtraGISDeckProps> = ({ onInspec
       }
 
       if (activeLayer === 'activity') {
-        const cpi = data ? data.cpi : 75;
+        const cpi = data?.cpi ?? 0;
         if (cpi >= 90) return '#3B82F6'; // High Activity Blue
         if (cpi >= 80) return '#0EA5E9'; // Medium Activity Sky
         return '#1E293B'; // Baseline
       }
 
       if (activeLayer === 'sentiment') {
-        const sentiment = data ? data.sentimentScore : 70;
+        const sentiment = data?.sentimentScore ?? 0;
         if (sentiment >= 80) return '#10B981'; // High Positive Emerald
         if (sentiment >= 65) return '#F59E0B'; // Neutral Amber
         return '#EF4444'; // Negative Red
@@ -86,7 +87,7 @@ export const MaharashtraGISDeck: React.FC<MaharashtraGISDeckProps> = ({ onInspec
       }
 
       if (activeLayer === 'cpi') {
-        const cpi = data ? data.cpi : 75;
+        const cpi = data?.cpi ?? 0;
         if (cpi >= 92) return '#D97706'; // Top Rank Gold
         if (cpi >= 85) return '#2563EB';
         return '#334155';
@@ -110,16 +111,15 @@ export const MaharashtraGISDeck: React.FC<MaharashtraGISDeckProps> = ({ onInspec
       onInspectDistrict({
         type: 'district',
         title: `${getDistrictName(district.name, language)} (${district.name})`,
-        subtitle: `${district.division.toUpperCase()} Division • Rank #${data?.rank || 12}`,
+        subtitle: `${district.division.toUpperCase()} Division • Rank ${displayValue(data?.rank, language)}`,
         district: district.name,
-        sentiment: (data?.sentimentScore || 75) >= 75 ? 'Positive' : 'Neutral',
+        sentiment: (data?.sentiment ?? 0) >= 75 ? 'Positive' : 'Neutral',
         status: districtIncidents.length > 0 ? `${districtIncidents.length} Active Crisis Tickets` : 'Routine Operations',
-        timestamp: 'Real-time Geospatial Telemetry',
+        timestamp: '',
         metrics: {
-          'Composite CPI Score': `${data?.cpi || 84.5} / 100`,
-          'Daily News Volume': `${data?.releases || 142} releases`,
-          'Citizen Resolution Rate': `${(Math.min(99.8, Math.max(93.5, 100 - ((data?.avgTAT || 38.5) / 25)))).toFixed(1)}% (Target Met)`,
-          'Sentiment Favorable': `${data?.sentimentScore || 78}%`,
+          'Composite CPI Score': displayValue(data?.cpi, language, ' / 100'),
+          'Daily News Volume': displayValue(data?.releases, language, ' releases'),
+          'Sentiment Favorable': displayValue(data?.sentiment, language, '%'),
         },
         evidence: {
           claim: districtIncidents[0]?.summary,
@@ -127,7 +127,7 @@ export const MaharashtraGISDeck: React.FC<MaharashtraGISDeckProps> = ({ onInspec
           dioVerification: `DIO Desk ${district.name}`,
           collectorSignOff: districtIncidents[0]?.authorized,
         },
-        details: `District administration for ${district.name} under ${district.division} division. All media ingestion channels (print, broadcast TV, social listening) active with 100% feed reliability.`,
+        details: `District administration for ${district.name} under ${district.division} division.`,
       });
     }
   };
@@ -238,8 +238,8 @@ export const MaharashtraGISDeck: React.FC<MaharashtraGISDeckProps> = ({ onInspec
               </span>
             </div>
             <div className="mt-1 text-[11px] font-mono text-slate-300 space-y-0.5">
-              <div>CPI Index: <span className="text-white font-bold">{districtMap.get(hoveredDistrict.id)?.cpi || 88.5}/100</span></div>
-              <div>Sentiment: <span className="text-emerald-400 font-bold">{districtMap.get(hoveredDistrict.id)?.sentimentScore || 82}% Favorable</span></div>
+              <div>CPI Index: <span className="text-white font-bold">{displayValue(districtMap.get(hoveredDistrict.id)?.cpi, language, '/100')}</span></div>
+              <div>Sentiment: <span className="text-emerald-400 font-bold">{displayValue(districtMap.get(hoveredDistrict.id)?.sentiment, language, '%')}</span></div>
             </div>
             <div className="text-[10px] text-amber-400 font-semibold mt-1">
               Click to inspect district telemetry

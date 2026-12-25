@@ -1,10 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isDemoDataEnabled } from '@/lib/demoMode';
 import { getSessionUser } from '@/lib/sessionUser';
 import { getServerNewsQueue, addServerNewsItem } from '@/lib/serverData';
 import { NewsQueueItem } from '@/types/dashboard';
 
+const NOT_CONNECTED = 'The news queue is not connected to a live source yet.';
+
 export async function GET(request: NextRequest) {
   try {
+    if (!(await getSessionUser(request))) {
+      return NextResponse.json({ success: false, source: 'unavailable', data: [], message: 'Please sign in.' }, { status: 401 });
+    }
+    if (!isDemoDataEnabled()) {
+      return NextResponse.json({ success: false, source: 'unavailable', data: [], message: NOT_CONNECTED }, { status: 503 });
+    }
     const { searchParams } = request.nextUrl;
     const district = searchParams.get('district') || undefined;
     const sentiment = searchParams.get('sentiment') || undefined;
@@ -23,6 +32,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      source: 'demo',
       total: totalCount,
       page,
       limit,
@@ -41,6 +51,9 @@ export async function POST(request: NextRequest) {
   try {
     if (!(await getSessionUser(request))) {
       return NextResponse.json({ success: false, message: 'Please sign in.' }, { status: 401 });
+    }
+    if (!isDemoDataEnabled()) {
+      return NextResponse.json({ success: false, source: 'unavailable', message: NOT_CONNECTED }, { status: 503 });
     }
     const body = await request.json();
     const now = new Date();
@@ -75,7 +88,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: 'News item ingested successfully.',
+      source: 'demo',
+      message: 'Added to the sample queue only.',
       data: newItem,
     });
   } catch (error) {

@@ -32,7 +32,7 @@ export const ThreeColumnDashboard: React.FC = () => {
 
   return (
     <div className="w-full h-full max-w-[1860px] mx-auto flex flex-col gap-0.5 p-0.5 bg-[#f4f6fa] select-none overflow-hidden">
-      {/* 0. PROMINENT TOP-OF-DASHBOARD REAL-TIME HEADLINE SCROLL TICKER (Broadcast Red, Zero-Jitter) */}
+      {/* 0. PROMINENT TOP-OF-DASHBOARD HEADLINE SCROLL TICKER (Broadcast Red, Zero-Jitter) */}
       <div className="w-full shrink-0">
         <BreakingNewsTicker speedSeconds={85} />
       </div>
@@ -40,14 +40,14 @@ export const ThreeColumnDashboard: React.FC = () => {
       {/* 1. PERSPECTIVE SWITCHER TABS & VIEWPORT CONTROLS (Compact Executive Bar) */}
       <div className="shrink-0 flex items-center justify-between flex-wrap gap-1 w-full bg-white px-1.5 py-0 rounded-md border border-slate-200/90 shadow-2xs min-h-[22px]">
         <div className="flex items-center gap-1">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="w-1.5 h-1.5 rounded-full bg-gov-primary" />
           <h2 className="text-[9px] font-bold text-gov-primary uppercase tracking-wider">
             {language === 'mr' ? 'कमांड सेंटर (३-स्तंभ कार्यक्षेत्र)' : 'Command Center (3-Column Workspace)'}
           </h2>
           <span className="text-[8.5px] font-semibold text-slate-600 font-mono bg-slate-100 border border-slate-200 px-1 py-0.2 rounded shadow-2xs">
             {selectedDistrictId && selectedDistrictId !== 'all'
               ? `${selectedDistrictId.charAt(0).toUpperCase() + selectedDistrictId.slice(1)} District Telemetry`
-              : (language === 'mr' ? 'सर्व ३६ जिल्हे थेट' : 'Statewide 36 Districts Live')}
+              : (language === 'mr' ? 'सर्व ३६ जिल्हे' : 'Statewide 36 Districts')}
           </span>
           {selectedDistrictId && selectedDistrictId !== 'all' && (
             <button
@@ -157,7 +157,7 @@ export const ThreeColumnDashboard: React.FC = () => {
                     <span className="w-1.5 h-1.5 rounded-full bg-gov-primary" />
                     <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
                       {centerTab === 'map'
-                        ? (language === 'mr' ? '३६ जिल्हे थेट GIS नकाशा' : '36-District Live GIS Map')
+                        ? (language === 'mr' ? '३६ जिल्हे GIS नकाशा' : '36-District GIS Map')
                         : centerTab === 'leaderboard'
                         ? (language === 'mr' ? '३६ जिल्हे क्रमवारी तक्ता' : '36-District Roster Table')
                         : centerTab === 'score'
@@ -244,9 +244,9 @@ export const ThreeColumnDashboard: React.FC = () => {
               <div className="bg-white rounded-lg shadow-2xs border border-slate-200/80 border-t-2 border-t-rose-600 hover:shadow-md transition-shadow flex-[1_1_55%] min-h-0 flex flex-col overflow-hidden">
                 <div className="px-2 py-1 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between flex-wrap gap-1 shrink-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
                     <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                      {language === 'mr' ? 'थेट माहिती व प्रक्षेपण' : 'Live Media & Intel'}
+                      {language === 'mr' ? 'माध्यम व प्रक्षेपण' : 'Media & Intel'}
                     </span>
                   </div>
 
@@ -258,7 +258,7 @@ export const ThreeColumnDashboard: React.FC = () => {
                         mediaTab === 'stream' ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      {language === 'mr' ? 'थेट व्हिडिओ' : 'Live Stream'}
+                      {language === 'mr' ? 'व्हिडिओ' : 'Video'}
                     </button>
                     <button
                       type="button"

@@ -3,6 +3,7 @@
 import React, { useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useDashboardStore } from '@/stores/dashboardStore';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 
 const ReactECharts = dynamic(() => import('echarts-for-react'), { ssr: false });
 
@@ -113,9 +114,7 @@ export const DepartmentResolutionChart: React.FC = () => {
             {language === 'mr' ? 'विभागीय निवारण व एसएलए कामगिरी' : 'Departmental SLA & Resolution'}
           </h4>
         </div>
-        <span className="text-[10px] font-mono text-purple-700 bg-purple-50 border border-purple-200 px-2 py-0.5 rounded font-bold">
-          Avg 96.1% SLA
-        </span>
+        <SampleDataBadge />
       </div>
       <div className="h-48 w-full pt-2">
         <ReactECharts option={chartOption} style={{ height: '100%', width: '100%' }} />

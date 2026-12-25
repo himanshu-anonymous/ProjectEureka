@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { IncidentData } from '@/types/dashboard';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { useTranslation } from '@/lib/translations';
 import {
@@ -27,12 +28,15 @@ import { AccidentHoverDetail } from './AccidentHoverDetail';
 interface PrimaryIncidentCardProps {
   incident: IncidentData;
   canAuthorize: boolean;
+  /** Sign-off exists for sample incidents only; live tickets have no backend action yet. */
+  isSample: boolean;
   onAuthorize: (id: string) => void;
 }
 
 export const PrimaryIncidentCard: React.FC<PrimaryIncidentCardProps> = ({
   incident,
   canAuthorize,
+  isSample,
   onAuthorize,
 }) => {
   const pathname = usePathname();
@@ -62,7 +66,6 @@ export const PrimaryIncidentCard: React.FC<PrimaryIncidentCardProps> = ({
   const localizedSource = getLocalizedChannel(incident.source, language);
   const localizedStatus = incident.verificationStatus;
 
-  const defaultUrl = incident.url || 'https://x.com/MahaDGIPR';
 
   // Shared Inline Citation Trail (No pill boxes, middot-separated)
   const renderCoverageSources = (iconSize = 'w-3 h-3') => {
@@ -97,7 +100,6 @@ export const PrimaryIncidentCard: React.FC<PrimaryIncidentCardProps> = ({
     if (!showEvidence) return null;
     const evidence = incident.verificationEvidence;
     const accident = incident.accidentDetails;
-    const people = incident.peopleAffected;
 
     return (
       <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg text-xs space-y-2 mt-2">
@@ -106,12 +108,9 @@ export const PrimaryIncidentCard: React.FC<PrimaryIncidentCardProps> = ({
             <ServerStackIcon className="w-4 h-4 text-gov-primary shrink-0" />
             <span>
               {incident.incidentType === 'Accident'
-                ? (language === 'mr' ? 'थेट अपघात व नागरी मदत दूरमिती पुरावा' : 'Accident & Relief Telemetry Verification')
+                ? (language === 'mr' ? 'अपघात व नागरी मदत पुरावा' : 'Accident & Relief Telemetry Verification')
                 : (language === 'mr' ? 'तथ्य पडताळणी व स्त्रोत पुरावा' : 'Source Verification & Fact-Check Audit')}
             </span>
-          </span>
-          <span className="text-xs font-mono text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 whitespace-nowrap">
-            {language === 'mr' ? 'विश्वसनीयता: १००% प्रमाणित' : 'Verification: 100% Validated'}
           </span>
         </div>
 
@@ -149,9 +148,7 @@ export const PrimaryIncidentCard: React.FC<PrimaryIncidentCardProps> = ({
           </div>
         ) : (
           <p className="text-slate-600 text-[11px] leading-relaxed">
-            {language === 'mr'
-              ? `${incident.district} मधील घटनेची अधिकृत माहिती अधिकारी व नियंत्रण कक्षाकडून प्रत्यक्ष दूरमिती पडताळणी पूर्ण झाली आहे.`
-              : `Incident telemetry for ${incident.district} verified through District Information Office and multi-agency command log.`}
+            {language === 'mr' ? 'या घटनेसाठी पडताळणी पुरावा नोंदवलेला नाही.' : 'No verification evidence is recorded for this incident.'}
           </p>
         )}
 
@@ -184,14 +181,14 @@ export const PrimaryIncidentCard: React.FC<PrimaryIncidentCardProps> = ({
                 <ArrowUpRightIcon className="w-2.5 h-2.5" />
               </a>
             ) : (
-              <span>{language === 'mr' ? 'अंतर्ग्रहण विलंब: १.८ मि • पाइपलाइन: थेट' : 'Ingestion Latency: 1.8m • Status: Synced'}</span>
+              <span>{language === 'mr' ? 'गॅझेट दुवा नाही' : 'No gazette link'}</span>
             )}
           </span>
           <Link
             href="/system-monitoring"
             className="text-gov-blue hover:underline font-bold inline-flex items-center gap-1"
           >
-            <span>{language === 'mr' ? 'थेट प्रणाली निरीक्षण' : 'Live Telemetry Desk'}</span>
+            <span>{language === 'mr' ? 'प्रणाली निरीक्षण' : 'System Monitoring'}</span>
             <ArrowRightIcon className="w-3 h-3 shrink-0" />
           </Link>
         </div>
@@ -208,28 +205,9 @@ export const PrimaryIncidentCard: React.FC<PrimaryIncidentCardProps> = ({
           <ClockIcon className="w-4 h-4 text-gov-primary shrink-0" />
           <span>{language === 'mr' ? 'स्वयंचलित प्रणाली ऑपरेशन्स कालक्रम' : 'System Operations Timeline & Verification Flow'}</span>
         </div>
-        <div className="space-y-1.5 text-[11px]">
-          <div className="flex items-center gap-2">
-            <span className="text-slate-400 font-mono">10:14 IST</span>
-            <span className="text-slate-700">
-              {language === 'mr' ? 'कच्चा डेटा अंतर्ग्रहण प्रणालीकडून अफवा चिन्हांकित' : 'Raw Ingestion Pipeline scraped & flagged alert'}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-slate-400 font-mono">10:45 IST</span>
-            <span className="text-slate-700">
-              {language === 'mr' ? 'दूरमिती तपासणी पूर्ण; प्रयोगशाळा अहवाल नकारात्मक' : 'System Telemetry matched with negative lab report'}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-slate-400 font-mono">11:05 IST</span>
-            <span className="font-semibold text-rose-700">
-              {incident.authorized
-                ? (language === 'mr' ? 'अधिकृत खंडन जारी व प्रकाशित' : 'Official Rebuttal Authorized & Published')
-                : (language === 'mr' ? 'प्रशासक / जिल्हाधिकारी स्वाक्षरीची प्रतीक्षा' : 'Awaiting Collector / DG Admin authorization')}
-            </span>
-          </div>
-        </div>
+        <p className="text-[11px] text-slate-600">
+          {language === 'mr' ? 'या घटनेसाठी कालक्रम नोंदवलेला नाही.' : 'No timeline is recorded for this incident.'}
+        </p>
       </div>
     );
   };
@@ -259,7 +237,7 @@ export const PrimaryIncidentCard: React.FC<PrimaryIncidentCardProps> = ({
             {/* Clickable Claim Headline & Accident Telemetry with Hover */}
             <AccidentHoverDetail incident={incident} position="bottom" className="w-full block">
               <a
-                href={defaultUrl}
+                href={incident.url}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-sm font-bold text-slate-900 leading-snug hover:text-gov-blue hover:underline inline-flex items-center gap-1 group"
@@ -297,7 +275,6 @@ export const PrimaryIncidentCard: React.FC<PrimaryIncidentCardProps> = ({
               </span>
               <span>•</span>
               <span className="flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block shrink-0" />
                 <span className="text-slate-700 font-medium">{localizedStatus}</span>
               </span>
             </div>
@@ -305,7 +282,11 @@ export const PrimaryIncidentCard: React.FC<PrimaryIncidentCardProps> = ({
 
           {/* Right 4 Columns: Structured Action Cluster */}
           <div className="lg:col-span-4 flex flex-col gap-2 items-stretch justify-center">
-            {canAuthorize ? (
+            {canAuthorize && !isSample ? (
+              <NotConnectedButton className="flex items-center justify-center gap-1.5 px-2 py-1.5 text-[11px] font-semibold rounded bg-rose-700 text-white">
+                <span>{language === 'mr' ? 'खंडन मंजूर करा' : 'Authorize Rebuttal'}</span>
+              </NotConnectedButton>
+            ) : canAuthorize ? (
               <button
                 type="button"
                 onClick={handleAuthorizeClick}
@@ -319,7 +300,7 @@ export const PrimaryIncidentCard: React.FC<PrimaryIncidentCardProps> = ({
                 {incident.authorized ? (
                   <>
                     <CheckCircleIcon className="w-4 h-4 text-emerald-700 shrink-0" />
-                    <span>{language === 'mr' ? 'खंडन जारी केले' : 'Rebuttal Dispatched'}</span>
+                    <span>{language === 'mr' ? 'नमुना मंजुरी नोंदवली' : 'Marked authorized (sample)'}</span>
                   </>
                 ) : isSubmitting ? (
                   <span>{language === 'mr' ? 'मंजूर करत आहे...' : 'Authorizing...'}</span>
@@ -345,7 +326,7 @@ export const PrimaryIncidentCard: React.FC<PrimaryIncidentCardProps> = ({
               <Link
                 href="/system-monitoring"
                 className="flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-semibold bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-lg transition-colors whitespace-nowrap shadow-2xs"
-                title={language === 'mr' ? 'थेट प्रणाली निरीक्षण उघडा' : 'Open System Monitoring module'}
+                title={language === 'mr' ? 'प्रणाली निरीक्षण उघडा' : 'Open System Monitoring module'}
               >
                 <ServerStackIcon className="w-3.5 h-3.5 text-gov-primary shrink-0" />
                 <span className="truncate">{language === 'mr' ? 'प्रणाली' : 'Telemetry'}</span>
@@ -409,7 +390,7 @@ export const PrimaryIncidentCard: React.FC<PrimaryIncidentCardProps> = ({
               </span>
             </div>
             {/* Quick Status Pill */}
-            <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded shrink-0">
+            <span className="text-[10px] font-bold text-slate-700 bg-slate-50 border border-slate-200 px-1.5 py-0.5 rounded shrink-0">
               {localizedStatus}
             </span>
           </div>
@@ -417,7 +398,7 @@ export const PrimaryIncidentCard: React.FC<PrimaryIncidentCardProps> = ({
           {/* 2. Clickable Claim Headline & Accident Telemetry with Hover */}
           <AccidentHoverDetail incident={incident} position="bottom" className="w-full block">
             <a
-              href={defaultUrl}
+              href={incident.url}
               target="_blank"
               rel="noopener noreferrer"
               className="text-xs sm:text-[13px] font-bold text-slate-900 leading-snug hover:text-gov-blue hover:underline inline-flex items-center gap-1 group"
@@ -434,7 +415,7 @@ export const PrimaryIncidentCard: React.FC<PrimaryIncidentCardProps> = ({
                 {incident.peopleAffected && ` • ${incident.peopleAffected.totalAffected} Impacted`}
               </span>
               <span className="text-[10px] font-bold uppercase tracking-wider text-amber-900 bg-amber-200 px-1.5 py-0.5 rounded shrink-0 ml-1 shadow-2xs">
-                {incident.incidentType === 'Accident' ? 'Accident' : 'Debunk'}
+                {incident.incidentType || (language === 'mr' ? 'तपशील' : 'Details')}
               </span>
             </div>
           </AccidentHoverDetail>
@@ -445,7 +426,7 @@ export const PrimaryIncidentCard: React.FC<PrimaryIncidentCardProps> = ({
               <Link
                 href="/system-monitoring"
                 className="h-6.5 px-2 text-[11px] font-medium inline-flex items-center gap-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded transition-colors whitespace-nowrap shrink-0"
-                title={language === 'mr' ? 'थेट प्रणाली निरीक्षण उघडा' : 'Open System Monitoring module'}
+                title={language === 'mr' ? 'प्रणाली निरीक्षण उघडा' : 'Open System Monitoring module'}
               >
                 <ServerStackIcon className="w-3 h-3 text-gov-primary shrink-0" />
                 <span>{language === 'mr' ? 'दूरमिती' : 'Telemetry'}</span>
@@ -486,7 +467,11 @@ export const PrimaryIncidentCard: React.FC<PrimaryIncidentCardProps> = ({
               </button>
             </div>
 
-            {canAuthorize ? (
+            {canAuthorize && !isSample ? (
+              <NotConnectedButton className="flex items-center justify-center gap-1.5 px-2 py-1.5 text-[11px] font-semibold rounded bg-rose-700 text-white">
+                <span>{language === 'mr' ? 'खंडन मंजूर करा' : 'Authorize Rebuttal'}</span>
+              </NotConnectedButton>
+            ) : canAuthorize ? (
               <button
                 type="button"
                 onClick={handleAuthorizeClick}
@@ -500,7 +485,7 @@ export const PrimaryIncidentCard: React.FC<PrimaryIncidentCardProps> = ({
                 {incident.authorized ? (
                   <>
                     <CheckCircleIcon className="w-3 h-3 text-emerald-700 shrink-0" />
-                    <span>{language === 'mr' ? 'खंडन जारी' : 'Rebuttal Sent'}</span>
+                    <span>{language === 'mr' ? 'नमुना मंजुरी' : 'Authorized (sample)'}</span>
                   </>
                 ) : isSubmitting ? (
                   <span>{language === 'mr' ? 'मंजूर करत आहे...' : 'Authorizing...'}</span>
