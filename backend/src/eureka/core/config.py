@@ -132,6 +132,7 @@ class Settings(BaseSettings):
     OUTBOX_POLL_INTERVAL_SECONDS: int = Field(default=5)
     OUTBOX_BATCH_SIZE: int = Field(default=100)
     OUTBOX_MAX_RETRIES: int = Field(default=5)
+    OUTBOX_OUTAGE_MAX_BACKOFF_SECONDS: int = Field(default=60, ge=1)
 
     # Raw events whose binding task was lost
     RAW_EVENT_SWEEP_INTERVAL_SECONDS: int = Field(default=600, ge=60)

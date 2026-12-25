@@ -6,8 +6,10 @@ and executes idempotent parameterized MERGE statements in Neo4j.
 """
 
 import logging
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+from neo4j.exceptions import AuthError, Neo4jError, ServiceUnavailable, SessionExpired
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -32,6 +34,15 @@ _EVENT_PROPERTIES = (
     "first_detected_at",
     "last_updated_at",
 )
+
+_outage_delay = 0.0
+_resume_at = 0.0
+
+
+def _is_outage(exc: Exception) -> bool:
+    if isinstance(exc, (ServiceUnavailable, SessionExpired, AuthError)):
+        return True
+    return isinstance(exc, Neo4jError) and str(exc.code).endswith(".DatabaseUnavailable")
 
 
 class Neo4jOutboxProjector:
@@ -252,6 +263,10 @@ class Neo4jOutboxProjector:
 
 def process_pending_outbox_batch(batch_size: Optional[int] = None) -> int:
     """Fetch pending outbox events using FOR UPDATE SKIP LOCKED and project them to Neo4j."""
+    global _outage_delay, _resume_at
+    if time.monotonic() < _resume_at:
+        return 0
+
     limit = batch_size or settings.OUTBOX_BATCH_SIZE
     projector = Neo4jOutboxProjector()
     processed_count = 0
@@ -277,7 +292,16 @@ def process_pending_outbox_batch(batch_size: Optional[int] = None) -> int:
                 event.processed_at = datetime.now(timezone.utc)
                 event.last_error = None
                 processed_count += 1
+                _outage_delay = 0.0
             except Exception as exc:
+                if _is_outage(exc):
+                    _outage_delay = min(
+                        max(_outage_delay * 2, settings.OUTBOX_POLL_INTERVAL_SECONDS),
+                        settings.OUTBOX_OUTAGE_MAX_BACKOFF_SECONDS,
+                    )
+                    _resume_at = time.monotonic() + _outage_delay
+                    logger.warning("Neo4j unavailable; outbox paused for %.0fs: %s", _outage_delay, exc)
+                    break
                 event.retry_count += 1
                 event.last_error = str(exc)
                 if event.retry_count >= settings.OUTBOX_MAX_RETRIES:
