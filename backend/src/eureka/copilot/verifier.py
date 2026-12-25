@@ -19,7 +19,7 @@ import json
 import logging
 import re
 import time
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 from pydantic import BaseModel, Field
 
 from eureka.copilot.evidence import EvidenceItem, EvidencePack
@@ -75,6 +75,23 @@ def extract_numbers_from_dict(data: Any) -> Set[float]:
         for n in extract_numbers_from_text(data):
             nums.add(round(n, 2))
     return nums
+
+
+_MEDIUM_CONFIDENCE_SOURCES = frozenset({
+    "diffusion_forecasts",
+    "heuristics",
+    "hybrid_text_retrieval",
+    "clippings",
+    "media_events",
+    "subgraph_knowledge",
+    "reference_data.borders",
+    "reference_data.schemes",
+})
+
+
+def evidence_confidence(items: Iterable[EvidenceItem]) -> str:
+    """Medium when any cited item is a forecast, heuristic or retrieved text, otherwise High."""
+    return "Medium" if any(it.source_table in _MEDIUM_CONFIDENCE_SOURCES for it in items) else "High"
 
 
 class VerifiedClaim(BaseModel):
@@ -385,22 +402,7 @@ class ClaimVerifier:
             )
 
         # Calculate confidence
-        confidence = "High"
-        for vc in valid_claims:
-            for cid in vc.evidence:
-                item = available_ids[cid]
-                if item.source_table in (
-                    "diffusion_forecasts",
-                    "heuristics",
-                    "hybrid_text_retrieval",
-                    "clippings",
-                    "media_events",
-                    "subgraph_knowledge",
-                    "reference_data.borders",
-                    "reference_data.schemes",
-                ):
-                    confidence = "Medium"
-                    break
+        confidence = evidence_confidence(available_ids[cid] for vc in valid_claims for cid in vc.evidence)
         if unsupported_count > 0:
             confidence = "Low" if confidence == "High" else confidence
 

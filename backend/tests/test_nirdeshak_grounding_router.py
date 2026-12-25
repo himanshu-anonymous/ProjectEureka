@@ -117,3 +117,22 @@ async def test_abstained_brief_text_never_reaches_the_officer(monkeypatch):
     assert done["abstained"] is True
     assert done["what_is_missing"]
     assert "95.2" not in stream
+
+
+@pytest.mark.asyncio
+async def test_rag_brief_reports_checked_numbers_and_source_confidence(monkeypatch):
+    _use_hits(monkeypatch, _hit("a", snippet="Palghar laid 5 km of pipeline."))
+    _use_brief(monkeypatch, answer="Palghar laid 5 km of pipeline [E1].", cited_ids=["E1"])
+    _, done = await _ask(RAG_QUERY, ADMIN)
+    assert done["claims"][0]["numbers"] == [{"value": 5.0, "evidence": "E1"}]
+    assert done["confidence"] == "Medium"
+
+
+@pytest.mark.asyncio
+async def test_fast_path_brief_reports_checked_numbers_and_source_confidence(monkeypatch):
+    forecast = {"source_status": "live", "data": {"district_code": "MH-03", "diffusion_risk_index": 0.4}}
+    monkeypatch.setattr(copilot_router, "match_fast_path", lambda *_: ("forecast", {}, forecast))
+    _use_brief(monkeypatch, answer="Palghar diffusion risk index is 0.4 [E1].", cited_ids=["E1"])
+    _, done = await _ask("Forecast for Palghar", ADMIN)
+    assert done["claims"][0]["numbers"] == [{"value": 0.4, "evidence": "E1"}]
+    assert done["confidence"] == "Medium"

@@ -60,7 +60,7 @@ from eureka.copilot.intent_gate import (
     build_conversational_response,
     classify_nirdeshak_intent,
 )
-from eureka.copilot.local_llm_client import LocalLLMClient, NirdeshakBrief
+from eureka.copilot.local_llm_client import LocalLLMClient, NirdeshakBrief, bind_numbers
 from eureka.copilot.trajectory_logger import log_trajectory
 from eureka.copilot.viewspec import ViewSpec, ViewSpecBuilder, CalloutSpec, TextSpec, forecast_labels
 from eureka.copilot.intent_router import detect_analytical_plan, detect_chart_view, match_fast_path
@@ -73,7 +73,13 @@ from eureka.copilot.evidence import (
     merge_snippets_into_evidence_pack,
 )
 from eureka.copilot.subgraph import get_subgraph_context
-from eureka.copilot.verifier import ClaimVerifier, VerificationResult, normalize_numerals, VerifiedClaim
+from eureka.copilot.verifier import (
+    ClaimVerifier,
+    VerificationResult,
+    VerifiedClaim,
+    evidence_confidence,
+    normalize_numerals,
+)
 from eureka.copilot.policy_guardrail import (
     NIRDESHAK_POLICY_VERSION,
     NirdeshakPolicyGuardrail,
@@ -100,6 +106,22 @@ class CopilotFeedbackRequest(BaseModel):
     run_id: Optional[uuid.UUID] = Field(default=None, description="Agent run ID being evaluated")
     rating: str = Field(description="thumbs_up or thumbs_down")
     reason: Optional[str] = Field(default=None, description="Optional text feedback")
+
+
+def _verification_from_brief(brief: NirdeshakBrief, evidence_pack: EvidencePack) -> VerificationResult:
+    """Record the numbers and confidence behind a brief that passed the local LLM checks."""
+    numbers = bind_numbers(brief.answer, brief.cited_ids, evidence_pack)
+    return VerificationResult(
+        claims=[
+            VerifiedClaim(
+                text=brief.answer,
+                evidence=brief.cited_ids,
+                numbers=[n for n in numbers if isinstance(n["value"], float)],
+            )
+        ],
+        confidence=evidence_confidence(it for it in evidence_pack.items if it.id in brief.cited_ids),
+        evidence_pack_ids=[it.id for it in evidence_pack.items],
+    )
 
 
 def _resolve_fallback_tool_and_data(user_query: str, principal: CopilotPrincipal) -> Tuple[str, Dict[str, Any]]:
@@ -721,21 +743,7 @@ async def copilot_query(
                             model_calls_ms += (time.time() - t_local_start) * 1000
                             if brief is not None and not brief.abstained:
                                 local_llm_used = True
-                                ver_result = VerificationResult(
-                                    abstained=False,
-                                    claims=[
-                                        VerifiedClaim(
-                                            text=brief.answer,
-                                            evidence=brief.cited_ids,
-                                            numbers=[],
-                                            status="verified",
-                                        )
-                                    ],
-                                    gaps=[],
-                                    follow_ups=[],
-                                    confidence="High",
-                                    evidence_pack_ids=[it.id for it in evidence_pack.items],
-                                )
+                                ver_result = _verification_from_brief(brief, evidence_pack)
                                 cit_suffix = " ".join(f"[{eid}]" for eid in brief.cited_ids if f"[{eid}]" not in brief.answer)
                                 callout_msg = f"{brief.answer} {cit_suffix}".strip()
                                 final_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(callout_msg)} />"
@@ -1061,21 +1069,7 @@ async def copilot_query(
                             ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
                             fallback_used = True
                         else:
-                            ver_result = VerificationResult(
-                                abstained=False,
-                                claims=[
-                                    VerifiedClaim(
-                                        text=local_brief.answer,
-                                        evidence=local_brief.cited_ids,
-                                        numbers=[],
-                                        status="verified",
-                                    )
-                                ],
-                                gaps=[],
-                                follow_ups=[],
-                                confidence="High",
-                                evidence_pack_ids=[it.id for it in evidence_pack.items],
-                            )
+                            ver_result = _verification_from_brief(local_brief, evidence_pack)
                             fallback_used = False
                     elif _local_llm_client.is_configured():
                         # Configured local LLM failed / timed out / failed Pydantic validation -> deterministic fallback
