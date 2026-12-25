@@ -88,6 +88,7 @@ from eureka.copilot.policy_guardrail import (
     PolicyGuardrailResult,
     drop_out_of_scope_excerpts,
     sanitize_evidence_pack,
+    _extract_district_mentions,
 )
 
 logger = logging.getLogger("eureka.copilot.router")
@@ -128,8 +129,18 @@ def _verification_from_brief(brief: NirdeshakBrief, evidence_pack: EvidencePack)
     )
 
 
-def _resolve_fallback_tool_and_data(user_query: str, principal: CopilotPrincipal) -> Tuple[str, Dict[str, Any]]:
-    """Intelligently determine the most relevant tool to invoke for the user query during fallback."""
+# Scores answer a question only when it asks about performance.
+_SCORE_QUERY_RE = re.compile(
+    r"scor(?:e|ing)|\brank|\bindex|perform|league|leaderboard|\b(?:top|best|worst|weakest|compare|summary|overview|dashboard)\b"
+    r"|निर्देशांक|सूचकांक|गुणांक|स्कोअर|स्कोर|क्रमवारी|क्रमांक|रँक|रैंक|कामगिरी|प्रदर्शन|आढावा|सारांश|तुलना",
+    re.IGNORECASE,
+)
+
+
+def _resolve_fallback_tool_and_data(
+    user_query: str, principal: CopilotPrincipal
+) -> Optional[Tuple[str, Dict[str, Any]]]:
+    """Pick the tool that answers the query during fallback, or None when no tool does."""
     district_code = extract_district_from_query(user_query, principal)
     q_lower = user_query.lower()
     is_rumor_query = any(w in q_lower for w in ["rumor", "rumour", "fake", "claim", "crisis", "sla", "ticket", "fact-check", "अफवा"])
@@ -141,11 +152,13 @@ def _resolve_fallback_tool_and_data(user_query: str, principal: CopilotPrincipal
                 return "active_rumors", data
             except Exception as e:
                 logger.warning("Fallback active_rumors failed: %s", e)
-        try:
-            data = tool_district_profile(principal, DistrictProfileArgs(district_code=district_code))
-            return "district_profile", data
-        except Exception as e:
-            logger.warning("Fallback district_profile failed: %s", e)
+        # A collector's own district is assumed when none is named, which does not make the question about it.
+        if _extract_district_mentions(user_query) or _SCORE_QUERY_RE.search(user_query):
+            try:
+                data = tool_district_profile(principal, DistrictProfileArgs(district_code=district_code))
+                return "district_profile", data
+            except Exception as e:
+                logger.warning("Fallback district_profile failed: %s", e)
     elif is_rumor_query:
         try:
             data = tool_active_rumors(principal, ActiveRumorsArgs())
@@ -169,7 +182,8 @@ def _resolve_fallback_tool_and_data(user_query: str, principal: CopilotPrincipal
         except Exception as e:
             logger.warning("Fallback search_media_and_text failed: %s", e)
 
-    # Default fallback: statewide league table
+    if not _SCORE_QUERY_RE.search(user_query):
+        return None
     data = tool_league_table(principal, LeagueTableArgs())
     return "league_table", data
 
@@ -230,10 +244,15 @@ async def copilot_query(
                     else f"STGNN {d.get('stgnn_risk_level', 'OFFLINE_FALLBACK')}"
                 )
                 themes_txt = ", ".join(str(t) for t in (d.get("top_recurring_themes") or [])[:3]) or "General"
+                sentiment_txt = (
+                    f"Mean Sentiment **{d['mean_sentiment_polarity']}** (Neg Ratio **{d.get('negative_ratio')}**)"
+                    if d.get("mean_sentiment_polarity") is not None
+                    else "no sentiment data in this period"
+                )
                 bullet = (
                     f"- **{dn} ({dc})**: Composite Index **{d.get('composite_index', 0)}/100** "
                     f"(Rank #{d.get('rank', '-')}), Events Volume **{d.get('canonical_events_volume', 0)}**, "
-                    f"Mean Sentiment **{d.get('mean_sentiment_polarity', 0)}** (Neg Ratio **{d.get('negative_ratio', 0)}**), "
+                    f"{sentiment_txt}, "
                     f"Active Alerts **{d.get('active_crisis_alerts', 0)}**, Open/Refuted Rumors **{d.get('open_rumor_tickets', 0)}/{d.get('refuted_rumor_tickets', 0)}**, "
                     f"{stgnn_txt}; Themes: {themes_txt}."
                 )
@@ -258,6 +277,12 @@ async def copilot_query(
                 if not isinstance(sp_d, dict) or sp_d.get("error"):
                     continue
                 sdc = sp_d.get("district_code", "")
+                if sp_d.get("spillover_risk_index") is None:
+                    lines.append(
+                        f"- Spillover for {sp_d.get('district_name', sdc)} ({sdc}) cannot be assessed: "
+                        "no neighbouring district is within your authorized scope."
+                    )
+                    continue
                 sp_it = item_by_lookup.get((sdc, "spillover_risk_index"))
                 ev_id = sp_it.id if sp_it else (evidence_pack.items[0].id if evidence_pack.items else "E1")
                 sp_line = (
@@ -568,7 +593,7 @@ async def copilot_query(
                 if isinstance(hybrid_res, dict):
                     merge_hybrid_hits_into_evidence_pack(evidence_pack, hybrid_res, max_items=10)
 
-                evidence_pack = sanitize_evidence_pack(evidence_pack, principal)
+                evidence_pack = await asyncio.to_thread(sanitize_evidence_pack, evidence_pack, principal)
                 if has_denied or not evidence_pack.items:
                     evidence_pack = EvidencePack(scope=principal.role)
                     fallback_used = True
@@ -973,17 +998,24 @@ async def copilot_query(
 
             # If no tools were called, resolve fallback tool scoped to caller query
             if not executed_tools_data and not ver_result.abstained and not handled_by_intent_gate:
-                fallback_tool_name, default_res = await asyncio.to_thread(
-                    _resolve_fallback_tool_and_data, user_query, principal
-                )
-                executed_tools_data.append(default_res)
-                executed_tool_calls_audit.append({
-                    "tool_name": fallback_tool_name,
-                    "tool_args": {"query_resolved": True},
-                    "tool_status": "success",
-                    "duration_ms": 10,
-                })
-                tools_called_names.append(fallback_tool_name)
+                fallback = await asyncio.to_thread(_resolve_fallback_tool_and_data, user_query, principal)
+                if fallback is None:
+                    plan_meta["mode"] = "abstention"
+                    fallback_used = True
+                    validation_result = "abstained"
+                    ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
+                    final_markup = ver_result.render_output_text(lang)
+                    _enforce_policy(force_abstained=True)
+                else:
+                    fallback_tool_name, default_res = fallback
+                    executed_tools_data.append(default_res)
+                    executed_tool_calls_audit.append({
+                        "tool_name": fallback_tool_name,
+                        "tool_args": {"query_resolved": True},
+                        "tool_status": "success",
+                        "duration_ms": 10,
+                    })
+                    tools_called_names.append(fallback_tool_name)
 
             if not fast_path_used and not ver_result.abstained and not handled_by_intent_gate:
                 # Build comprehensive EvidencePack from all executed tools
@@ -1006,7 +1038,7 @@ async def copilot_query(
                 except Exception as sg_err:
                     logger.debug("Subgraph enrichment skipped: %s", sg_err)
 
-                evidence_pack = sanitize_evidence_pack(evidence_pack, principal)
+                evidence_pack = await asyncio.to_thread(sanitize_evidence_pack, evidence_pack, principal)
                 ver_result.evidence_pack_ids = [it.id for it in evidence_pack.items]
 
                 # Check if any tool returned permission denied or not found
@@ -1331,7 +1363,7 @@ async def copilot_query(
             for i in range(0, len(final_markup), chunk_size):
                 chunk = final_markup[i:i+chunk_size]
                 if not fast_path_used and not handled_by_intent_gate:
-                    yield f"event: chunk\ndata: {json.dumps({'text': chunk})}\n\n"
+                    yield f"event: chunk\ndata: {json.dumps({'text': chunk, 'replace': i == 0})}\n\n"
                 pass
         except Exception as chunk_err:
             logger.error("Error streaming chunk: %s", chunk_err)
@@ -1449,7 +1481,11 @@ async def copilot_query(
                 "view_spec": final_view_spec.model_dump() if (hasattr(final_view_spec, "model_dump") and not (settings.COPILOT_UI_ENGINE == "c1" and not fallback_used)) else None,
                 "timings": stage_timings,
                 "server_timing": server_timing_str,
-                "confidence": ver_result.confidence if ver_result else "Low",
+                "confidence": (
+                    "Low"
+                    if not ver_result or any(item.source_status == "demo" for item in evidence_pack.items)
+                    else ver_result.confidence
+                ),
                 "abstained": ver_result.abstained if ver_result else False,
                 "claims": [c.to_dict() for c in ver_result.claims] if (ver_result and hasattr(ver_result, "claims")) else [],
                 "gaps": ver_result.gaps if ver_result else [],

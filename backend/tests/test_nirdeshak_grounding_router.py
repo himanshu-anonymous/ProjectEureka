@@ -314,3 +314,27 @@ async def test_blocking_work_leaves_the_event_loop(monkeypatch):
     await _ask(RAG_QUERY, ADMIN)
     assert threads.keys() == {"fast_path", "subgraph", "tool", "fallback"}
     assert threading.get_ident() not in threads.values()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("user", [ADMIN, COLLECTOR])
+@pytest.mark.parametrize("query", ["सोन्याचा भाव किती", "How do I learn to play the guitar?"])
+async def test_unrelated_question_is_not_answered_with_scores(monkeypatch, query, user):
+    _use_hits(monkeypatch)
+    monkeypatch.setattr(copilot_router._gemma_client, "generate", _no_candidates)
+
+    _stream, done = await _ask(query, user)
+
+    assert done["abstained"]
+    assert done["evidence_pack"]["items"] == []
+
+
+async def _no_candidates(**_kwargs):
+    return {"candidates": []}
+
+
+def test_score_question_still_falls_back_to_scores(monkeypatch):
+    monkeypatch.setattr(copilot_router, "tool_league_table", lambda *_: {"data": {}})
+    admin = copilot_router.CopilotPrincipal(username="dg", role="DG State Admin")
+
+    assert copilot_router._resolve_fallback_tool_and_data("overall performance index", admin)[0] == "league_table"

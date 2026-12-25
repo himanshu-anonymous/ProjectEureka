@@ -32,6 +32,10 @@ class CalloutSpec(BaseComponentSpec):
     message: str
 
 
+def _or_no_data(value: Any) -> Any:
+    return "No data" if value is None else value
+
+
 class KpiCardSpec(BaseComponentSpec):
     component: Literal["KpiCard"] = "KpiCard"
     title: str
@@ -444,11 +448,11 @@ class ViewSpecBuilder:
                 top_1 = districts[0]
                 top_kpis.append(
                     KpiCardSpec(
-                        title=f"Top Ranked: {top_1.get('name_en')}",
+                        title=f"Top Ranked: {top_1.get('name_en')}" if len(districts) > 1 else str(top_1.get("name_en")),
                         value=top_1.get("composite_index", 0.0),
                         unit="/100",
                         status="positive",
-                        caption="Rank #1 Maharashtra",
+                        caption=f"Rank #{top_1.get('rank', '-')}",
                     )
                 )
 
@@ -459,9 +463,9 @@ class ViewSpecBuilder:
                     "Rank": d.get("rank"),
                     "District": f"{d.get('name_en')} ({d.get('name_mr')})",
                     "Score": d.get("composite_index"),
-                    "Volume": d.get("pillars", {}).get("volume", 0),
-                    "Sentiment": d.get("pillars", {}).get("sentiment", 0),
-                    "Crisis SLA": d.get("pillars", {}).get("crisis_sla", 0),
+                    "Response SLA": d.get("pillars", {}).get("response_velocity_sla", 0),
+                    "Evidence": d.get("pillars", {}).get("evidence_grounding_provenance", 0),
+                    "Sentiment": d.get("pillars", {}).get("public_sentiment_risk", 0),
                 })
                 chart_data.append({
                     "district": d.get("name_en"),
@@ -469,7 +473,7 @@ class ViewSpecBuilder:
                 })
 
             table_spec = DataTableSpec(
-                columns=["Rank", "District", "Score", "Volume", "Sentiment", "Crisis SLA"],
+                columns=["Rank", "District", "Score", "Response SLA", "Evidence", "Sentiment"],
                 rows=table_rows,
                 caption="100-Point Composite Governance Index Leaderboard",
             )
@@ -512,15 +516,15 @@ class ViewSpecBuilder:
 
             kpis = [
                 KpiCardSpec(title="Composite Index", value=score, unit="/100", status="positive" if score >= 75 else "neutral"),
-                KpiCardSpec(title="Volume Pillar", value=pillars.get("volume", 0), unit="/35"),
-                KpiCardSpec(title="Sentiment Pillar", value=pillars.get("sentiment", 0), unit="/35"),
-                KpiCardSpec(title="Crisis SLA Pillar", value=pillars.get("crisis_sla", 0), unit="/30", status="critical" if raw.get("active_crisis_tickets", 0) > 0 else "positive"),
+                KpiCardSpec(title="Response & SLA Pillar", value=pillars.get("response_velocity_sla", 0), unit="/35"),
+                KpiCardSpec(title="Evidence Pillar", value=pillars.get("evidence_grounding_provenance", 0), unit="/35"),
+                KpiCardSpec(title="Public Sentiment Pillar", value=pillars.get("public_sentiment_risk", 0), unit="/30"),
             ]
 
             pillar_rows = [
-                {"Pillar": "Information Volume", "Score": pillars.get("volume", 0), "Max": 35, "Detail": f"{raw.get('total_releases', 0)} official releases"},
-                {"Pillar": "Net Sentiment", "Score": pillars.get("sentiment", 0), "Max": 35, "Detail": f"{raw.get('net_sentiment', 0):.2f} NSI score"},
-                {"Pillar": "Crisis SLA", "Score": pillars.get("crisis_sla", 0), "Max": 30, "Detail": f"{raw.get('active_crisis_tickets', 0)} active rumors"},
+                {"Pillar": "Response & SLA", "Score": pillars.get("response_velocity_sla", 0), "Max": 35, "Detail": f"{raw.get('active_crisis_tickets', 0)} active rumors"},
+                {"Pillar": "Evidence Grounding", "Score": pillars.get("evidence_grounding_provenance", 0), "Max": 35, "Detail": f"{raw.get('total_releases', 0)} official releases"},
+                {"Pillar": "Public Sentiment", "Score": pillars.get("public_sentiment_risk", 0), "Max": 30, "Detail": f"{raw.get('net_sentiment', 0):.2f} net sentiment"},
             ]
 
             table_spec = DataTableSpec(
@@ -530,9 +534,9 @@ class ViewSpecBuilder:
             )
 
             pillar_chart_data = [
-                {"pillar": "Volume (/35)", "score": float(pillars.get("volume", 0) or 0)},
-                {"pillar": "Sentiment (/35)", "score": float(pillars.get("sentiment", 0) or 0)},
-                {"pillar": "Crisis SLA (/30)", "score": float(pillars.get("crisis_sla", 0) or 0)},
+                {"pillar": "Response & SLA (/35)", "score": float(pillars.get("response_velocity_sla", 0) or 0)},
+                {"pillar": "Evidence (/35)", "score": float(pillars.get("evidence_grounding_provenance", 0) or 0)},
+                {"pillar": "Public Sentiment (/30)", "score": float(pillars.get("public_sentiment_risk", 0) or 0)},
             ]
             eff_view = view_mode if view_mode in ("pie", "donut", "bar", "line") else "bar"
             pillar_chart = _build_categorical_chart(
@@ -541,7 +545,7 @@ class ViewSpecBuilder:
                 "pillar",
                 "score",
                 pillar_chart_data,
-                f"{d_name} ({d_code}) Composite Index {score}/100 across Volume, Sentiment, and Crisis SLA pillars.",
+                f"{d_name} ({d_code}) Composite Index {score}/100 across response, evidence and public sentiment pillars.",
                 table_spec,
             )
 
@@ -607,8 +611,8 @@ class ViewSpecBuilder:
                         "District": f"{d.get('name_en', '')} ({d.get('district_code', '')})",
                         "Composite": d.get("composite_index", 0.0),
                         "Events": d.get("canonical_events_volume", 0),
-                        "Sentiment": d.get("mean_sentiment_polarity", 0.0),
-                        "Neg Ratio": d.get("negative_ratio", 0.0),
+                        "Sentiment": _or_no_data(d.get("mean_sentiment_polarity")),
+                        "Neg Ratio": _or_no_data(d.get("negative_ratio")),
                         "Alerts": d.get("active_crisis_alerts", 0),
                         "STGNN Risk": d.get("stgnn_risk_score") if d.get("stgnn_risk_score") is not None else d.get("stgnn_risk_level", "OFFLINE"),
                         "Rumors (Open/Refuted)": f"{d.get('open_rumor_tickets', 0)}/{d.get('refuted_rumor_tickets', 0)}",
@@ -623,13 +627,13 @@ class ViewSpecBuilder:
                         "District": f"{d.get('name_en', '')} ({d.get('district_code', '')})",
                         "Rank": d.get("rank", "-"),
                         "Composite": d.get("composite_index", 0.0),
-                        "Volume": d.get("pillars", {}).get("volume", 0.0),
-                        "Sentiment": d.get("pillars", {}).get("sentiment", 0.0),
-                        "Crisis SLA": d.get("pillars", {}).get("crisis_sla", 0.0),
+                        "Response SLA": d.get("pillars", {}).get("response_velocity_sla", 0.0),
+                        "Evidence": d.get("pillars", {}).get("evidence_grounding_provenance", 0.0),
+                        "Sentiment": d.get("pillars", {}).get("public_sentiment_risk", 0.0),
                     }
                     for d in districts
                 ]
-                table_cols = ["District", "Rank", "Composite", "Volume", "Sentiment", "Crisis SLA"]
+                table_cols = ["District", "Rank", "Composite", "Response SLA", "Evidence", "Sentiment"]
 
             table_spec = DataTableSpec(
                 columns=table_cols,
@@ -676,7 +680,7 @@ class ViewSpecBuilder:
                         continue
                     sp_rows.append({
                         "District": f"{sp_data.get('district_name', '')} ({sp_data.get('district_code', '')})",
-                        "Spillover Risk": sp_data.get("spillover_risk_index", 0.0),
+                        "Spillover Risk": _or_no_data(sp_data.get("spillover_risk_index")),
                         "Tier": sp_data.get("risk_tier", "LOW"),
                         "Authorized Neighbors": sp_data.get("authorized_neighbor_count", 0),
                         "Top Corridors": "; ".join(sp_data.get("top_contagion_corridors", [])[:2]),
@@ -741,9 +745,13 @@ class ViewSpecBuilder:
                 {"id": n.get("district_code"), "label": n.get("district_name"), "type": "neighbor_1"}
                 for n in neighbors
             ]
-            risk_idx = data.get("spillover_risk_index", 0.0)
+            risk_idx = _or_no_data(data.get("spillover_risk_index"))
             tier = data.get("risk_tier", "LOW")
-            summary_txt = f"{d_name} ({d_code}) spillover risk index is {risk_idx} ({tier}) across {len(neighbors)} authorized border neighbor(s)."
+            summary_txt = (
+                f"{d_name} ({d_code}) spillover risk index is {risk_idx} ({tier}) across {len(neighbors)} authorized border neighbor(s)."
+                if neighbors
+                else f"Spillover risk for {d_name} ({d_code}) cannot be assessed: no neighbouring district is within your authorized scope."
+            )
             comps = [
                 HeadingSpec(level=2, text=f"Cross-Border Graph Spillover — {d_name} ({d_code})"),
                 CardSpec(
@@ -894,8 +902,9 @@ class ViewSpecBuilder:
                 rows=tbl_rows,
                 caption="Post-Rebuttal Sentiment Impact & 90-Minute SLA Audit",
             )
+            sla_pct = sla.get("sla_adherence_pct")
             summary_txt = (
-                f"Rebuttal audit for {scope_lbl}: {sla.get('sla_adherence_pct', 0.0)}% 90m SLA adherence across "
+                f"Rebuttal audit for {scope_lbl}: {f'{sla_pct}%' if sla_pct is not None else 'no measurable'} 90m SLA adherence across "
                 f"{sla.get('total_tickets', 0)} ticket(s), avg 24h delta={data.get('avg_delta_24h')}, avg 72h delta={data.get('avg_delta_72h')}."
             )
             chart_items = [{"outcome": k.title(), "count": int(v or 0)} for k, v in fb.items()]
@@ -908,7 +917,12 @@ class ViewSpecBuilder:
                         StackSpec(
                             direction="horizontal",
                             children=[
-                                KpiCardSpec(title="90m SLA Adherence", value=sla.get("sla_adherence_pct", 0.0), unit="%", status="positive" if float(sla.get("sla_adherence_pct", 0) or 0) >= 80 else "critical"),
+                                KpiCardSpec(
+                                    title="90m SLA Adherence",
+                                    value=_or_no_data(sla_pct),
+                                    unit="%" if sla_pct is not None else None,
+                                    status="neutral" if sla_pct is None else ("positive" if sla_pct >= 80 else "critical"),
+                                ),
                                 KpiCardSpec(title="Refuted Tickets", value=sla.get("refuted_tickets", 0), status="neutral"),
                                 KpiCardSpec(title="Improved Outcomes", value=fb.get("improved", 0), status="positive"),
                             ],
@@ -1073,14 +1087,14 @@ class ViewSpecBuilder:
                         "Rank": d.get("rank", i + 1),
                         "District": f"{d.get('name_en', '')} ({d.get('district_code', '')})",
                         "Score": d.get("composite_index", 0.0),
-                        "Volume": d.get("pillars", {}).get("volume", 0.0),
-                        "Sentiment": d.get("pillars", {}).get("sentiment", 0.0),
-                        "Crisis SLA": d.get("pillars", {}).get("crisis_sla", 0.0),
+                        "Response SLA": d.get("pillars", {}).get("response_velocity_sla", 0.0),
+                        "Evidence": d.get("pillars", {}).get("evidence_grounding_provenance", 0.0),
+                        "Sentiment": d.get("pillars", {}).get("public_sentiment_risk", 0.0),
                     }
                     for i, d in enumerate(districts_in_div)
                 ]
                 tbl_spec = DataTableSpec(
-                    columns=["Rank", "District", "Score", "Volume", "Sentiment", "Crisis SLA"],
+                    columns=["Rank", "District", "Score", "Response SLA", "Evidence", "Sentiment"],
                     rows=tbl_rows,
                     caption=f"{div_label} Division District Performance",
                 )
@@ -1142,41 +1156,30 @@ class ViewSpecBuilder:
             )
 
         if tool_name == "trend":
-            trend_points = data.get("points", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
-            d_code = data.get("district_code", "") if isinstance(data, dict) else ""
-            metric_label = str(data.get("metric", "composite_index")).replace("_", " ").title() if isinstance(data, dict) else "Composite Index"
-            curr_val = data.get("current_value") if isinstance(data, dict) else None
-
-            normalized_points = []
-            tbl_rows = []
-            for i, p in enumerate(trend_points):
-                day_lbl = str(p.get("day") or p.get("date") or f"Day {i+1}")
-                val = p.get("value") if p.get("value") is not None else p.get("score", 0.0)
-                val_num = round(float(val or 0.0), 2)
-                normalized_points.append({"day": day_lbl, "score": val_num})
-                tbl_rows.append({"Day": day_lbl, "Score": val_num})
-
-            tbl_spec = DataTableSpec(columns=["Day", "Score"], rows=tbl_rows, caption=f"Historical Trend ({d_code or 'Statewide'})")
-            eff_view = "bar" if view_mode == "bar" else "line"
-            chart_spec = _build_categorical_chart(
-                eff_view,
-                f"{d_code} {metric_label} Trajectory".strip(),
-                "day",
-                "score",
-                normalized_points,
-                f"Temporal trend for {d_code or 'selected scope'} across {len(normalized_points)} periods.",
-                tbl_spec,
-            )
-            comps: List[AnyComponentSpec] = [
-                HeadingSpec(level=2, text=f"{d_code} {metric_label} Trend".strip()),
-            ]
-            if curr_val is not None:
-                comps.append(KpiCardSpec(title=f"Current {metric_label}", value=curr_val, unit="/100", status="positive" if float(curr_val) >= 75 else "neutral"))
-            if view_mode != "table":
-                comps.append(chart_spec)
-            comps.append(tbl_spec)
+            trend_points = data.get("points", [])
+            d_code = data.get("district_code", "")
+            metric_label = "Mean Sentiment" if data.get("metric") == "sentiment" else "Verified Events"
+            rows = [{"Day": p["day"], metric_label: p["value"]} for p in trend_points]
+            comps: List[AnyComponentSpec] = [HeadingSpec(level=2, text=f"{d_code} {metric_label} Trend".strip())]
+            if data.get("composite_index") is not None:
+                index = data["composite_index"]
+                comps.append(KpiCardSpec(title="Current Composite Index", value=index, unit="/100", status="positive" if index >= 75 else "neutral"))
+            comps.extend(CalloutSpec(type="info", message=gap) for gap in data.get("gaps", []))
+            if rows:
+                tbl_spec = DataTableSpec(columns=["Day", metric_label], rows=rows, caption=f"Daily {metric_label} ({d_code})")
+                if view_mode != "table":
+                    comps.append(_build_categorical_chart(
+                        "bar" if view_mode == "bar" else "line",
+                        f"{d_code} Daily {metric_label}",
+                        "day",
+                        "score",
+                        [{"day": p["day"], "score": p["value"]} for p in trend_points],
+                        f"Daily {metric_label.lower()} for {d_code} over {data.get('days')} days.",
+                        tbl_spec,
+                    ))
+                comps.append(tbl_spec)
             return ViewSpec(
-                title="Governance Trajectory Trend",
+                title=f"{metric_label} Trend",
                 as_of=as_of,
                 source_status=status,
                 district_code=d_code or None,
@@ -1281,9 +1284,9 @@ class ViewSpecBuilder:
             pillars = profile.get("pillars", {})
             tickets = rumors.get("tickets", [])
             pillar_rows = [
-                {"Pillar": "Volume (/35)", "Score": pillars.get("volume", 0)},
-                {"Pillar": "Sentiment (/35)", "Score": pillars.get("sentiment", 0)},
-                {"Pillar": "Crisis SLA (/30)", "Score": pillars.get("crisis_sla", 0)},
+                {"Pillar": "Response & SLA (/35)", "Score": pillars.get("response_velocity_sla", 0)},
+                {"Pillar": "Evidence (/35)", "Score": pillars.get("evidence_grounding_provenance", 0)},
+                {"Pillar": "Public Sentiment (/30)", "Score": pillars.get("public_sentiment_risk", 0)},
             ]
             tbl_spec = DataTableSpec(columns=["Pillar", "Score"], rows=pillar_rows, caption=f"{d_name} Pillar Summary")
             bar_spec = BarChartSpec(

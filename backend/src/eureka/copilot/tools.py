@@ -12,14 +12,20 @@ MANDATORY CONSTRAINTS:
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field, ConfigDict
 from sqlalchemy import select
 
 from eureka.hermes.agent_tools import tool_query_all_36_districts
-from eureka.scoring.scoring_engine import CompositeScoringEngine
+from eureka.hermes.feedback_loop import _polarity_value
+from eureka.scoring.scoring_engine import (
+    WEIGHT_P1_RESPONSE_VELOCITY_SLA,
+    WEIGHT_P2_EVIDENCE_GROUNDING,
+    WEIGHT_P3_PUBLIC_SENTIMENT_RISK,
+    CompositeScoringEngine,
+)
 from eureka.core.database import sync_db_context
 from eureka.models.orm import CanonicalEvent, FactCheckTicket
 
@@ -270,6 +276,34 @@ def build_tool_response(data: Any, status: Optional[str] = None) -> Dict[str, An
 # 10 Governed Read-Only Tools (Pydantic Arguments with extra='forbid')
 # ==============================================================================
 
+PILLAR_MAX_POINTS = {
+    "response_velocity_sla": round(100 * WEIGHT_P1_RESPONSE_VELOCITY_SLA),
+    "evidence_grounding_provenance": round(100 * WEIGHT_P2_EVIDENCE_GROUNDING),
+    "public_sentiment_risk": round(100 * WEIGHT_P3_PUBLIC_SENTIMENT_RISK),
+}
+PILLAR_ALIASES = {
+    "volume": "evidence_grounding_provenance",
+    "sentiment": "public_sentiment_risk",
+    "crisis_sla": "response_velocity_sla",
+}
+
+
+def district_scorecards(**kwargs: Any) -> Dict[str, Any]:
+    """District metrics in points: pillars out of 35, 35 and 30, adding up to an index out of 100."""
+    if kwargs.get("sort_by") in PILLAR_ALIASES:
+        kwargs["sort_by"] = PILLAR_ALIASES[kwargs["sort_by"]]
+    res = tool_query_all_36_districts(**kwargs)
+    for d in res["districts"]:
+        d["composite_index"] = round(100 * d["composite_index"], 2)
+        d["pillars"] = {name: round(PILLAR_MAX_POINTS[name] * value, 2) for name, value in d["pillars"].items()}
+        d["source_status"] = res["source_status"]
+    overview = res.get("statewide_overview") or {}
+    if overview.get("statewide_avg_composite_index") is not None:
+        average = round(100 * overview["statewide_avg_composite_index"], 2)
+        res["statewide_overview"] = {**overview, "statewide_avg_composite_index": average}
+    return res
+
+
 class LeagueTableArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     division: Optional[str] = Field(default=None, description="Optional division filter (e.g. Konkan, Pune)")
@@ -286,7 +320,8 @@ def tool_league_table(principal: CopilotPrincipal, args: LeagueTableArgs) -> Dic
     # Restrict Collector/DIO Desk to their own district
     if any(k in role for k in ["collector", "dio_desk", "dio"]):
         d_code = (principal.district_code or "").upper()
-        res = tool_query_all_36_districts(include_metrics=True)
+        res = district_scorecards(include_metrics=True)
+        status = res["source_status"]
         districts = [d for d in res.get("districts", []) if d["district_code"] == d_code]
         for d in districts:
             c = d.get("district_code", "MH-XX")
@@ -300,14 +335,15 @@ def tool_league_table(principal: CopilotPrincipal, args: LeagueTableArgs) -> Dic
             "scope": f"District {d_code} Authorized Scope Only",
             "total_districts": len(districts),
             "districts": districts,
-        })
+        }, status=status)
 
     # Restrict Division Head to their division
     division = args.division
     if "director_konkan" in role or principal.division:
         division = principal.division or "Konkan"
 
-    res = tool_query_all_36_districts(division=division, include_metrics=True, sort_by=args.sort_by or "composite_index")
+    res = district_scorecards(division=division, include_metrics=True, sort_by=args.sort_by or "composite_index")
+    status = res["source_status"]
     districts = res.get("districts", [])
     for d in districts:
         c = d.get("district_code", "MH-XX")
@@ -317,7 +353,7 @@ def tool_league_table(principal: CopilotPrincipal, args: LeagueTableArgs) -> Dic
         d["as_of"] = as_of
         d["source_status"] = status
         d["source_url"] = f"/district/{c}"
-    resp = build_tool_response(res)
+    resp = build_tool_response(res, status=status)
     if args.view:
         resp["view"] = args.view
     return resp
@@ -337,7 +373,8 @@ def tool_district_profile(principal: CopilotPrincipal, args: DistrictProfileArgs
     if err:
         return {"error": "PERMISSION_DENIED", "message": err, "as_of": as_of, "source_status": "live"}
 
-    res = tool_query_all_36_districts(include_metrics=True)
+    res = district_scorecards(include_metrics=True)
+    status = res["source_status"]
     for d in res.get("districts", []):
         if d["district_code"] == code:
             d["evidence_id"] = f"E_{code}"
@@ -366,13 +403,15 @@ def tool_pillar_breakdown(principal: CopilotPrincipal, args: PillarBreakdownArgs
     if err:
         return {"error": "PERMISSION_DENIED", "message": err, "as_of": as_of, "source_status": "live"}
 
-    res = tool_query_all_36_districts(include_metrics=True)
+    res = district_scorecards(include_metrics=True)
+    status = res["source_status"]
     for d in res.get("districts", []):
         if d["district_code"] == code:
             pillars = d.get("pillars", {})
             raw = d.get("raw_metrics", {})
             if args.pillar_name:
                 p_key = args.pillar_name.lower().strip()
+                p_key = PILLAR_ALIASES.get(p_key, p_key)
                 return build_tool_response({
                     "evidence_id": f"E_{code}_{p_key}",
                     "district_code": code,
@@ -410,46 +449,88 @@ class TrendArgs(BaseModel):
     days: Optional[int] = Field(default=30, ge=1, le=90, description="Window in days (1-90)")
 
 
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _daily_event_series(district_code: str, days: int) -> List[Dict[str, Any]]:
+    """Recorded events per IST day for one district; days without events are zero."""
+    today = datetime.now(IST).date()
+    start = today - timedelta(days=days - 1)
+    polarities: Dict[str, List[Optional[float]]] = {
+        (start + timedelta(days=i)).isoformat(): [] for i in range(days)
+    }
+    with sync_db_context() as session:
+        events = session.scalars(
+            select(CanonicalEvent).where(
+                CanonicalEvent.district_code == district_code,
+                CanonicalEvent.first_detected_at >= datetime.combine(start, datetime.min.time(), IST),
+            )
+        )
+        for event in events:
+            detected = event.first_detected_at
+            if detected.tzinfo is None:
+                detected = detected.replace(tzinfo=timezone.utc)
+            day = detected.astimezone(IST).date().isoformat()
+            if day in polarities:
+                polarities[day].append(_polarity_value(event))
+    series = []
+    for day, values in polarities.items():
+        known = [v for v in values if v is not None]
+        series.append({
+            "day": day,
+            "events": len(values),
+            "mean_sentiment": round(sum(known) / len(known), 3) if known else None,
+        })
+    return series
+
+
 def tool_trend(principal: CopilotPrincipal, args: TrendArgs) -> Dict[str, Any]:
-    """Retrieve historical trend line for a district's performance parameter."""
+    """Daily recorded events and sentiment for a district, with its current composite index."""
     code = normalize_district_code(args.district_code) or args.district_code.upper()
     err = verify_district_authorization(principal, code)
     as_of = datetime.now(timezone.utc).isoformat()
-    status = get_source_status()
     if err:
         return {"error": "PERMISSION_DENIED", "message": err, "as_of": as_of, "source_status": "live"}
 
-    # Compute deterministic trend points based on current district score
-    res = tool_query_all_36_districts(include_metrics=True)
-    baseline = 75.0
-    for d in res.get("districts", []):
-        if d["district_code"] == code:
-            baseline = float(d.get("composite_index", 75.0))
-            break
-
-    import random
-    rng = random.Random(code)
-    trend_points = []
     days = args.days or 30
-    for i in range(days):
-        day_offset = days - i
-        fluctuation = rng.uniform(-2.5, 2.5)
-        val = round(max(10.0, min(100.0, baseline + fluctuation)), 2)
-        trend_points.append({"day": f"Day -{day_offset}", "value": val})
+    try:
+        series = _daily_event_series(code, days)
+    except Exception as exc:
+        logger.warning("Trend history unavailable: %s", exc)
+        return {
+            "error": "DATA_UNAVAILABLE",
+            "message": "Daily event history is currently unavailable.",
+            "as_of": as_of,
+            "source_status": "unavailable",
+        }
 
+    metric = "sentiment" if args.metric == "sentiment" else "volume"
+    value_key = "mean_sentiment" if metric == "sentiment" else "events"
+    has_events = any(point["events"] for point in series)
+    points = [{"day": p["day"], "value": p[value_key]} for p in series if p[value_key] is not None]
+    gaps = []
+    if not has_events:
+        gaps.append(f"No events were recorded for this district in the last {days} days.")
+    if args.metric not in ("sentiment", "volume"):
+        gaps.append("Daily history is not recorded for the index, so daily recorded events are shown instead.")
+
+    card = tool_district_profile(principal, DistrictProfileArgs(district_code=code))
+    profile = card.get("data") or {}
     return build_tool_response({
-        "evidence_id": f"E_trend_{code}_{args.metric}",
+        "evidence_id": f"E_trend_{code}_{metric}",
         "district_code": code,
-        "metric": args.metric,
+        "name_en": profile.get("name_en", code),
+        "metric": metric,
         "days": days,
-        "current_value": baseline,
-        "points": trend_points,
-        "source_table": "district_metric_trends",
-        "source_id": f"{code}:{args.metric}",
+        "event_count": sum(p["events"] for p in series),
+        "composite_index": profile.get("composite_index"),
+        "points": points if has_events else [],
+        "gaps": gaps,
+        "source_table": "canonical_events",
+        "source_id": f"{code}:{metric}",
         "as_of": as_of,
-        "source_status": status,
         "source_url": f"/district/{code}",
-    }, status=status)
+    }, status=card["source_status"])
 
 
 class CompareDistrictsArgs(BaseModel):
@@ -469,7 +550,8 @@ def tool_compare_districts(principal: CopilotPrincipal, args: CompareDistrictsAr
             return {"error": "PERMISSION_DENIED", "message": f"Comparison refused: {err}", "as_of": as_of, "source_status": "live"}
         normalized.append(c)
 
-    res = tool_query_all_36_districts(include_metrics=True)
+    res = district_scorecards(include_metrics=True)
+    status = res["source_status"]
     matched = [d for d in res.get("districts", []) if d["district_code"] in normalized]
     for d in matched:
         c = d.get("district_code", "MH-XX")
@@ -820,7 +902,8 @@ def tool_division_rollup(principal: CopilotPrincipal, args: DivisionRollupArgs) 
             "source_status": "live",
         }
 
-    res = tool_query_all_36_districts(division=div_name, include_metrics=True)
+    res = district_scorecards(division=div_name, include_metrics=True)
+    status = res["source_status"]
     districts = res.get("districts", [])
     if not districts:
         return {"error": "NOT_FOUND", "message": f"No districts found for division '{div_name}'.", "as_of": as_of, "source_status": "unavailable"}

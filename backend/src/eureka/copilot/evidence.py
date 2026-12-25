@@ -369,17 +369,18 @@ def build_evidence_pack_from_tool_data(
     elif tool_name == "graph_spillover_analysis":
         d_code = data.get("district_code", "MH-XX")
         d_name = data.get("district_name", d_code)
-        pack.add_item(
-            entity=f"{d_name} ({d_code})",
-            metric="spillover_risk_index",
-            value=data.get("spillover_risk_index"),
-            source_table="district_boundaries",
-            source_id=d_code,
-            as_of=as_of,
-            source_status=source_status,
-            source_url=f"/district/{d_code}/neighbors",
-            raw_data=data,
-        )
+        if data.get("spillover_risk_index") is not None:
+            pack.add_item(
+                entity=f"{d_name} ({d_code})",
+                metric="spillover_risk_index",
+                value=data.get("spillover_risk_index"),
+                source_table="district_boundaries",
+                source_id=d_code,
+                as_of=as_of,
+                source_status=source_status,
+                source_url=f"/district/{d_code}/neighbors",
+                raw_data=data,
+            )
         for nbr in data.get("neighbors", [])[:8]:
             nc = nbr.get("district_code", "MH-XX")
             n_name = nbr.get("district_name", nc)
@@ -437,10 +438,11 @@ def build_evidence_pack_from_tool_data(
     elif tool_name == "rebuttal_impact_audit":
         scope_lbl = data.get("district_code") or data.get("scope") or "Authorized Scope"
         sla = data.get("sla_adherence", {})
+        measured = sla.get("sla_adherence_pct") is not None
         pack.add_item(
             entity=f"Rebuttal SLA ({scope_lbl})",
-            metric="sla_adherence_pct",
-            value=sla.get("sla_adherence_pct"),
+            metric="sla_adherence_pct" if measured else "total_tickets",
+            value=sla.get("sla_adherence_pct") if measured else sla.get("total_tickets"),
             source_table="fact_check_tickets",
             source_id=f"{scope_lbl}:sla",
             as_of=as_of,
@@ -586,6 +588,27 @@ def build_evidence_pack_from_tool_data(
                 source_url=snip.get("url"),
                 raw_data=snip,
             )
+
+    elif tool_name == "trend":
+        d_code = data.get("district_code", "MH-XX")
+        entity = f"{data.get('name_en', d_code)} ({d_code})"
+        values = {
+            "composite_index": data.get("composite_index"),
+            f"recorded_events_last_{data.get('days')}_days": data.get("event_count"),
+        }
+        for metric, value in values.items():
+            if value is not None:
+                pack.add_item(
+                    entity=entity,
+                    metric=metric,
+                    value=value,
+                    source_table="district_metrics" if metric == "composite_index" else "canonical_events",
+                    source_id=d_code,
+                    as_of=as_of,
+                    source_status=source_status,
+                    source_url=f"/district/{d_code}",
+                    raw_data=data,
+                )
 
     else:
         # Generic dict items
