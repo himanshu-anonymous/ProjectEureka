@@ -61,13 +61,7 @@ def process_muril_sentiment_task(self, canonical_event_id: str) -> Dict[str, Any
                 }
             except Exception as exc:
                 logger.error("MuRIL ONNX inference failed for %s: %s", canonical_event_id, exc)
-                return {
-                    "status": "error",
-                    "error": "MURIL_ONNX_FAILED",
-                    "message": str(exc),
-                    "canonical_id": canonical_event_id,
-                    "provenance": "local_onnx",
-                }
+                raise self.retry(exc=exc)
             guarded = guardrail.apply(onnx_result, source_text=canonical.summary)
             sentiment_label = guarded["label"]
             polarity_score = float(guarded["polarity_score"])
