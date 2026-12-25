@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from eureka.copilot.config import get_copilot_settings
 from eureka.copilot.evidence import EvidencePack
+from eureka.copilot.policy_guardrail import _extract_numeric_claims_from_text
 
 logger = logging.getLogger("eureka.copilot.local_llm_client")
 
@@ -55,6 +56,24 @@ def _extract_json_payload(raw_text: str) -> Any:
         if not match:
             raise
         return json.loads(match.group(0))
+
+
+def _ungrounded_numbers(answer: str, cited_ids: List[str], evidence_pack: EvidencePack) -> List[float]:
+    """Return numbers in the answer that no cited evidence item supports at display rounding."""
+    cited = [
+        [it.entity, it.value, it.raw_data] for it in evidence_pack.items if it.id in cited_ids
+    ]
+    evidence_text = json.dumps(cited, default=str, ensure_ascii=False)
+    # Compare magnitudes: "fell by 5" is a valid reading of -5.
+    allowed = [abs(n) for n in _extract_numeric_claims_from_text(evidence_text)]
+
+    ungrounded = []
+    for number in _extract_numeric_claims_from_text(answer):
+        decimals = 0 if number.is_integer() else len(str(number).split(".")[-1])
+        tolerance = 0.5 * 10**-decimals + 1e-9
+        if not any(abs(abs(number) - value) <= tolerance for value in allowed):
+            ungrounded.append(number)
+    return ungrounded
 
 
 class LocalLLMClient:
@@ -160,6 +179,14 @@ class LocalLLMClient:
                     "Local LLM NirdeshakBrief lacked any valid EvidencePack citations; falling back."
                 )
                 return None
+            if not brief.abstained:
+                ungrounded = _ungrounded_numbers(brief.answer, brief.cited_ids, evidence_pack)
+                if ungrounded:
+                    logger.warning(
+                        "Local LLM brief had %d number(s) absent from cited evidence; falling back.",
+                        len(ungrounded),
+                    )
+                    return None
             return brief
         except Exception as exc:
             logger.warning("Local LLM synthesis failed (%s); using deterministic fallback.", exc)
