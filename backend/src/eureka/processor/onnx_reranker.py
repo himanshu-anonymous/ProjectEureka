@@ -466,7 +466,7 @@ def dispatch_ml_task(task: Any, timeout: float, **options: Any) -> Any:
     if not lane.slots.acquire(blocking=False):
         raise MlDispatchBusy(task.name)
 
-    started = time.monotonic()
+    started = time.perf_counter()
     published: Future = Future()
     outcome: Future = Future()
 
@@ -490,7 +490,7 @@ def dispatch_ml_task(task: Any, timeout: float, **options: Any) -> Any:
             lane.timeouts = 0
         elif started >= lane.last_timeout:
             lane.timeouts += 1
-            lane.last_timeout = time.monotonic()
+            lane.last_timeout = time.perf_counter()
         if not published.done() or lane.timeouts >= ML_DISPATCH_MAX_TIMEOUTS:
             lane.timeouts = 0
             lane.cooldown_until = time.monotonic() + ML_DISPATCH_COOLDOWN_SECONDS
