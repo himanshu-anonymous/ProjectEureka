@@ -229,6 +229,15 @@ async def test_rag_answer_drops_foreign_excerpts_and_abstains_when_none_remain(m
 
 
 @pytest.mark.asyncio
+async def test_scoped_abstention_is_not_reported_as_a_leak(monkeypatch):
+    monkeypatch.setattr(copilot_router, "hybrid_retrieve", lambda *_a, **_k: {"hits": [], "reranker_used": True})
+    stream, done = await _ask(RAG_QUERY, COLLECTOR)
+    assert done["abstained"] is True
+    assert "rbac_scope_leak_blocked" not in done["guardrail_interventions"]
+    assert "Access Restricted" not in stream
+
+
+@pytest.mark.asyncio
 async def test_marathi_brief_naming_a_foreign_district_is_blocked(monkeypatch):
     profile = {"source_status": "live", "data": {"district_code": "MH-03", "composite_index": 80.0}}
     monkeypatch.setattr(copilot_router, "match_fast_path", lambda *_: ("district_profile", {}, profile))

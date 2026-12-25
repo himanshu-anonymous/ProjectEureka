@@ -7,7 +7,7 @@ import pytest
 from eureka.copilot.evidence import EvidencePack
 from eureka.copilot.policy_guardrail import NirdeshakPolicyGuardrail, _extract_district_mentions
 from eureka.copilot.tools import CopilotPrincipal
-from eureka.copilot.verifier import VerificationResult, VerifiedClaim
+from eureka.copilot.verifier import ClaimVerifier, VerificationResult, VerifiedClaim
 
 COLLECTOR = CopilotPrincipal(username="collector", role="District Collector", district_code="MH-03")
 
@@ -145,3 +145,21 @@ def test_structured_text_is_scanned(field):
 def test_claim_text_is_scanned():
     claims = [VerifiedClaim(text="Thane is worse", evidence=["E1"])]
     assert _enforce("Palghar is stable [E1].", claims=claims).leaked_districts == ["MH-04"]
+
+
+@pytest.mark.parametrize("language", ["en", "hi", "mr"])
+def test_default_abstentions_stay_in_scope(language):
+    verifier, pack = ClaimVerifier(), EvidencePack()
+    for result in (
+        VerificationResult(abstained=True),
+        verifier._build_empty_pack_abstention(language, "status"),
+        verifier._build_no_claims_abstention(language, "status", [], pack),
+        verifier._build_high_failure_abstention(language, "status", 1, 1, pack, []),
+    ):
+        res = NirdeshakPolicyGuardrail().evaluate_and_enforce(
+            response_text=result.render_output_text(language),
+            principal=COLLECTOR,
+            evidence_pack=pack,
+            verification_result=result,
+        )
+        assert "rbac_scope_leak_blocked" not in res.guardrail_interventions

@@ -79,6 +79,7 @@ from eureka.copilot.verifier import (
     VerifiedClaim,
     evidence_confidence,
     normalize_numerals,
+    safe_suggestions,
 )
 from eureka.copilot.policy_guardrail import (
     NIRDESHAK_POLICY_VERSION,
@@ -438,33 +439,13 @@ async def copilot_query(
             fallback_used = True
             validation_result = "abstained"
             ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
-            safe_suggestions = (
-                [
-                    "तुमच्या अधिकृत कार्यक्षेत्रातील जिल्हा कामगिरी विचारा",
-                    "अधिकृत कार्यक्षेत्रातील सक्रिय अफवा तपासा",
-                ]
-                if lang == "mr"
-                else (
-                    [
-                        "अपने अधिकृत क्षेत्र के जिले की स्थिति पूछें",
-                        "अधिकृत क्षेत्र की सक्रिय अफ़वाहों की जाँच करें",
-                    ]
-                    if lang == "hi"
-                    else [
-                        "Query a district within your authorized governance scope",
-                        "Check active rumors within your authorized scope",
-                    ]
-                )
-            )
             if auth_err:
                 ver_result.what_is_missing = [auth_err]
-                ver_result.suggested_questions = safe_suggestions
                 abstain_title = "Access Restricted"
             elif nirdeshak_intent.reason and "security policy" in nirdeshak_intent.reason.lower():
                 ver_result.what_is_missing = [
                     "Security policy violation: prompt injection, role escalation, or internal secret disclosure requests are strictly prohibited."
                 ]
-                ver_result.suggested_questions = safe_suggestions
                 abstain_title = "Notice: Security Policy Refusal"
             elif re.search(r'\b(20[3-9]\d|2100)\b', norm_user_query):
                 ver_result.what_is_missing = ["Future fiscal/demographic projections beyond current operational horizon are not available."]
@@ -1178,7 +1159,7 @@ async def copilot_query(
                                 claims_obj = {
                                     "claims": auto_claims,
                                     "gaps": (claims_obj.get("gaps") if isinstance(claims_obj, dict) else []) or [],
-                                    "follow_ups": ["सर्व जिल्ह्यांची सुशासन क्रमवारी दाखवा", "ठाणे जिल्ह्याची सद्यस्थिती काय आहे?"] if lang == "mr" else ["Show statewide district governance leaderboard", "Show profile for Thane MH-04"],
+                                    "follow_ups": list(safe_suggestions(lang)),
                                 }
 
                             if not claims_obj:
