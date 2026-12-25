@@ -58,6 +58,25 @@ def test_cooldown_needs_consecutive_worker_timeouts(remote_reranker):
     ]
 
 
+def test_requests_that_time_out_together_count_once(remote_reranker):
+    together = threading.Barrier(4, timeout=5)
+
+    def wait_then_time_out(timeout):
+        together.wait()
+        raise CeleryTimeout("slow worker")
+
+    remote_reranker(lambda **_: SimpleNamespace(get=wait_then_time_out))
+    reasons = []
+    threads = [threading.Thread(target=lambda: reasons.append(_reason())) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert reasons == ["celery_fallback:TimeoutError"] * 4
+    remote_reranker(lambda **_: SimpleNamespace(get=lambda timeout: {"scores": [0.9, 0.1], "reranker_used": True}))
+    assert _reason() is None
+
+
 def test_stuck_dispatches_fail_fast_without_starving_other_tasks(monkeypatch):
     monkeypatch.setattr(onnx_reranker, "ML_DISPATCH_COOLDOWN_SECONDS", 0.0)
     release = threading.Event()

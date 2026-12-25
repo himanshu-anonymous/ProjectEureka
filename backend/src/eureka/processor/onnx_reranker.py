@@ -417,6 +417,7 @@ class _DispatchLane:
         default_factory=lambda: threading.BoundedSemaphore(ML_DISPATCH_SLOTS)
     )
     timeouts: int = 0
+    last_timeout: float = 0.0
     cooldown_until: float = 0.0
 
 
@@ -465,6 +466,7 @@ def dispatch_ml_task(task: Any, timeout: float, **options: Any) -> Any:
     if not lane.slots.acquire(blocking=False):
         raise MlDispatchBusy(task.name)
 
+    started = time.monotonic()
     published: Future = Future()
     outcome: Future = Future()
 
@@ -483,7 +485,12 @@ def dispatch_ml_task(task: Any, timeout: float, **options: Any) -> Any:
         result = outcome.result(timeout=timeout)
     except Exception as exc:
         timed_out = isinstance(exc, CeleryTimeout) or not outcome.done()
-        lane.timeouts = lane.timeouts + 1 if timed_out else 0
+        # Requests that were already waiting during the last timeout are the same incident.
+        if not timed_out:
+            lane.timeouts = 0
+        elif started >= lane.last_timeout:
+            lane.timeouts += 1
+            lane.last_timeout = time.monotonic()
         if not published.done() or lane.timeouts >= ML_DISPATCH_MAX_TIMEOUTS:
             lane.timeouts = 0
             lane.cooldown_until = time.monotonic() + ML_DISPATCH_COOLDOWN_SECONDS

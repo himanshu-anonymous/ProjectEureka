@@ -296,7 +296,6 @@ class EurekaTemporalDatasetBuilder:
                     PillarScoreSnapshot.district_name,
                     PillarScoreSnapshot.window_start,
                     PillarScoreSnapshot.window_end,
-                    PillarScoreSnapshot.sentiment_score,
                 )
                 .where(
                     PillarScoreSnapshot.window_start >= cutoff,
@@ -329,7 +328,6 @@ class EurekaTemporalDatasetBuilder:
         event_counts: Dict[Tuple[int, int], float] = {}
         event_sentiments: Dict[Tuple[int, int], List[float]] = {}
         rumor_counts: Dict[Tuple[int, int], float] = {}
-        pillar_sentiments: Dict[Tuple[int, int], List[float]] = {}
         observed_buckets = set()
 
         def bucket_for(timestamp: datetime) -> int:
@@ -363,7 +361,8 @@ class EurekaTemporalDatasetBuilder:
                 key = (bucket, index)
                 rumor_counts[key] = rumor_counts.get(key, 0.0) + 1.0
 
-        for district_id, name, timestamp, _window_end, score in pillars:
+        # Snapshots only show that a period was covered. Their sentiment_score column stores evidence grounding.
+        for district_id, name, timestamp, _window_end in pillars:
             index = None
             if district_id is not None and 1 <= int(district_id) <= len(CANONICAL_DISTRICTS):
                 index = int(district_id) - 1
@@ -375,10 +374,7 @@ class EurekaTemporalDatasetBuilder:
                 index = canonical_names.get(name.strip().casefold(), canonical_names.get(name.strip()))
             if index is None:
                 continue
-            bucket = bucket_for(timestamp)
-            key = (bucket, index)
-            observed_buckets.add(bucket)
-            pillar_sentiments.setdefault(key, []).append(float(np.clip((score / 12.5) - 1.0, -1.0, 1.0)))
+            observed_buckets.add(bucket_for(timestamp))
 
         covered_buckets = [
             bucket for bucket in range(first_bucket, latest_complete_bucket + 1)
@@ -407,7 +403,7 @@ class EurekaTemporalDatasetBuilder:
                 for district_idx in range(NUM_MAHARASHTRA_DISTRICTS):
                     key = (bucket, district_idx)
                     feature[district_idx, 0, step] = event_counts.get(key, 0.0)
-                    sentiment_values = pillar_sentiments.get(key) or event_sentiments.get(key)
+                    sentiment_values = event_sentiments.get(key)
                     if sentiment_values:
                         feature[district_idx, 1, step] = float(np.mean(sentiment_values))
                     feature[district_idx, 2, step] = rumor_counts.get(key, 0.0)

@@ -28,6 +28,8 @@ async def get_district_leaderboard(
         leaderboard = [row for row in leaderboard if row["district_code"] == district_code]
     return {
         "status": "success",
+        "source_status": "demo",
+        "source": "bundled sample CSV files",
         "total_districts": len(leaderboard),
         "leaderboard": leaderboard,
     }
@@ -49,7 +51,7 @@ async def get_district_score_breakdown(
         if not district_score.get("district_code"):
             raise HTTPException(status_code=404, detail=f"District {district_id} not found")
         enforce_district_scope(user, district_score["district_code"])
-    return district_score
+    return {**district_score, "source_status": "demo", "source": "bundled sample CSV files"}
 
 
 @router.get("/latest")
