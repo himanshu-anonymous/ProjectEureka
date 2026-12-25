@@ -119,6 +119,12 @@ def test_inflected_match_stays_inside_officer_scope(search):
     ]
 
 
+def test_district_name_alone_is_not_evidence_for_a_topic(search):
+    events = [_event("Metro line inspection in Pune", district="MH-07")]
+    assert search("cotton procurement in Pune", events) == []
+    assert search("Pune", events) == [events[0].title]
+
+
 def test_copilot_and_ingestion_agree_on_district_spellings():
     conflicts = [
         (alias, code, ALIAS_TO_DISTRICT_CODE[alias.lower()])
