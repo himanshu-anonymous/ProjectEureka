@@ -97,6 +97,17 @@ describe('officer credentials', () => {
     assert.equal(checkOfficerPin(undefined, 'x'), 'invalid');
   });
 
+  it('stops guessing after five wrong PINs, for that address only', async () => {
+    const attempt = async (pin, address) => {
+      const req = request('/api/auth/login', { body: { username: 'collector_palghar', pin } });
+      req.headers.set('x-forwarded-for', address);
+      return (await login.POST(req)).status;
+    };
+    for (let i = 0; i < 5; i += 1) assert.equal(await attempt('wrong', '10.0.0.1'), 401);
+    assert.equal(await attempt('dev-only-pin', '10.0.0.1'), 429);
+    assert.equal(await attempt('dev-only-pin', '10.0.0.2'), 200);
+  });
+
   it('keeps PINs out of code shared with the browser', () => {
     for (const file of ['lib/serverData.ts', 'components/portal/LoginScreen.tsx', 'components/portal/ProfileScreen.tsx']) {
       assert.doesNotMatch(readFileSync(new URL(file, src), 'utf8'), /\bpin:? ?\(?['"]\d{4,}/i, file);

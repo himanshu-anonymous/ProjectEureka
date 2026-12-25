@@ -131,7 +131,8 @@ def _verification_from_brief(brief: NirdeshakBrief, evidence_pack: EvidencePack)
 
 # Scores answer a question only when it asks about performance.
 _SCORE_QUERY_RE = re.compile(
-    r"scor(?:e|ing)|\brank|\bindex|perform|league|leaderboard|\b(?:top|best|worst|weakest|compare|summary|overview|dashboard|sentiment|pillars?|status|situation|response|problems|updates|briefing)\b"
+    r"scor(?:e|ing)|\brank|\bindex|perform|league|leaderboard|\b(?:top|best|worst|weakest|compare|summary|overview|dashboard|sentiment|pillars?|situation|briefing)\b"
+    r"|\b(?:latest|recent|any) (?:updates|problems)\b|\b(?:district|state|overall|current) status\b|\bresponse (?:is |was )?(?:slow|time)|\bsamasya\b|\b(?:paris)?thiti\b"
     r"|निर्देशांक|सूचकांक|गुणांक|स्कोअर|स्कोर|क्रमवारी|क्रमांक|रँक|रैंक|कामगिरी|प्रदर्शन|आढावा|सारांश|तुलना|भावना|स्थिती|स्थिति",
     re.IGNORECASE,
 )

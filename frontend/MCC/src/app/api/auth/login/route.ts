@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { MOCK_USERS } from '@/lib/serverData';
 import { signAuthToken, JWT_TTL_SECONDS, JWT_TTL_HOURS } from '@/lib/jwt';
-import { checkOfficerPin } from '@/lib/officerCredentials';
+import { checkOfficerPin, clearFailures, isLockedOut, recordFailure } from '@/lib/officerCredentials';
 
 const EMAIL_ALIAS_MAP: Record<string, string> = {
   'director.konkan@maharashtra.gov.in': 'director_konkan',
@@ -43,6 +43,15 @@ export async function POST(request: NextRequest) {
     const resolvedUsername = EMAIL_ALIAS_MAP[normalized] || normalized;
 
     const matched = MOCK_USERS[resolvedUsername] || MOCK_USERS[username];
+    // Per account and address: an attacker elsewhere cannot lock an officer out.
+    const client = request.headers.get('x-forwarded-for')?.split(',').pop()?.trim() || 'direct';
+    const attemptKey = `${resolvedUsername.slice(0, 100)}|${client}`;
+    if (isLockedOut(attemptKey)) {
+      return NextResponse.json(
+        { success: false, message: 'Too many wrong attempts. Try again in 15 minutes.' },
+        { status: 429 }
+      );
+    }
     const pinCheck = checkOfficerPin(matched?.user.username, String(pin));
     if (pinCheck === 'unconfigured') {
       return NextResponse.json(
@@ -51,11 +60,14 @@ export async function POST(request: NextRequest) {
       );
     }
     if (!matched || pinCheck !== 'valid') {
+      recordFailure(attemptKey);
       return NextResponse.json(
         { success: false, message: 'Invalid credentials. Please verify your officer ID and PIN.' },
         { status: 401 }
       );
     }
+
+    clearFailures(attemptKey);
 
     // Sign cryptographic HMAC-SHA256 JWT token with 12 hours TTL (43,200s)
     const token = await signAuthToken(matched.user, '12h');

@@ -191,7 +191,9 @@ def get_register_options(
 
     # Exclude already registered credentials for this user
     existing_creds = db.execute(
-        select(WebAuthnCredential).where(WebAuthnCredential.user_id == user_id)
+        select(WebAuthnCredential).where(
+            WebAuthnCredential.user_id == user_id, WebAuthnCredential.registered_signed_in
+        )
     ).scalars().all()
 
     exclude_descriptors = []
@@ -212,7 +214,7 @@ def get_register_options(
         attestation=AttestationConveyancePreference.NONE,
         authenticator_selection=AuthenticatorSelectionCriteria(
             authenticator_attachment=AuthenticatorAttachment.PLATFORM,
-            user_verification=UserVerificationRequirement.PREFERRED,
+            user_verification=UserVerificationRequirement.REQUIRED,
         ),
         exclude_credentials=exclude_descriptors,
         supported_pub_key_algs=[
@@ -253,7 +255,7 @@ def verify_registration(
             expected_challenge=expected_challenge,
             expected_rp_id=settings.WEBAUTHN_RP_ID,
             expected_origin=allowed_origins,
-            require_user_verification=False,
+            require_user_verification=True,
         )
     except Exception as exc:
         logger.warning(f"WebAuthn registration verification failed: {exc}")
@@ -280,6 +282,7 @@ def verify_registration(
             public_key=pub_key_str,
             sign_count=verified.sign_count,
             label=req.label or "Face ID / Windows Hello",
+            registered_signed_in=True,
             created_at=datetime.now(timezone.utc),
         )
     )
@@ -307,7 +310,9 @@ def get_login_options(
 
     # Find registered credentials for this user
     creds = db.execute(
-        select(WebAuthnCredential).where(WebAuthnCredential.user_id == user_id)
+        select(WebAuthnCredential).where(
+            WebAuthnCredential.user_id == user_id, WebAuthnCredential.registered_signed_in
+        )
     ).scalars().all()
 
     allow_descriptors = []
@@ -322,7 +327,7 @@ def get_login_options(
     options = generate_authentication_options(
         rp_id=settings.WEBAUTHN_RP_ID,
         allow_credentials=allow_descriptors if allow_descriptors else None,
-        user_verification=UserVerificationRequirement.PREFERRED,
+        user_verification=UserVerificationRequirement.REQUIRED,
     )
 
     challenge_token = make_challenge_token(options.challenge, user_id, "authentication")
@@ -362,6 +367,8 @@ def verify_login(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Biometric credential not registered on this device or account.",
         )
+    if not cred_record.registered_signed_in:
+        raise HTTPException(status_code=403, detail="Sign in with your PIN and register this device again.")
 
     try:
         verified = verify_authentication_response(
@@ -371,7 +378,7 @@ def verify_login(
             expected_origin=allowed_origins,
             credential_public_key=base64url_to_bytes(cred_record.public_key),
             credential_current_sign_count=cred_record.sign_count,
-            require_user_verification=False,
+            require_user_verification=True,
         )
     except Exception as exc:
         logger.warning(f"WebAuthn assertion verification failed: {exc}")

@@ -293,20 +293,19 @@ class SemIfOpenJevBindingEngine:
             cleaned_text=getattr(normalized_record, "cleaned_text", "") or "",
         )
 
-        # Newest events of the same district, plus those that have no valid district yet
-        same_scope = or_(
-            CanonicalEvent.district_code.is_(None),
-            CanonicalEvent.district_code.not_in(VALID_DISTRICT_CODES),
-        )
+        # Separate limits, so that events without a valid district cannot crowd out the same district
+        scopes = [
+            or_(CanonicalEvent.district_code.is_(None), CanonicalEvent.district_code.not_in(VALID_DISTRICT_CODES))
+        ]
         if resolved_district_code:
-            same_scope = or_(same_scope, CanonicalEvent.district_code == resolved_district_code)
-        stmt = (
-            select(CanonicalEvent)
-            .where(same_scope)
-            .order_by(CanonicalEvent.last_updated_at.desc())
-            .limit(50)
-        )
-        candidates = session.execute(stmt).scalars().all()
+            scopes.insert(0, CanonicalEvent.district_code == resolved_district_code)
+        candidates = [
+            event
+            for scope in scopes
+            for event in session.execute(
+                select(CanonicalEvent).where(scope).order_by(CanonicalEvent.last_updated_at.desc()).limit(50)
+            ).scalars()
+        ]
 
         best_match: Optional[CanonicalEvent] = None
         best_eval: Optional[OpenJevEvaluation] = None

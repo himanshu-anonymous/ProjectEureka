@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from eureka.api.auth import TokenData, get_current_user, require_roles, resolve_division_district_codes
+from eureka.copilot.policy_guardrail import _extract_district_mentions
 from eureka.core.config import get_settings
 from eureka.core.database import sync_db_context
 from eureka.core.reference_data import DISTRICTS, DIVISIONS
@@ -153,8 +154,20 @@ async def get_hermes_health():
     return orchestrator.check_health()
 
 
+def _require_event_in_district(event_id: Any, district_code: Optional[str]) -> None:
+    """A task may only name an event that exists in the district it runs for."""
+    try:
+        exact_id = uuid.UUID(str(event_id))
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Event not found.") from None
+    with sync_db_context() as session:
+        event = session.get(CanonicalEvent, exact_id)
+        if event is None or event.district_code != district_code:
+            raise HTTPException(status_code=404, detail="Event not found.")
+
+
 @router.post("/execute", summary="Execute Orchestrated Hermes Autonomous Task")
-async def execute_hermes_task(
+def execute_hermes_task(
     payload: HermesExecuteRequest,
     current_user: TokenData = Depends(get_current_user),
 ):
@@ -172,12 +185,22 @@ async def execute_hermes_task(
         ctx["district_code"] = district_code
     elif current_user.role == UserRole.DIVISION_HEAD:
         raise HTTPException(status_code=422, detail="district_code is required for division-scoped users.")
+    if ctx.get("event_id"):
+        if current_user.role == UserRole.DIO_DESK:
+            raise HTTPException(status_code=403, detail="This role cannot change event records.")
+        _require_event_in_district(ctx["event_id"], district_code)
 
     try:
         result = orchestrator.run_task(prompt=payload.task, context=ctx)
         if isinstance(result.get("tool_result"), dict):
             result["tool_result"] = _limit_to_user_districts(result["tool_result"], current_user)
+        if current_user.role != UserRole.DG_STATE_ADMIN:
+            named = _extract_district_mentions(str(result.get("agent_response") or ""))
+            if named - set(_allowed_district_codes(current_user)):
+                result["agent_response"] = None
         return result
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except PermissionError as perm_err:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -396,11 +419,11 @@ async def get_executive_dossier(
     district: Optional[str] = None,
     current_user: TokenData = Depends(get_current_user),
 ):
-    """Generates official Executive Dossiers 1-4 with zero placeholder text."""
+    """Returns sample Executive Dossiers 1-4. Their figures are fixed examples, not live data."""
     dossier = HermesDMPipelineManager.generate_dossier(dossier_type=dossier_type, district=district)
     if "error" in dossier:
         raise HTTPException(status_code=400, detail=dossier["error"])
-    return dossier
+    return {**dossier, "source_status": "demo", "is_live_data": False}
 
 
 @router.get("/stats")
@@ -408,7 +431,12 @@ async def get_hermes_stats(current_user: TokenData = Depends(get_current_user)):
     """Returns real-time 90-minute SLA adherence statistics aggregated from FactCheckTicket records."""
     try:
         with sync_db_context() as session:
-            tickets = session.execute(select(FactCheckTicket)).scalars().all()
+            stmt = select(FactCheckTicket)
+            if current_user.role != UserRole.DG_STATE_ADMIN:
+                stmt = stmt.join(CanonicalEvent).where(
+                    CanonicalEvent.district_code.in_(_allowed_district_codes(current_user))
+                )
+            tickets = session.execute(stmt).scalars().all()
             if tickets:
                 now = datetime.now(timezone.utc)
                 active_statuses = {"OPEN", "IN_PROGRESS", "open", "in_progress", "pending_review"}
@@ -441,7 +469,7 @@ async def get_hermes_stats(current_user: TokenData = Depends(get_current_user)):
                 compliance_rate = (
                     round((resolved_within_90m / total_evaluated) * 100.0, 2)
                     if total_evaluated > 0
-                    else 100.0
+                    else None
                 )
                 avg_turnaround = round(sum(turnarounds) / len(turnarounds), 2) if turnarounds else None
                 return {
@@ -454,6 +482,8 @@ async def get_hermes_stats(current_user: TokenData = Depends(get_current_user)):
                     "is_live_data": True,
                     "authority": "DGIPR Maha-Command Center, Mantralaya",
                 }
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.warning("Hermes /stats DB query unavailable: %s", exc)
 

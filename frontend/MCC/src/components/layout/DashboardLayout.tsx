@@ -36,6 +36,7 @@ const SAMPLE_DATA_ROUTES = [
   '/live-events',
   '/live-news',
   '/media',
+  '/media-intelligence',
   '/newspaper',
   '/notifications',
   '/press-releases',

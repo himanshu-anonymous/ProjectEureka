@@ -352,6 +352,9 @@ _SUBJECT_RES = {
 }
 
 
+_NOT_A_COUNT_RE = re.compile(r"pct|percent|rate|ratio|score|index|sentiment|polarity|rank", re.IGNORECASE)
+
+
 def _subject(text: str) -> Optional[str]:
     found = [(match.start(), name) for name, pattern in _SUBJECT_RES.items() if (match := pattern.search(text))]
     return min(found)[1] if found else None
@@ -361,7 +364,16 @@ def _counts_something_else(claimed: _Quantity, item: EvidenceItem) -> bool:
     """True when the text counts alerts, rumours or events but the item counts another, or quotes a count as %."""
     phrase = " ".join(re.split(r"[,;.।]|\s(?:and|आणि|और|व)\s", claimed.after)[0].split()[:4])
     claimed_subject, item_subject = _subject(phrase), _subject(item.metric or "")
+    if claimed_subject and not item_subject:
+        return bool(_NOT_A_COUNT_RE.search(item.metric or ""))
     return bool(item_subject and (claimed.unit == "%" or (claimed_subject and claimed_subject != item_subject)))
+
+
+def _same_noun(claimed: _Quantity, shown: _Quantity) -> bool:
+    """False when the text counts alerts, rumours or events where the quoted text counts something else."""
+    nouns = [" ".join(re.split(r"[,;.।]|\s(?:and|आणि|और|व)\s", q.after)[0].split()[:4]) for q in (claimed, shown)]
+    subject = _subject(nouns[0])
+    return not subject or not nouns[1] or _subject(nouns[1]) == subject
 
 
 def _named_metrics(claimed: _Quantity, items: List[EvidenceItem]) -> List[EvidenceItem]:
@@ -428,7 +440,9 @@ def bind_numbers(answer: str, cited_ids: List[str], evidence_pack: EvidencePack)
                     for owners, found, metric_unit in shown[item.id]
                     if _same_district(claimed, districts, owners)
                     and not _counts_something_else(claimed, item)
-                    and any(_supports(claimed, quantity, metric_unit) for quantity in found)
+                    and any(
+                        _supports(claimed, quantity, metric_unit) and _same_noun(claimed, quantity) for quantity in found
+                    )
                 ),
                 None,
             )

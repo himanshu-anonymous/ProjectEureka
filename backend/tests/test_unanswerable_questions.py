@@ -34,6 +34,16 @@ def test_unrecorded_subjects_are_refused_even_with_a_district(query):
     "लातूरमध्ये जनभावनेचा काय प्रभाव आहे?",
     "फ़ोन पर बताने के लिए जलगांव का सार दो पंक्तियों में दीजिए।",
     "How did Pune perform in 2025?",
+    "Farmers protest over onion market price in Nashik",
+    "Security alerts for the cricket match in Nagpur",
+    "Is there anger about petrol prices in Pune?",
+    "Sentiment around the Marathi film controversy in Kolhapur",
+    "Are film shootings causing traffic problems in Mumbai?",
+    "Do this week's scores match last week's result?",
+    "नाशिकमध्ये कांदा बाजारभाव आंदोलन स्थिती",
+    "जनता का भाव क्या है पुणे में",
+    "पेट्रोल के दाम पर नागपुर में विरोध",
+    "चित्रपट वादावरून कोल्हापुरात तणाव",
 ])
 def test_recorded_subjects_still_go_to_retrieval(query):
     assert classify_nirdeshak_intent(query).intent_type != "out_of_scope_blocked"
@@ -89,3 +99,8 @@ async def test_a_failed_purge_is_not_reported_as_done(monkeypatch):
 ])
 def test_everyday_status_questions_are_answered(query):
     assert router._SCORE_QUERY_RE.search(query)
+
+
+@pytest.mark.parametrize("query", ["tender bid status", "problems with my password", "response from the vendor"])
+def test_unrelated_questions_do_not_get_the_score_table(query):
+    assert not router._SCORE_QUERY_RE.search(query)

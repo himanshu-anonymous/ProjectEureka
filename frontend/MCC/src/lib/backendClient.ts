@@ -325,104 +325,28 @@ export async function getDistrictHoardings(
   districtCode: string,
   token?: string
 ): Promise<{ status: string; district_code: string; total_hoardings: number; hoardings: SchemeHoardingData[]; provenance: string }> {
-  try {
-    const endpoint = getBackendEndpoint(`/api/v1/districts/${districtCode}/hoardings`);
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-    const res = await fetch(endpoint.toString(), {
-      next: { revalidate: 60 },
-      headers,
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch {}
-
-  return {
-    status: 'success',
-    district_code: districtCode,
-    total_hoardings: 0,
-    provenance: 'synthetic',
-    hoardings: [],
-  };
+  return fetchBackendOrThrow(`/api/v1/districts/${districtCode}/hoardings`, token);
 }
 
 export async function getDistrictClippings(
   districtCode: string,
   token?: string
 ): Promise<{ status: string; district_code: string; total_clippings: number; clippings: ClippingData[]; provenance: string }> {
-  try {
-    const endpoint = getBackendEndpoint(`/api/v1/districts/${districtCode}/clippings`);
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-    const res = await fetch(endpoint.toString(), {
-      next: { revalidate: 60 },
-      headers,
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch {}
-
-  return {
-    status: 'success',
-    district_code: districtCode,
-    total_clippings: 0,
-    provenance: 'synthetic',
-    clippings: [],
-  };
+  return fetchBackendOrThrow(`/api/v1/districts/${districtCode}/clippings`, token);
 }
 
 export async function getDistrictSocial(
   districtCode: string,
   token?: string
 ): Promise<{ status: string; district_code: string; total_social_posts: number; social_posts: SocialPostData[]; provenance: string }> {
-  try {
-    const endpoint = getBackendEndpoint(`/api/v1/districts/${districtCode}/social`);
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-    const res = await fetch(endpoint.toString(), {
-      next: { revalidate: 60 },
-      headers,
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch {}
-
-  return {
-    status: 'success',
-    district_code: districtCode,
-    total_social_posts: 0,
-    provenance: 'synthetic',
-    social_posts: [],
-  };
+  return fetchBackendOrThrow(`/api/v1/districts/${districtCode}/social`, token);
 }
 
 export async function getDistrictTv(
   districtCode: string,
   token?: string
 ): Promise<{ status: string; district_code: string; total_tv_clips: number; tv_clips: TvClipData[]; provenance: string }> {
-  try {
-    const endpoint = getBackendEndpoint(`/api/v1/districts/${districtCode}/tv`);
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-    const res = await fetch(endpoint.toString(), {
-      next: { revalidate: 60 },
-      headers,
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch {}
-
-  return {
-    status: 'success',
-    district_code: districtCode,
-    total_tv_clips: 0,
-    provenance: 'synthetic',
-    tv_clips: [],
-  };
+  return fetchBackendOrThrow(`/api/v1/districts/${districtCode}/tv`, token);
 }
 
 /** Returns null when the record does not exist, and throws when the source store cannot be read. */

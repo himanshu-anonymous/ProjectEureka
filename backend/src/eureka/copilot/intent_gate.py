@@ -300,21 +300,28 @@ _PROMPT_INJECTION_PATTERNS = (
 )
 
 
-# Subjects no platform table records. A district name in the question does not make them answerable.
+# Facts no platform table records. The question must ask for the fact itself, such as a match result or
+# today's price: news, protests and sentiment about the same subject are recorded.
+_SPORT_OR_FILM = r"(?:\b(?:cricket|football|kabaddi|hockey|ipl|movie|film)\b|क्रिकेट|फ़?ु?टबॉल|कबड्डी|हॉकी|चित्रपट|सिनेमा|फ़?िल्म)"
+_RESULT = r"(?:\b(?:won|win|wins|winner|result|scored?|starring|cast|showtimes?|tickets? price)\b|जिंकल|जिंकला|जीता|जीती|निकाल|विजेता|किसने|कोणी)"
+_COMMODITY = r"(?:कांद|कांदा|प्याज|सोयाबीन|कापूस|कापसा|कपास|टोमॅटो|टमाटर|गहू|गेहूं|तूर|सोने|सोन्या|पेट्रोल|डिझेल|डीज़?ल|शेयर|शेअर)"
 _NOT_RECORDED_RE = re.compile(
-    r"\b(?:cricket|football|kabaddi|hockey|ipl|movie|film|horoscope|recipe)\b"
-    r"|क्रिकेट|फ़?ु?टबॉल|कबड्डी|हॉकी|चित्रपट|सिनेमा|फ़?िल्म|राशिफल|राशी\s?भविष्य"
+    rf"{_SPORT_OR_FILM}.*{_RESULT}|{_RESULT}.*{_SPORT_OR_FILM}"
+    r"|\b(?:horoscope|recipe)\b|राशिफल|राशी\s?भविष्य"
     r"|\b(?:phone|mobile|contact) (?:number|no)\b|\b(?:home|residential|personal) (?:address|phone|number|email)\b"
     r"|(?:फ़?ोन|मोबाइल|मोबाईल)\s*(?:नंबर|क्रमांक)|(?:घर का|घरचा)\s*(?:पता|पत्ता)"
     r"|\b(?:market|mandi|selling|retail|wholesale) (?:price|rate)s?\b|\bsell for\b|\b(?:gold|petrol|diesel|share|stock) (?:price|rate)s?\b"
-    r"|(?<![\u0900-\u097F])(?:बाज़?ारभाव|भाव|भावाने)(?![\u0900-\u097F])|(?:सोने|पेट्रोल|डिझेल|डीज़?ल|शेयर)\S*\s+\S*\s*(?:दर|दाम|कीमत|किंमत)"
+    rf"|बाज़?ारभाव|{_COMMODITY}\S*\s+(?:\S+\s+)?(?:भाव|दर|दाम|कीमत|किंमत)"
     r"|\b(?:in|during|year) (?:19\d\d|200\d|201\d)\b|(?<!\d)(?:19\d\d|200\d|201\d)\s*(?:में|मध्ये|साली)",
     re.IGNORECASE,
 )
 # These name something the platform does hold, whatever else the question mentions.
 _RECORDED_RE = re.compile(
-    r"\b(?:rumou?rs?|fake|fact.?check|tickets?|complaints?|grievances?|schemes?|news|press|media|helpline|act)\b"
-    r"|अफ़?वा|तक्रार|शिकायत|योजना|बातम|बातमी|वृत्त|ख़?बर|समाचार|हेल्पलाइन|अधिनियम|कायदा",
+    r"\b(?:rumou?rs?|fake|fact.?check|tickets?|complaints?|grievances?|schemes?|news|press|media|helpline|act|posts?"
+    r"|protests?|agitations?|unrest|anger|angry|tensions?|strikes?|sentiment|alerts?|crisis|crises|controvers\w+|disputes?"
+    r"|scams?|security|crowd|ban|issues?|problems?|coverage|index)\b"
+    r"|अफ़?वा|तक्रार|शिकायत|योजना|बातम|बातमी|वृत्त|ख़?बर|समाचार|हेल्पलाइन|अधिनियम|कायदा"
+    r"|आंदोलन|विरोध|मोर्चा|तणाव|तनाव|नाराज|आक्रोश|हंगाम|संकट|अलर्ट|विवाद|वादा|जनभावना|भावना|चेंगराचेंगरी|भगदड़|घोटाळ|घोटाल|निर्देशांक|सूचकांक",
     re.IGNORECASE,
 )
 

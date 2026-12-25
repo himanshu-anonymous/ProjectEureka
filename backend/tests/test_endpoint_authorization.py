@@ -60,8 +60,9 @@ def test_no_route_is_public_by_accident():
     assert public - {"/", "/health"} <= PUBLIC_ROUTES
 
 
-def _credential(db, user_id):
-    db.add(WebAuthnCredential(user_id=user_id, credential_id="cred", public_key="AAAA", sign_count=0))
+def _credential(db, user_id, **fields):
+    fields = {"registered_signed_in": True, **fields}
+    db.add(WebAuthnCredential(user_id=user_id, credential_id="cred", public_key="AAAA", sign_count=0, **fields))
     db.commit()
 
 
@@ -92,6 +93,14 @@ def test_biometric_sign_in_uses_the_stored_role(client, db, monkeypatch):
     _credential(db, "dg_admin")
     user = _sign_in(client, monkeypatch, "dg_admin").json()["user"]
     assert (user["role"], user["district_code"]) == (UserRole.DISTRICT_COLLECTOR.value, "MH-25")
+
+
+def test_passkeys_registered_without_sign_in_are_refused(client, db, monkeypatch):
+    db.add(User(username="asha", full_name_en="Asha", role="ROLE_STATE_ADMIN"))
+    _credential(db, "asha", registered_signed_in=False)
+    assert _sign_in(client, monkeypatch, "asha").status_code == 403
+    options = client.post(f"{WEBAUTHN}/login-options", json={"username": "asha"}).json()
+    assert options["has_registered_credentials"] is False
 
 
 def test_biometric_challenge_only_works_for_its_own_account(client, db, monkeypatch):
@@ -163,6 +172,37 @@ def test_hermes_task_defaults_to_the_callers_district(client, orchestrator):
 def test_hermes_task_needs_a_district_from_a_division_head(client, orchestrator):
     headers = bearer(role=UserRole.DIVISION_HEAD, division="Pune")
     assert client.post("/api/v1/hermes/execute", json={"task": "stage draft"}, headers=headers).status_code == 422
+
+
+@pytest.mark.parametrize("role, event_district, status", [
+    (UserRole.DIO_DESK, "MH-25", 403),
+    (UserRole.DISTRICT_COLLECTOR, "MH-07", 404),
+    (UserRole.DISTRICT_COLLECTOR, None, 404),
+    (UserRole.DISTRICT_COLLECTOR, "MH-25", 200),
+])
+def test_graph_sync_needs_an_event_of_the_callers_district(
+    client, orchestrator, monkeypatch, role, event_district, status
+):
+    session = MagicMock()
+    session.get.return_value = event_district and SimpleNamespace(district_code=event_district)
+    context = MagicMock()
+    context.__enter__.return_value = session
+    monkeypatch.setattr(hermes_router, "sync_db_context", lambda: context)
+    body = {"task": "sync graph", "context": {"event_id": "6f1c1d9e-7a53-4a37-8a4e-1f8f3c0a2b11", "claim_text": "x"}}
+    headers = bearer(role=role, district_code="MH-25")
+    assert client.post("/api/v1/hermes/execute", json=body, headers=headers).status_code == status
+
+
+def test_agent_text_about_another_district_is_withheld(client, orchestrator):
+    orchestrator.run_task.side_effect = lambda prompt, context: {"agent_response": "Pune has 4 open tickets."}
+    headers = bearer(role=UserRole.DISTRICT_COLLECTOR, district_code="MH-21")
+    body = client.post("/api/v1/hermes/execute", json={"task": "scores"}, headers=headers).json()
+    assert body["agent_response"] is None
+
+
+def test_dossiers_are_labelled_as_samples(client):
+    body = client.get("/api/v1/hermes/dossiers/1", headers=bearer()).json()
+    assert (body["source_status"], body["is_live_data"]) == ("demo", False)
 
 
 def test_district_scores_are_scoped(client, monkeypatch):
