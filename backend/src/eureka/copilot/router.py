@@ -131,8 +131,8 @@ def _verification_from_brief(brief: NirdeshakBrief, evidence_pack: EvidencePack)
 
 # Scores answer a question only when it asks about performance.
 _SCORE_QUERY_RE = re.compile(
-    r"scor(?:e|ing)|\brank|\bindex|perform|league|leaderboard|\b(?:top|best|worst|weakest|compare|summary|overview|dashboard)\b"
-    r"|निर्देशांक|सूचकांक|गुणांक|स्कोअर|स्कोर|क्रमवारी|क्रमांक|रँक|रैंक|कामगिरी|प्रदर्शन|आढावा|सारांश|तुलना",
+    r"scor(?:e|ing)|\brank|\bindex|perform|league|leaderboard|\b(?:top|best|worst|weakest|compare|summary|overview|dashboard|sentiment|pillars?|status|situation|response|problems|updates|briefing)\b"
+    r"|निर्देशांक|सूचकांक|गुणांक|स्कोअर|स्कोर|क्रमवारी|क्रमांक|रँक|रैंक|कामगिरी|प्रदर्शन|आढावा|सारांश|तुलना|भावना|स्थिती|स्थिति",
     re.IGNORECASE,
 )
 
@@ -278,10 +278,12 @@ async def copilot_query(
                     continue
                 sdc = sp_d.get("district_code", "")
                 if sp_d.get("spillover_risk_index") is None:
-                    lines.append(
-                        f"- Spillover for {sp_d.get('district_name', sdc)} ({sdc}) cannot be assessed: "
-                        "no neighbouring district is within your authorized scope."
+                    reason = (
+                        "neighbouring districts have no recent sentiment or open rumours on record."
+                        if sp_d.get("authorized_neighbor_count")
+                        else "no neighbouring district is within your authorized scope."
                     )
+                    lines.append(f"- Spillover for {sp_d.get('district_name', sdc)} ({sdc}) cannot be assessed: {reason}")
                     continue
                 sp_it = item_by_lookup.get((sdc, "spillover_risk_index"))
                 ev_id = sp_it.id if sp_it else (evidence_pack.items[0].id if evidence_pack.items else "E1")
@@ -455,7 +457,7 @@ async def copilot_query(
             ver_result = VerificationResult(abstained=False, confidence="High", evidence_pack_ids=[])
             validation_result = "valid"
             fallback_used = False
-            _enforce_policy(force_abstained=False)
+            await asyncio.to_thread(_enforce_policy, force_abstained=False)
             if first_byte_ms is None:
                 first_byte_ms = max(0.1, round((time.time() - start_time) * 1000, 2))
             yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'intent_gate'})}\n\n"
@@ -496,7 +498,7 @@ async def copilot_query(
                     TextSpec(content=final_markup),
                 ],
             )
-            _enforce_policy(force_abstained=True)
+            await asyncio.to_thread(_enforce_policy, force_abstained=True)
             yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'abstention'})}\n\n"
         else:
             t_intent_start = time.time()
@@ -617,7 +619,7 @@ async def copilot_query(
                             TextSpec(content=final_markup),
                         ],
                     )
-                    _enforce_policy(force_abstained=True)
+                    await asyncio.to_thread(_enforce_policy, force_abstained=True)
                     yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'abstention'})}\n\n"
                 else:
                     view_payload = dict(primary_res) if isinstance(primary_res, dict) else {"data": primary_res}
@@ -648,7 +650,7 @@ async def copilot_query(
                     fallback_used = False
                     openui_str = final_view_spec.to_openui_lang()
                     final_markup = f"{md_summary}\n\n{openui_str}".strip() if md_summary else openui_str
-                    _enforce_policy()
+                    await asyncio.to_thread(_enforce_policy)
                     if first_byte_ms is None:
                         first_byte_ms = max(0.1, round((time.time() - start_time) * 1000, 2))
                     yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'analytical_planner'})}\n\n"
@@ -665,7 +667,7 @@ async def copilot_query(
                             c1_time_ms = round((time.time() - t_c1_start) * 1000, 2)
                             if c1_res and md_summary:
                                 final_markup = f"{md_summary}\n\n{c1_res}"
-                                _enforce_policy()
+                                await asyncio.to_thread(_enforce_policy)
                                 yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'c1_upgrade', 'replace': True})}\n\n"
                         except Exception as c1_err:
                             logger.info("Comparative C1 upgrade skipped or timed out (keeping deterministic comparative analysis): %s", c1_err)
@@ -726,7 +728,7 @@ async def copilot_query(
 
                         ver_result.evidence_pack_ids = [it.id for it in evidence_pack.items]
                     final_markup = final_view_spec.to_openui_lang()
-                    _enforce_policy()
+                    await asyncio.to_thread(_enforce_policy)
                     if first_byte_ms is None:
                         first_byte_ms = max(0.1, round((time.time() - start_time) * 1000, 2))
                     yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'fast_path'})}\n\n"
@@ -744,7 +746,7 @@ async def copilot_query(
                             if c1_res:
                                 final_markup = c1_res
                                 fallback_used = False
-                                _enforce_policy()
+                                await asyncio.to_thread(_enforce_policy)
                                 yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'c1_upgrade', 'replace': True})}\n\n"
                         except Exception as c1_err:
                             fallback_used = True
@@ -765,7 +767,7 @@ async def copilot_query(
                                 cit_suffix = " ".join(f"[{eid}]" for eid in brief.cited_ids if f"[{eid}]" not in brief.answer)
                                 callout_msg = f"{brief.answer} {cit_suffix}".strip()
                                 final_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(callout_msg, ensure_ascii=False)} />"
-                                _enforce_policy()
+                                await asyncio.to_thread(_enforce_policy)
                                 yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'local_llm_upgrade', 'replace': True})}\n\n"
                         else:
                             try:
@@ -806,7 +808,7 @@ async def copilot_query(
                                             valid_narrative = " ".join(f"{c.text} {' '.join(f'[{ev}]' for ev in c.evidence)}" for c in fp_ver.claims if c.status == 'verified')
                                             upgraded_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(valid_narrative.strip(), ensure_ascii=False)} />"
                                             final_markup = upgraded_markup
-                                            _enforce_policy()
+                                            await asyncio.to_thread(_enforce_policy)
                                             yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'model_upgrade', 'replace': True})}\n\n"
                             except Exception as up_err:
                                 logger.info("Narrative upgrade skipped or timed out: %s", up_err)
@@ -850,7 +852,7 @@ async def copilot_query(
                                 TextSpec(content=final_markup),
                             ],
                         )
-                        _enforce_policy(force_abstained=True)
+                        await asyncio.to_thread(_enforce_policy, force_abstained=True)
                     elif all_out_of_scope or (
                         isinstance(hybrid_res, dict) and hybrid_res.get("reranker_used") is True and len(hybrid_res.get("hits", [])) == 0
                     ):
@@ -878,7 +880,7 @@ async def copilot_query(
                             ver_result.what_was_found = ["No matching official records found within authorized scope."]
                             ver_result.what_is_missing = ["No evidence within your authorized scope answers this query."]
                         final_markup = ver_result.render_output_text(lang)
-                        _enforce_policy(force_abstained=True)
+                        await asyncio.to_thread(_enforce_policy, force_abstained=True)
                     elif isinstance(hybrid_res, dict) and hybrid_res.get("hits"):
                         hybrid_rag_direct = True
                         plan_meta["mode"] = "hybrid_rag"
@@ -1005,7 +1007,7 @@ async def copilot_query(
                     validation_result = "abstained"
                     ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
                     final_markup = ver_result.render_output_text(lang)
-                    _enforce_policy(force_abstained=True)
+                    await asyncio.to_thread(_enforce_policy, force_abstained=True)
                 else:
                     fallback_tool_name, default_res = fallback
                     executed_tools_data.append(default_res)
@@ -1276,7 +1278,7 @@ async def copilot_query(
                     validation_result = "abstained"
                     ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
                     final_markup = ver_result.render_output_text(lang)
-                    _enforce_policy(force_abstained=True)
+                    await asyncio.to_thread(_enforce_policy, force_abstained=True)
                 else:
                     fallback_tool_name, default_res = fallback
                     executed_tools_data.append(default_res)
@@ -1313,7 +1315,7 @@ async def copilot_query(
                 if fast_path_used and "[E1]" not in final_markup and not policy_res.abstained:
                     summary_facts = " | ".join(c.text for c in auto_claims[:4])
                     final_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(summary_facts.strip(), ensure_ascii=False)} />"
-                    _enforce_policy()
+                    await asyncio.to_thread(_enforce_policy)
                     yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'auto_grounding', 'replace': True})}\n\n"
 
         # 5. Build Fallback ViewSpec if needed
@@ -1359,7 +1361,7 @@ async def copilot_query(
 
         # 5b. Deterministic Post-Generation Policy & Grounding Guardrail (before final chunks, trajectory, and done)
         t_policy_start = time.time()
-        _enforce_policy()
+        await asyncio.to_thread(_enforce_policy)
         validation_time_ms = round(validation_time_ms + (time.time() - t_policy_start) * 1000, 2)
 
         # 6. Stream OpenUI Lang Chunk by Chunk

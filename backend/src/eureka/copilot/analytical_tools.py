@@ -422,8 +422,8 @@ def compare_districts(
 
         if evs:
             volume = len(evs)
-            mean_pol = round(sum(pols) / len(pols), 4) if pols else 0.0
-            neg_ratio = round(neg_cnt / volume, 4)
+            mean_pol = round(sum(pols) / len(pols), 4) if pols else None
+            neg_ratio = round(neg_cnt / volume, 4) if pols or neg_cnt else None
             themes = _extract_themes(evs, top_n=4)
         elif db_status == "live":
             volume, mean_pol, neg_ratio, themes = 0, None, None, []
@@ -602,6 +602,7 @@ def graph_spillover_analysis(
         raw = base.get("raw_metrics", {}) if isinstance(base, dict) else {}
         pols = [p for p in (_polarity_value(e) for e in evs) if p is not None]
         neg_cnt = sum(1 for e in evs if _is_negative_event(e))
+        has_sentiment = bool(pols or neg_cnt)
         if evs:
             neg_ratio = neg_cnt / len(evs)
             mean_pol = sum(pols) / len(pols) if pols else 0.0
@@ -612,19 +613,23 @@ def graph_spillover_analysis(
             vol = int(raw.get("total_releases", 0) or 0)
             mean_pol = float(raw.get("net_sentiment", 0.0) or 0.0)
             neg_ratio = max(0.0, min(1.0, (1.0 - mean_pol) / 2.0)) if vol else 0.0
+            has_sentiment = bool(vol)
         rumors = open_rumors_by_code.get(nc, 0)
         if db_status != "live":
             rumors = int(raw.get("active_crisis_tickets", 0) or 0)
-        contagion_score = round(min(1.0, 0.55 * neg_ratio + 0.30 * min(1.0, rumors / 3.0) + 0.15 * max(0.0, -mean_pol)), 4)
-        tier = "HIGH" if contagion_score >= 0.55 else ("MODERATE" if contagion_score >= 0.30 else "LOW")
+        if has_sentiment or rumors:
+            contagion_score = round(min(1.0, 0.55 * neg_ratio + 0.30 * min(1.0, rumors / 3.0) + 0.15 * max(0.0, -mean_pol)), 4)
+            tier = "HIGH" if contagion_score >= 0.55 else ("MODERATE" if contagion_score >= 0.30 else "LOW")
+        else:
+            contagion_score, tier = None, "NOT_AVAILABLE"
         meta = _DISTRICT_META.get(nc, {})
         n_name = base.get("name_en") or meta.get("name_en", nc)
         neighbor_details.append({
             "district_code": nc,
             "district_name": n_name,
             "event_volume_14d": vol,
-            "mean_sentiment_polarity": round(mean_pol, 4),
-            "negative_ratio": round(neg_ratio, 4),
+            "mean_sentiment_polarity": round(mean_pol, 4) if has_sentiment else None,
+            "negative_ratio": round(neg_ratio, 4) if has_sentiment else None,
             "open_rumor_tickets": rumors,
             "contagion_risk_score": contagion_score,
             "risk_tier": tier,
@@ -637,11 +642,13 @@ def graph_spillover_analysis(
             "risk_tier": tier,
         })
 
-    neighbor_details.sort(key=lambda r: r["contagion_risk_score"], reverse=True)
-    spillover_index = round(
-        sum(n["contagion_risk_score"] for n in neighbor_details) / len(neighbor_details),
-        4,
-    ) if neighbor_details else None
+    assessed = sorted(
+        (n for n in neighbor_details if n["contagion_risk_score"] is not None),
+        key=lambda n: n["contagion_risk_score"],
+        reverse=True,
+    )
+    neighbor_details = assessed + [n for n in neighbor_details if n["contagion_risk_score"] is None]
+    spillover_index = round(sum(n["contagion_risk_score"] for n in assessed) / len(assessed), 4) if assessed else None
     if spillover_index is None:
         overall_tier = "NOT_AVAILABLE"
     else:
@@ -661,7 +668,7 @@ def graph_spillover_analysis(
         "edges": edges,
         "top_contagion_corridors": [
             f"{target_code} <-> {n['district_code']} ({n['district_name']}, risk={n['contagion_risk_score']})"
-            for n in neighbor_details[:3]
+            for n in assessed[:3]
         ],
         "source_table": "district_boundaries",
         "source_id": target_code,

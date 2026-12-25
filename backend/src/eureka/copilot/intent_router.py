@@ -200,6 +200,7 @@ def detect_analytical_plan(query: str, principal: CopilotPrincipal) -> Optional[
 
     preferred_view = detect_chart_view(query)
     districts = extract_districts_from_query(query, principal)
+    d_code = districts[0] if districts else principal.district_code
 
     if len(districts) >= 2:
         return {
@@ -217,8 +218,7 @@ def detect_analytical_plan(query: str, principal: CopilotPrincipal) -> Optional[
 
     if any(t in q_lower for t in _SPILLOVER_TRIGGERS) and not (
         has_explicit_forecast and not has_explicit_border_spillover
-    ):
-        d_code = districts[0] if districts else (principal.district_code or "MH-04")
+    ) and d_code:
         return {
             "intent": "graph_spillover",
             "districts": [d_code],
@@ -227,8 +227,7 @@ def detect_analytical_plan(query: str, principal: CopilotPrincipal) -> Optional[
             "preferred_view": "graph",
         }
 
-    if any(t in q_lower for t in _ANOMALY_TRIGGERS):
-        d_code = districts[0] if districts else (principal.district_code or "MH-04")
+    if any(t in q_lower for t in _ANOMALY_TRIGGERS) and d_code:
         days = 7 if any(w in q_lower for w in ["7 day", "7-day", "week", "७ दिवस"]) else (
             30 if any(w in q_lower for w in ["30 day", "30-day", "month"]) else 14
         )
@@ -348,8 +347,9 @@ def match_fast_path(
     forecast_triggers = [
         "forecast", "predict", "diffusion", "spread", "stgnn", "अंदाज", "प्रसार", "भविष्यवाणी"
     ]
-    if any(t in q_lower for t in forecast_triggers):
-        d_code = extract_district_from_query(query, principal) or principal.district_code or "MH-04"
+    named_or_own = extract_district_from_query(query, principal) or principal.district_code
+    if any(t in q_lower for t in forecast_triggers) and named_or_own:
+        d_code = named_or_own
         args_f = ForecastArgs(district_code=d_code)
         res_f = tool_forecast(principal, args_f)
         res_f["view"] = preferred_view
@@ -360,10 +360,10 @@ def match_fast_path(
         "neighbor", "neighbour", "border", "adjacent", "adjacency", "topology", "network graph",
         "शेजारी", "सीमा", "पड़ोसी", "जाळे"
     ]
-    if any(t in q_lower for t in neighbor_triggers) or (
+    if (any(t in q_lower for t in neighbor_triggers) and named_or_own) or (
         preferred_view == "graph" and extract_district_from_query(query, principal)
     ):
-        d_code = extract_district_from_query(query, principal) or principal.district_code or "MH-04"
+        d_code = named_or_own
         max_hops = 2 if any(w in q_lower for w in ["2 hop", "2-hop", "two hop", "extended"]) else 1
         args_n = NeighborsArgs(district_code=d_code, max_hops=max_hops)
         res_n = tool_neighbors(principal, args_n)
@@ -371,8 +371,8 @@ def match_fast_path(
         return "neighbors", args_n.model_dump(), res_n
 
     # 5. TREND / HISTORICAL TRAJECTORY (must run BEFORE district_profile so district trends use LineChart)
-    if preferred_view == "line":
-        d_code = extract_district_from_query(query, principal) or principal.district_code or "MH-04"
+    if preferred_view == "line" and named_or_own:
+        d_code = named_or_own
         days = 7 if any(w in q_lower for w in ["7 day", "7-day", "week", "७ दिवस"]) else 14
         metric = "sentiment" if "sentiment" in q_lower else ("volume" if "volume" in q_lower else ("crisis_sla" if "sla" in q_lower or "crisis" in q_lower else "composite_index"))
         args_t = TrendArgs(district_code=d_code, metric=metric, days=days)

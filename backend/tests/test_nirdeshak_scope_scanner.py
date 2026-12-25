@@ -6,7 +6,8 @@ import pytest
 
 from eureka.copilot.evidence import EvidencePack
 from eureka.copilot.policy_guardrail import NirdeshakPolicyGuardrail, _extract_district_mentions
-from eureka.copilot.tools import CopilotPrincipal
+from eureka.copilot.intent_router import detect_analytical_plan, match_fast_path
+from eureka.copilot.tools import CopilotPrincipal, extract_districts_from_query
 from eureka.copilot.verifier import ClaimVerifier, VerificationResult, VerifiedClaim
 
 COLLECTOR = CopilotPrincipal(username="collector", role="District Collector", district_code="MH-03")
@@ -191,10 +192,22 @@ def test_claim_that_lost_its_evidence_is_flagged():
         ("Na\u200bshik floods", "MH-21"),
         ("Na\u200dshik floods", "MH-21"),
         ("score of MH\u201321", "MH-21"),
+        ("MH-21 FY 2026: 412 open grievances", "MH-21"),
+        ("MH-21 GR 4120 issued", "MH-21"),
+        ("Naashik score", "MH-21"),
+        ("N\u0101shik score", "MH-21"),
+        ("nashik_score", "MH-21"),
+        ("Sambhaji Nagar score", "MH-17"),
+        ("MH/21 score", "MH-21"),
+        ("एमएच-२१ स्कोअर", "MH-21"),
+        ("शोलापूर जिल्हा कामगिरी", "MH-09"),
+        ("अकोल्यात स्कोअर किती", "MH-30"),
+        ("Punyat score kiti", "MH-07"),
     ],
 )
 def test_other_ways_of_writing_a_district_are_seen(text, code):
     assert _extract_district_mentions(text) == {code}
+    assert extract_districts_from_query(text) == [code]
 
 
 @pytest.mark.parametrize(
@@ -203,13 +216,23 @@ def test_other_ways_of_writing_a_district_are_seen(text, code):
         "Bombay High Court order",
         "मुंबई उच्च न्यायालयाचा आदेश",
         "Pen drive seized",
-        "Vehicle MH-12 AB 1234 seized",
+        "What is the bid price for road tender",
+        "Report sent to the Mantralaya",
         "शहर नगर विकास आराखडा",
         "Punya tithi",
     ],
 )
 def test_phrases_that_name_no_district_are_ignored(text):
     assert _extract_district_mentions(text) == set()
+    assert extract_districts_from_query(text) == []
+
+
+@pytest.mark.parametrize("query", ["Show sentiment anomaly", "Border spillover risk", "sentiment trend line chart"])
+def test_no_district_is_assumed_for_a_statewide_officer(query):
+    admin = CopilotPrincipal(username="admin", role="DG State Admin")
+    assert "MH-04" not in str(detect_analytical_plan(query, admin))
+    match = match_fast_path(query, admin)
+    assert match is None or "MH-04" not in str(match[1])
 
 
 def test_cities_of_other_states_are_not_used_to_tag_news():

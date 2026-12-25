@@ -81,3 +81,11 @@ async def test_a_failed_purge_is_not_reported_as_done(monkeypatch):
     with pytest.raises(HTTPException) as error:
         await router.purge_all_my_memories(TokenData(username="dg_admin", role=UserRole.DG_STATE_ADMIN))
     assert error.value.status_code == 503
+
+
+@pytest.mark.parametrize("query", [
+    "मेरे जिले की स्थिति बताओ", "जनभावना कशी आहे", "sentiment kasa aahe", "Show pillar breakdown",
+    "Any problems this week?", "Where is response slow?", "latest updates", "आजची परिस्थिती",
+])
+def test_everyday_status_questions_are_answered(query):
+    assert router._SCORE_QUERY_RE.search(query)

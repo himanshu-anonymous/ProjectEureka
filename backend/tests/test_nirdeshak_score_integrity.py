@@ -279,6 +279,16 @@ def test_spillover_without_authorised_neighbours_is_not_low_risk(empty_window):
     assert "cannot be assessed" in markup and "LOW" not in markup
 
 
+def test_silent_neighbours_are_not_low_risk(empty_window):
+    result = analytical_tools.graph_spillover_analysis("MH-04", user_claims=ADMIN)
+
+    assert result["data"]["authorized_neighbor_count"] > 0
+    assert result["data"]["spillover_risk_index"] is None
+    assert result["data"]["risk_tier"] == "NOT_AVAILABLE"
+    assert build_evidence_pack_from_tool_data("graph_spillover_analysis", result).items == []
+    assert "LOW" not in ViewSpecBuilder.build_from_tool_result("graph_spillover_analysis", result).to_openui_lang()
+
+
 def test_rebuttal_audit_without_tickets_claims_no_sla(empty_window):
     result = analytical_tools.rebuttal_impact_audit(user_claims=COLLECTOR)
 

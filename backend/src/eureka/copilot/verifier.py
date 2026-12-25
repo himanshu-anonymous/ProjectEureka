@@ -214,18 +214,27 @@ class VerificationResult(BaseModel):
         return "\n".join(output_lines)
 
 
-def _undeclared_numbers(text: str, declared: List[Dict[str, Any]], cited: List[Any]) -> List[float]:
-    """Numbers written in a claim that it neither declares nor takes from its cited evidence."""
-    allowed = extract_numbers_from_dict([number.get("value") for number in declared])
-    for item in cited:
-        allowed.update(extract_numbers_from_dict([item.value, item.raw_data, item.entity, item.metric]))
-    prose = re.sub(
-        r"\[E\d+\]|\bMH-?\d{1,2}\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{2}/\d{2}/\d{4}\b|(?:/|out of)\s*100\b",
-        " ",
-        normalize_numerals(text),
-        flags=re.IGNORECASE,
-    )
-    return [n for n in extract_numbers_from_text(prose) if not any(abs(n - known) < 0.15 for known in allowed)]
+# Fixed phrases whose numbers are names, not figures.
+_FIXED_PHRASE_RE = re.compile(r"\b(?:90[- ]minute SLA|36 districts|COVID-19)\b", re.IGNORECASE)
+
+
+def _unsupported_numbers(text: str, cited_ids: List[str], evidence_pack: EvidencePack) -> List[Any]:
+    """Numbers written in a claim that neither the value nor a numeric field of its cited evidence shows."""
+    from eureka.copilot.local_llm_client import bind_numbers
+
+    prose = re.sub(r"\[E\d+\]", " ", _FIXED_PHRASE_RE.sub(" ", normalize_numerals(text)))
+    fields = {
+        float(value)
+        for item in evidence_pack.items
+        if item.id in cited_ids
+        for value in item.raw_data.values()
+        if isinstance(value, (int, float)) and not isinstance(value, bool)
+    }
+    return [
+        number["value"]
+        for number in bind_numbers(prose, cited_ids, evidence_pack)
+        if number["evidence"] is None and isinstance(number["value"], float) and number["value"] not in fields
+    ]
 
 
 class ClaimVerifier:
@@ -263,7 +272,7 @@ class ClaimVerifier:
         for rc in raw_claims:
             text = rc.get("text", "").strip()
             cited_ids = rc.get("evidence", [])
-            numbers = rc.get("numbers", [])
+            numbers = [n if isinstance(n, dict) else {"value": n, "evidence": None} for n in rc.get("numbers") or []]
 
             # (a) Check evidence citation
             if not cited_ids or not isinstance(cited_ids, list):
@@ -305,7 +314,9 @@ class ClaimVerifier:
                 try:
                     num_val = float(normalize_numerals(str(val)))
                 except ValueError:
-                    continue
+                    number_mismatch = True
+                    mismatch_details.append(f"Number {val!r} cannot be read")
+                    break
 
                 if ev_id not in available_ids:
                     number_mismatch = True
@@ -329,7 +340,7 @@ class ClaimVerifier:
                     break
 
             if not number_mismatch:
-                undeclared = _undeclared_numbers(text, numbers, [available_ids[cid] for cid in valid_cited_ids])
+                undeclared = _unsupported_numbers(text, valid_cited_ids, evidence_pack)
                 if undeclared:
                     number_mismatch = True
                     mismatch_details.append(f"Numbers {undeclared} are not in the cited evidence")

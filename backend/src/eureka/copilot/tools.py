@@ -171,31 +171,15 @@ def extract_districts_from_query(query: str, principal: Optional[CopilotPrincipa
     """Extract all canonical MH-01..MH-36 districts mentioned in a multilingual query via district_tagger."""
     if not query:
         return []
-    import re
+    from eureka.copilot.policy_guardrail import _extract_district_mentions
     from eureka.ingestion.district_tagger import extract_district_codes_from_text
 
     # Normalize Devanagari/Arabic-Indic digits so MH-०३ / MH-03 both match cleanly
     norm_q = query.translate(str.maketrans("०१२३४५६७८९٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
-    found_districts = extract_district_codes_from_text(norm_q)
-
-    # Supplement with local alias / MH-XX regex if any variant wasn't caught
-    q_lower = norm_q.lower()
-    for mh_match in re.finditer(r'\b(MH-?\d{1,2})\b', norm_q, re.IGNORECASE):
-        c = normalize_district_code(mh_match.group(1))
-        if c and c not in found_districts:
-            found_districts.append(c)
-
-    if not found_districts:
-        sorted_aliases = sorted(ALIAS_TO_DISTRICT_CODE.items(), key=lambda x: len(x[0]), reverse=True)
-        for alias, code in sorted_aliases:
-            if re.search(r'[a-zA-Z]', alias):
-                if re.search(r'\b' + re.escape(alias) + r'\b', q_lower):
-                    if code not in found_districts:
-                        found_districts.append(code)
-            elif alias in norm_q and code not in found_districts:
-                found_districts.append(code)
-
-    return found_districts
+    # The output guardrail reads the same mentions, so a district it would withhold is also refused here.
+    mentions = _extract_district_mentions(norm_q)
+    ordered = [code for code in extract_district_codes_from_text(norm_q) if code in mentions]
+    return ordered + sorted(mentions.difference(ordered))
 
 
 def extract_district_from_query(query: str, principal: Optional[CopilotPrincipal] = None) -> Optional[str]:
@@ -463,7 +447,7 @@ def _daily_event_series(district_code: str, days: int) -> List[Dict[str, Any]]:
         events = session.scalars(
             select(CanonicalEvent).where(
                 CanonicalEvent.district_code == district_code,
-                CanonicalEvent.first_detected_at >= datetime.combine(start, datetime.min.time(), IST),
+                CanonicalEvent.first_detected_at >= datetime.combine(start, datetime.min.time(), IST).astimezone(timezone.utc),
             )
         )
         for event in events:

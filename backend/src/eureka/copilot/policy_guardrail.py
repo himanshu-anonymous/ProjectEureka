@@ -23,7 +23,7 @@ from eureka.processor.guardrails import MlPolicyGuardrail
 NIRDESHAK_POLICY_VERSION = "nirdeshak-policy-v1"
 
 _CITATION_RE = re.compile(r"\[(E\d+)\]")
-_MH_CODE_RE = re.compile(r"\bMH-?(\d{1,2})\b", re.IGNORECASE)
+_MH_CODE_RE = re.compile(r"(?:\bMH|एम\s?एच)\s*[-\u2010-\u2015\u2212/_]?\s*(\d{1,2})\b", re.IGNORECASE)
 _ISO_TS_RE = re.compile(
     r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?\b"
 )
@@ -104,16 +104,22 @@ def _romanised_name_pattern(name: str) -> re.Pattern[str]:
 
 # Also cities in other states, so they are withheld here but not used to tag news.
 _AMBIGUOUS_SPELLINGS = (("Raigarh", "MH-05"), ("Amaravati", "MH-26"))
+_OTHER_SPELLINGS = (
+    ("Naashik", "MH-21"), ("Amraoti", "MH-26"), ("Sambhaji Nagar", "MH-17"), ("Ahmed Nagar", "MH-25"), ("Nagar district", "MH-25"),
+)
 _LATIN_NAMES = [
     (name, code)
     for name, code in (
         *((name, code) for code, _div, name_en, _name_mr, former_en in DISTRICTS for name in (name_en, former_en)),
         *((alias, code) for alias, code, _lang, _kind in DISTRICT_ALIASES),
         *_AMBIGUOUS_SPELLINGS,
+        *_OTHER_SPELLINGS,
     )
     if name and name.isascii()
 ]
-_CANONICAL_NAME_LOOKUP.extend((re.compile(rf"\b{name.lower()}\b"), code) for name, code in _AMBIGUOUS_SPELLINGS)
+_CANONICAL_NAME_LOOKUP.extend(
+    (re.compile(rf"\b{name.lower()}\b"), code) for name, code in (*_AMBIGUOUS_SPELLINGS, *_OTHER_SPELLINGS)
+)
 _ROMANISED_NAME_LOOKUP = [(_romanised_name_pattern(name), code) for name, code in _LATIN_NAMES]
 # A name run into the next word, such as NashikRains.
 _JOINED_NAME_LOOKUP = [(re.compile(rf"(?<![A-Za-z]){re.escape(name)}(?=[A-Z][a-z])"), code) for name, code in _LATIN_NAMES]
@@ -125,8 +131,7 @@ _POLICE = r"(?:पोली?स|पोलिस|पुलिस|सायबर)
 _HOMOGRAPH_RE = re.compile(
     rf"{_POLICE}\s+(?!\S+\s+जिल)(?:ठाण|थान)[\u0900-\u097F]*"  # police station, not Thane
     r"|(?<![\u0900-\u097F])(?:वर्धापन|ब[ीि]डी)[\u0900-\u097F]*"  # anniversary, bidi; not Wardha, Beed
-    r"|\b(?i:bombay high court|mumbai metropolitan region|pen drives?)\b|मुंबई उच्च न्यायालय[\u0900-\u097F]*"
-    r"|\bMH[- ]?\d{1,2}[- ]?[A-Z]{1,3}[- ]?\d{4}\b"  # vehicle number plate
+    r"|\b(?i:mantralaya|bombay high court|mumbai metropolitan region|pen drives?)\b|(?:मुंबई उच्च न्यायालय|मंत्रालय)[\u0900-\u097F]*"
     # Capitalised Pen and Bid may be the places, so only the lowercase words are excused.
     r"|\b(?:pen|bid)\b(?!\s+(?i:district|taluka|tehsil|city|town)\b)"
 )
@@ -197,6 +202,12 @@ def _strip_phantom_citations_from_text(
     return updated, stripped
 
 
+def _plain(text: str) -> str:
+    """Fold full-width letters, accents and underscores: Ｎａｓｈｉｋ, Nāshik, nashik_score."""
+    text = re.sub("[\u0300-\u036f]", "", unicodedata.normalize("NFKD", text))
+    return unicodedata.normalize("NFC", text).replace("_", " ")
+
+
 def _extract_district_mentions(text: str) -> Set[str]:
     """Extract canonical MH-01..MH-36 district codes from multilingual text."""
     return set(_district_mentions(text)) if text else set()
@@ -205,7 +216,7 @@ def _extract_district_mentions(text: str) -> Set[str]:
 @lru_cache(maxsize=2048)
 def _district_mentions(text: str) -> FrozenSet[str]:
     # Entity linking is slow and evidence repeats the same strings, so each is matched once.
-    norm = _HOMOGRAPH_RE.sub(" ", normalize_numerals(_decode_escapes(text)))
+    norm = _HOMOGRAPH_RE.sub(" ", normalize_numerals(_plain(_decode_escapes(text))))
     norm = _MUMBAI_SUBURBAN_RE.sub(r"\1", _THANE_HINDI_RE.sub(lambda m: f"{m['listed'] or ''}ठाणे", norm))
     found: Set[str] = set()
 

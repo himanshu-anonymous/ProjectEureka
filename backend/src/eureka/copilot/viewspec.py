@@ -731,7 +731,7 @@ class ViewSpecBuilder:
                     "Events (14d)": n.get("event_volume_14d", 0),
                     "Neg Ratio": n.get("negative_ratio", 0.0),
                     "Open Rumors": n.get("open_rumor_tickets", 0),
-                    "Contagion Risk": n.get("contagion_risk_score", 0.0),
+                    "Contagion Risk": _or_no_data(n.get("contagion_risk_score")),
                     "Tier": n.get("risk_tier", "LOW"),
                 }
                 for n in neighbors
@@ -775,7 +775,7 @@ class ViewSpecBuilder:
                         f"Neighbor Contagion Risk — {d_name}",
                         "neighbor",
                         "risk",
-                        [{"neighbor": n.get("district_name", n.get("district_code")), "risk": float(n.get("contagion_risk_score", 0.0) or 0.0)} for n in neighbors],
+                        [{"neighbor": n.get("district_name", n.get("district_code")), "risk": float(n["contagion_risk_score"])} for n in neighbors if n.get("contagion_risk_score") is not None],
                         summary_txt,
                         tbl_spec,
                     )

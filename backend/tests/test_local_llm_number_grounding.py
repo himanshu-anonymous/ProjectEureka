@@ -231,3 +231,23 @@ def test_marathi_model_claim_about_an_uncited_district_is_dropped():
     claims = {"claims": [{"text": "नागपूरमध्ये ७ सूचना आहेत.", "evidence": ["E1"], "numbers": [{"value": 7, "evidence": "E1"}]}]}
     result = asyncio.run(ClaimVerifier().verify_claims(claims, _count_pack(), max_failure_share=1.0))
     assert not any(claim.status == "verified" for claim in result.claims)
+
+
+@pytest.mark.parametrize(
+    ("text", "numbers", "status"),
+    [
+        ("Pune has 999 alerts.", [{"value": "999 alerts", "evidence": "E1"}], "dropped"),
+        ("Pune has 7 lakh alerts.", [], "dropped"),
+        ("Pune has 99k alerts.", [], "dropped"),
+        ("Pune has 7 alerts.", [7], "dropped"),
+        ("Pune has 7 alerts within the 90-minute SLA.", [], "verified"),
+        ("On 26 December 2026 Pune had 7 alerts.", [], "verified"),
+        ("Pune is ranked 14 with 7 alerts [E1].", [], "verified"),
+    ],
+)
+def test_claim_numbers_are_read_with_their_scale_and_context(text, numbers, status):
+    pack = EvidencePack()
+    pack.add_item(entity="Pune (MH-07)", metric="active_crisis_alerts", value=7, source_id="MH-07", raw_data={"rank": 14})
+    claims = {"claims": [{"text": text, "evidence": ["E1"], "numbers": numbers}]}
+    result = asyncio.run(ClaimVerifier().verify_claims(claims, pack, max_failure_share=1.0))
+    assert result.claims[0].status == status

@@ -382,6 +382,8 @@ def build_evidence_pack_from_tool_data(
                 raw_data=data,
             )
         for nbr in data.get("neighbors", [])[:8]:
+            if nbr.get("contagion_risk_score") is None:
+                continue
             nc = nbr.get("district_code", "MH-XX")
             n_name = nbr.get("district_name", nc)
             pack.add_item(
