@@ -14,6 +14,8 @@ import json
 import logging
 import os
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -33,6 +35,10 @@ DEFAULT_RERANKER_MODEL_DIR = "/models/reranker"
 DEFAULT_RERANKER_MAX_LENGTH = 512
 DEFAULT_RERANKER_TIMEOUT_SECONDS = 2.5
 MAX_RERANKER_TIMEOUT_SECONDS = 2.5
+ML_DISPATCH_COOLDOWN_SECONDS = 30.0
+
+_dispatch_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="ml-dispatch")
+_cooldown_until: Dict[str, float] = {}
 
 _ORIGINAL_CREATE_CPU_SESSION = create_cpu_session
 _ORIGINAL_LOAD_HF_TOKENIZER = load_hf_tokenizer
@@ -389,6 +395,32 @@ def rerank_candidates_local_onnx_task(
         }
 
 
+class MlDispatchCoolingDown(RuntimeError):
+    """The task failed moments ago, so the queue is not tried again yet."""
+
+
+def dispatch_ml_task(task: Any, timeout: float, **options: Any) -> Any:
+    """Publish to ``ml_inference`` and wait, bounding both steps together by ``timeout``.
+
+    Celery retries a dead broker for up to a minute inside ``apply_async``, so the call
+    runs on a worker thread. A failure skips the task for ``ML_DISPATCH_COOLDOWN_SECONDS``.
+    """
+    if time.monotonic() < _cooldown_until.get(task.name, 0.0):
+        raise MlDispatchCoolingDown(task.name)
+
+    def publish_and_wait() -> Any:
+        async_res = task.apply_async(queue="ml_inference", expires=timeout, retry=False, **options)
+        return async_res.get(timeout=timeout)
+
+    future = _dispatch_pool.submit(publish_and_wait)
+    try:
+        return future.result(timeout=timeout)
+    except Exception:
+        future.cancel()
+        _cooldown_until[task.name] = time.monotonic() + ML_DISPATCH_COOLDOWN_SECONDS
+        raise
+
+
 def rerank_candidates(
     query: str,
     candidates: Sequence[Dict[str, Any]],
@@ -434,12 +466,12 @@ def rerank_candidates(
         for item in candidates
     ]
     try:
-        async_res = rerank_candidates_local_onnx_task.apply_async(
+        payload = dispatch_ml_task(
+            rerank_candidates_local_onnx_task,
+            bounded_timeout,
             args=[query, docs],
             kwargs={"model_dir": model_dir} if model_dir is not None else {},
-            queue="ml_inference",
         )
-        payload = async_res.get(timeout=bounded_timeout)
         if (
             isinstance(payload, dict)
             and payload.get("reranker_used")

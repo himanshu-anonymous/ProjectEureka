@@ -22,6 +22,7 @@ from eureka.core.database import sync_db_context
 from eureka.core.reference_data import DISTRICTS
 from eureka.models.enums import CanonicalEventStatus, VerificationStatus
 from eureka.models.orm import CanonicalEvent, FactCheckTicket
+from eureka.processor.onnx_reranker import dispatch_ml_task
 
 logger = logging.getLogger("eureka.copilot.evidence_index")
 COLLECTION_NAME = "eureka_verified_evidence"
@@ -87,10 +88,10 @@ def _embed_via_ml_worker(texts: List[str], input_type: str, timeout: float = 15.
     """Delegate local ONNX E5 embedding over Celery to the ml_inference worker queue."""
     vectors: List[List[float]] = []
     for text in texts:
-        call_kwargs: Dict[str, Any] = {"args": [text], "queue": "ml_inference"}
+        call_kwargs: Dict[str, Any] = {"args": [text]}
         if input_type != "query":
             call_kwargs["kwargs"] = {"input_type": input_type}
-        vector = embed_query_local_onnx_task.apply_async(**call_kwargs).get(timeout=timeout)
+        vector = dispatch_ml_task(embed_query_local_onnx_task, timeout, **call_kwargs)
         if not isinstance(vector, list) or not vector:
             raise RuntimeError("The ml_inference local ONNX embedder task returned an empty vector.")
         vectors.append([float(v) for v in vector])
