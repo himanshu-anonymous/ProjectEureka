@@ -6,6 +6,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -27,6 +28,8 @@ from eureka.processor.onnx_reranker import dispatch_ml_task
 logger = logging.getLogger("eureka.copilot.evidence_index")
 COLLECTION_NAME = "eureka_verified_evidence"
 _CANONICAL_DISTRICTS = {row[0] for row in DISTRICTS}
+COLLECTION_CHECK_TTL_SECONDS = 300.0
+_collection_checked_at: Dict[Tuple[str, int], float] = {}
 _VERIFIED = VerificationStatus.VERIFIED.value
 _APPROVED = CanonicalEventStatus.APPROVED.value
 
@@ -144,6 +147,9 @@ def _embed(text: str) -> List[float]:
 
 def _ensure_collection(vector_size: int) -> None:
     url = _collection_url()
+    checked_at = _collection_checked_at.get((url, vector_size))
+    if checked_at is not None and time.monotonic() - checked_at < COLLECTION_CHECK_TTL_SECONDS:
+        return
     headers = _headers()
     with httpx.Client(timeout=5.0) as client:
         response = client.get(url, headers=headers)
@@ -151,6 +157,7 @@ def _ensure_collection(vector_size: int) -> None:
             config = response.json().get("result", {}).get("config", {}).get("params", {}).get("vectors")
             if not isinstance(config, dict) or config.get("size") != vector_size:
                 raise ValueError("Existing evidence collection vector dimension does not match the embedder.")
+            _collection_checked_at[(url, vector_size)] = time.monotonic()
             return
         if response.status_code != 404:
             response.raise_for_status()
@@ -281,6 +288,7 @@ def index_approved_evidence_batch(
     dimensions = {len(point["vector"]) for point in points}
     if len(dimensions) != 1:
         raise ValueError("Evidence embedder returned inconsistent vector dimensions.")
+    _collection_checked_at.clear()
     _ensure_collection(dimensions.pop())
     with httpx.Client(timeout=10.0) as client:
         response = client.put(

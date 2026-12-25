@@ -1,4 +1,4 @@
-"""Bounded ml_inference dispatch when the broker is down or slow."""
+"""Bounded reranker dispatch and cached Qdrant collection check."""
 
 import threading
 import time
@@ -6,6 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from eureka.copilot import evidence_index
+from eureka.copilot.config import CopilotSettings
 from eureka.processor import onnx_reranker
 
 CANDIDATES = [{"text": "पाणी पुरवठा", "score": 0.1}, {"text": "रस्ते", "score": 0.05}]
@@ -61,3 +63,37 @@ def test_dispatch_resumes_after_cooldown(remote_reranker, monkeypatch):
 
     assert result["reranker_used"] is True
     assert result["results"][0]["text"] == "रस्ते"
+
+
+def test_collection_check_is_cached_until_reindex(monkeypatch):
+    gets = []
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def get(self, url, **_kwargs):
+            gets.append(url)
+            body = {"result": {"config": {"params": {"vectors": {"size": 3}}}}}
+            return SimpleNamespace(status_code=200, json=lambda: body)
+
+    monkeypatch.setattr(evidence_index, "_collection_checked_at", {})
+    monkeypatch.setattr(
+        evidence_index, "get_copilot_settings", lambda: CopilotSettings(QDRANT_URL="http://qdrant.local")
+    )
+    monkeypatch.setattr(evidence_index.httpx, "Client", FakeClient)
+
+    evidence_index._ensure_collection(3)
+    evidence_index._ensure_collection(3)
+    assert len(gets) == 1
+    with pytest.raises(ValueError, match="vector dimension"):
+        evidence_index._ensure_collection(4)
+    evidence_index._collection_checked_at[("http://qdrant.local/collections/eureka_verified_evidence", 3)] -= 301
+    evidence_index._ensure_collection(3)
+    assert len(gets) == 3
