@@ -1,5 +1,6 @@
 """Local LLM briefs may only state numbers found in the evidence they cite."""
 
+import asyncio
 import json
 
 import httpx
@@ -8,6 +9,7 @@ import pytest
 from eureka.copilot import local_llm_client as llc
 from eureka.copilot.config import CopilotSettings
 from eureka.copilot.evidence import EvidencePack
+from eureka.copilot.verifier import ClaimVerifier
 
 
 def _pack():
@@ -165,3 +167,67 @@ def test_indian_scales_compare_by_value(shown, claimed, supported):
     pack = EvidencePack()
     pack.add_item(entity="Thane (MH-04)", metric="amount", value=shown)
     assert (llc._ungrounded_numbers(f"Thane received {claimed} [E1].", ["E1"], pack) == []) is supported
+
+
+def _count_pack():
+    pack = EvidencePack()
+    pack.add_item(entity="Pune (MH-07)", metric="active_crisis_alerts", value=7)
+    pack.add_item(entity="Pune (MH-07)", metric="open_rumor_tickets", value=3)
+    pack.add_item(entity="Nagpur (MH-31)", metric="canonical_events_volume", value=120)
+    return pack
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "पुण्यात ७ लाखांहून अधिक सूचना आहेत [E1].",
+        "Pune has 7k alerts [E1].",
+        "Pune has 7 billion alerts [E1].",
+        "Pune was calm for 7 weeks [E1].",
+        "पुण्यात प्रमाण ७ टक्क्यांनी बदलले [E1].",
+        "7 people died in Pune [E1].",
+        "पुण्यात एकवीस सूचना आहेत [E1].",
+        "Pune has twenty-seven alerts [E1].",
+        "पुण्यात दोनशे सूचना आहेत [E1].",
+        "Pune has no active alerts [E1].",
+        "Pune received Rs 7 [E1].",
+        "Pune alerts rose 7x [E1].",
+        "Alerts in Pune doubled to 7 [E1].",
+        "पुण्यात एकही सूचना नाही [E1].",
+        "Pune has 7 open rumour tickets and 3 crisis alerts [E1][E2].",
+        "पुण्यात ७ अफवा आणि ३ सूचना आहेत [E1][E2].",
+    ],
+)
+def test_wrong_scale_unit_or_subject_is_reported(answer):
+    assert llc._ungrounded_numbers(answer, ["E1", "E2"], _count_pack())
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "नागपूरमध्ये १२० घटना नोंदल्या [E3].",
+        "नागपुर में 120 घटनाएं दर्ज हुईं [E3].",
+        "Pune has 7 alerts and 3 open rumour tickets [E1][E2].",
+        "पुण्यात ७ सूचना आणि ३ अफवा आहेत [E1][E2].",
+    ],
+)
+def test_correct_counts_are_accepted(answer):
+    assert llc._ungrounded_numbers(answer, ["E1", "E2", "E3"], _count_pack()) == []
+
+
+def test_model_claim_with_an_undeclared_number_is_dropped():
+    claims = {
+        "claims": [
+            {"text": "Pune has 99.9 alerts.", "evidence": ["E1"], "numbers": []},
+            {"text": "Pune has 7 alerts.", "evidence": ["E1"], "numbers": []},
+        ]
+    }
+    result = asyncio.run(ClaimVerifier().verify_claims(claims, _count_pack(), max_failure_share=1.0))
+    assert [claim.status for claim in result.claims if "99.9" in claim.text] != ["verified"]
+    assert [claim.status for claim in result.claims if "7 alerts" in claim.text] == ["verified"]
+
+
+def test_marathi_model_claim_about_an_uncited_district_is_dropped():
+    claims = {"claims": [{"text": "नागपूरमध्ये ७ सूचना आहेत.", "evidence": ["E1"], "numbers": [{"value": 7, "evidence": "E1"}]}]}
+    result = asyncio.run(ClaimVerifier().verify_claims(claims, _count_pack(), max_failure_share=1.0))
+    assert not any(claim.status == "verified" for claim in result.claims)

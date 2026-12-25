@@ -171,3 +171,48 @@ def test_claim_that_lost_its_evidence_is_flagged():
     _enforce("Palghar is stable [E1].", claims=[kept, lost])
     assert kept.status == "verified"
     assert lost.status == "flagged" and lost.evidence == []
+
+
+@pytest.mark.parametrize(
+    "text, code",
+    [
+        ("Nashikmadhe purat 45 jananche mrutyu", "MH-21"),
+        ("Punyat pani tanchai", "MH-07"),
+        ("Punyatil rugnalay", "MH-07"),
+        ("Nagpurat paus", "MH-31"),
+        ("Sataryatil shala", "MH-08"),
+        ("Amaravati market", "MH-26"),
+        ("Raigarh fort road", "MH-05"),
+        ("Sholapur textile", "MH-09"),
+        ("शोलापुर जिले का स्कोर", "MH-09"),
+        ("नगर जिल्ह्यात पाऊस", "MH-25"),
+        ("NashikRains trending", "MH-21"),
+        ("Na**shik** floods", "MH-21"),
+        ("Na\u200bshik floods", "MH-21"),
+        ("Na\u200dshik floods", "MH-21"),
+        ("score of MH\u201321", "MH-21"),
+    ],
+)
+def test_other_ways_of_writing_a_district_are_seen(text, code):
+    assert _extract_district_mentions(text) == {code}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Bombay High Court order",
+        "मुंबई उच्च न्यायालयाचा आदेश",
+        "Pen drive seized",
+        "Vehicle MH-12 AB 1234 seized",
+        "शहर नगर विकास आराखडा",
+        "Punya tithi",
+    ],
+)
+def test_phrases_that_name_no_district_are_ignored(text):
+    assert _extract_district_mentions(text) == set()
+
+
+def test_cities_of_other_states_are_not_used_to_tag_news():
+    from eureka.ingestion.district_tagger import extract_district_codes_from_text
+
+    assert extract_district_codes_from_text("Amaravati and Raigarh projects approved") == []

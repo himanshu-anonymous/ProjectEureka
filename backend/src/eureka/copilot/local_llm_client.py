@@ -134,19 +134,35 @@ _NUMBER_WORDS = {
         100_000: "lakh lakhs लाख",
         1_000_000: "million",
         10_000_000: "crore crores कोटी करोड़",
+        1_000_000_000: "billion अब्ज अरब",
     }.items()
     for word in unicodedata.normalize("NFC", words).split()
 }
 _SCALES = {word: value for word, value in _NUMBER_WORDS.items() if value >= 100}
+_SCALES.update({"k": 1000, "cr": 10_000_000, "लाखां": 100_000, "हजारां": 1000, "हज़ारों": 1000, "कोटीं": 10_000_000})
+_NUMBER_WORDS.update({"दोनशे": 200, "तीनशे": 300, "चारशे": 400, "पाचशे": 500})
 _NUMBER_WORDS["one"] = 1
+_NUMBER_WORDS.update({"no": 0, "एकही": 0})
+# एकवीस, twenty-seven, dozens or doubled have no value here, so only evidence using the same word supports them.
+_COMPOUND_NUMBER = (
+    r"(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[- ](?:one|two|three|four|five|six|seven|eight|nine)"
+    r"|[\u0900-\u097F]+(?:वीस|तीस|चाळीस|तालीस|वन्न|पन्नास|सष्ट|हत्तर|ऐंशी|ण्णव|क्कीस|ब्बीस|ाईस|ेईस|ौबीस|सठ)"
+    r"|dozens|hundreds|thousands|doubled|tripled|halved|शेकडो|हजारो|सैकड़ों|दुप्पट|तिप्पट|दोगुन[\u0900-\u097F]*"
+)
 _COUNTABLE = r"\s+(?:(?:open|active|new|pending)\s+)?(?:tickets?|alerts?|rumou?rs?|complaints?|grievances?|events?|cases?|incidents?)\b"
 _UNITS = {
     word: unit
     for unit, words in {
-        "%": r"% percent per\s?cent टक्के प्रतिशत",
+        "%": r"% percent per\s?cent टक्क[\u0900-\u097F]* प्रतिशत फीसदी",
         "km": r"km kms kilomet(?:re|er)s? किमी कि\.मी\. किलोमीटर",
-        "day": r"days? दिवस दिन",
+        "day": r"days? दिवस[\u0900-\u097F]* दिन",
         "hour": r"h hrs? hours? तास घंटे",
+        "week": r"weeks? आठवड[\u0900-\u097F]* हफ्त[\u0900-\u097F]*",
+        "month": r"months? महिन[\u0900-\u097F]* महीन[\u0900-\u097F]*",
+        "year": r"years? वर्ष[\u0900-\u097F]* साल",
+        "times": r"x times fold पट[\u0900-\u097F]* गुना",
+        "rupee": r"rupees? रुपय[\u0900-\u097F]* रुपये",
+        "people": r"people persons? deaths? जण[\u0900-\u097F]* लोक[\u0900-\u097F]* लोग[\u0900-\u097F]* मृत्यू मौतें",
     }.items()
     for word in words.split()
 }
@@ -162,8 +178,9 @@ def _any_word(words: Iterable[str]) -> str:
 
 _NUMBER_RE = re.compile(
     r"(?<!\w)(?:(?P<identifier>[^\W\d_][\w-]*\d[\w-]*)|(?P<sign>[-−])?(?P<digits>\d+(?:\.\d+)?))"
-    rf"(?:\s*(?P<scale>{_any_word(_SCALES)}){_WORD_END})?"
-    rf"|{_NOT_IN_WORD}(?P<word>one(?={_COUNTABLE})|{_any_word(_NUMBER_WORDS.keys() - {'one'})}){_WORD_END}"
+    rf"(?:\s*(?P<scale>{_any_word(_SCALES)})(?:हून|पेक्षा|वर|च[\u0900-\u097F]*)?{_WORD_END})?"
+    rf"|{_NOT_IN_WORD}(?P<compound>{_COMPOUND_NUMBER}){_WORD_END}"
+    rf"|{_NOT_IN_WORD}(?P<word>(?:one|no)(?={_COUNTABLE})|{_any_word(_NUMBER_WORDS.keys() - {'one', 'no'})}){_WORD_END}"
     rf"(?:\s+(?P<word_scale>{_any_word(_SCALES)}){_WORD_END})?",
     re.IGNORECASE,
 )
@@ -174,10 +191,10 @@ _APPROXIMATE_RE = re.compile(
 )
 _DECREASE = (
     r"(?:fell|fall(?:en|ing)?|drop(?:ped|ping)?|declin(?:e|ed|ing)|decreas(?:e|ed|ing)|down|lost|"
-    r"reduc(?:ed|tion)|minus|घट\S*|घस\S*|कमी|गिर\S*|कम|नकारात्मक|उणे)"
+    r"reduc(?:ed|tion)|minus|घट(?!न)\S*|घस\S*|कमी|गिर\S*|कम|नकारात्मक|उणे)"
 )
 _DECREASE_BEFORE_RE = re.compile(rf"{_NOT_IN_WORD}{_DECREASE}(?:\s+(?:\S+\s+){{0,3}}?(?:by|of))?\s*$", re.IGNORECASE)
-_DECREASE_AFTER_RE = re.compile(r"\s*(?:\S+\s+){0,2}(?:घट|घस|कमी|गिर|कम(?:\s|$))")
+_DECREASE_AFTER_RE = re.compile(r"\s*(?:\S+\s+){0,2}(?:घट(?!न)|घस|कमी|गिर|कम(?:\s|$))")
 
 _SENTENCE_RE = re.compile(r"(?<=[.!?।])\s+(?!\[\s*E\d)|\n+", re.IGNORECASE)
 _AT_LEAST_RE = re.compile(r"(?:कम से कम|कमीत कमी)\s*$")
@@ -231,8 +248,11 @@ def _quantities(text: str) -> List[_Quantity]:
             if not _MH_CODE_RE.fullmatch(match["identifier"]):
                 found.append(_Quantity(match["identifier"].lower(), before=before, after=after))
             continue
-        if match["word"]:
-            value, decimals = float(_NUMBER_WORDS[match["word"].lower()]), 0
+        if match["compound"] and match["compound"].lower() not in _NUMBER_WORDS:
+            found.append(_Quantity(match["compound"].lower(), before=before, after=after))
+            continue
+        if match["word"] or match["compound"]:
+            value, decimals = float(_NUMBER_WORDS[(match["word"] or match["compound"]).lower()]), 0
         else:
             value, decimals = float(match["digits"]), len(match["digits"].partition(".")[2])
         scale = _SCALES.get((match["scale"] or match["word_scale"] or "").lower(), 1)
@@ -241,7 +261,8 @@ def _quantities(text: str) -> List[_Quantity]:
             value = -value
         rounded = decimals or _APPROXIMATE_RE.search(before)
         tolerance = (0.5 * 10**-decimals if rounded else 0) + 1e-9
-        found.append(_Quantity(value * scale, tolerance * scale, _unit(after), before, after))
+        unit = "rupee" if re.search(r"(?:₹|\brs\.?)\s*$", before, re.IGNORECASE) else _unit(after)
+        found.append(_Quantity(value * scale, tolerance * scale, unit, before, after))
     return found
 
 
@@ -311,7 +332,7 @@ def _supports(claimed: _Quantity, shown: _Quantity, metric_unit: Optional[str]) 
             difference = abs(claimed.value - shown.value * 100)
         elif claimed.unit not in ("", "%", metric_unit):
             return False
-    elif claimed.unit != shown.unit:
+    elif claimed.unit != shown.unit and {claimed.unit, shown.unit} != {"", "rupee"}:
         return False
     return difference <= claimed.tolerance
 
@@ -321,6 +342,26 @@ def _metric_unit(item: EvidenceItem) -> Optional[str]:
         return None
     words = (item.metric or "").lower().split("_")
     return "%" if "pct" in words else next(filter(None, map(_unit, words)), "")
+
+
+# What a count refers to, in the words that follow it and in evidence metric names.
+_SUBJECT_RES = {
+    "alert": re.compile(r"alert|अलर्ट|सूचना", re.IGNORECASE),
+    "rumour": re.compile(r"rumou?r|अफव", re.IGNORECASE),
+    "event": re.compile(r"events?\b|events_|घटना", re.IGNORECASE),
+}
+
+
+def _subject(text: str) -> Optional[str]:
+    found = [(match.start(), name) for name, pattern in _SUBJECT_RES.items() if (match := pattern.search(text))]
+    return min(found)[1] if found else None
+
+
+def _counts_something_else(claimed: _Quantity, item: EvidenceItem) -> bool:
+    """True when the text counts alerts, rumours or events but the item counts another, or quotes a count as %."""
+    phrase = " ".join(re.split(r"[,;.।]|\s(?:and|आणि|और|व)\s", claimed.after)[0].split()[:4])
+    claimed_subject, item_subject = _subject(phrase), _subject(item.metric or "")
+    return bool(item_subject and (claimed.unit == "%" or (claimed_subject and claimed_subject != item_subject)))
 
 
 def _named_metrics(claimed: _Quantity, items: List[EvidenceItem]) -> List[EvidenceItem]:
@@ -386,6 +427,7 @@ def bind_numbers(answer: str, cited_ids: List[str], evidence_pack: EvidencePack)
                     for item in _named_metrics(claimed, items)
                     for owners, found, metric_unit in shown[item.id]
                     if _same_district(claimed, districts, owners)
+                    and not _counts_something_else(claimed, item)
                     and any(_supports(claimed, quantity, metric_unit) for quantity in found)
                 ),
                 None,
@@ -510,5 +552,6 @@ class LocalLLMClient:
                     return None
             return brief
         except Exception as exc:
-            logger.warning("Local LLM synthesis failed (%s); using deterministic fallback.", exc)
+            # The exception text can quote the model's answer, which has not been scope-checked.
+            logger.warning("Local LLM synthesis failed (%s); using deterministic fallback.", type(exc).__name__)
             return None

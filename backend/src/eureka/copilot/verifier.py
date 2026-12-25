@@ -214,6 +214,20 @@ class VerificationResult(BaseModel):
         return "\n".join(output_lines)
 
 
+def _undeclared_numbers(text: str, declared: List[Dict[str, Any]], cited: List[Any]) -> List[float]:
+    """Numbers written in a claim that it neither declares nor takes from its cited evidence."""
+    allowed = extract_numbers_from_dict([number.get("value") for number in declared])
+    for item in cited:
+        allowed.update(extract_numbers_from_dict([item.value, item.raw_data, item.entity, item.metric]))
+    prose = re.sub(
+        r"\[E\d+\]|\bMH-?\d{1,2}\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{2}/\d{2}/\d{4}\b|(?:/|out of)\s*100\b",
+        " ",
+        normalize_numerals(text),
+        flags=re.IGNORECASE,
+    )
+    return [n for n in extract_numbers_from_text(prose) if not any(abs(n - known) < 0.15 for known in allowed)]
+
+
 class ClaimVerifier:
     """Rigorous verification of claims, evidence citations, numbers, entities, and entailment."""
 
@@ -314,6 +328,12 @@ class ClaimVerifier:
                     mismatch_details.append(f"Number {num_val} not grounded in cited {ev_id} ({target_item.entity})")
                     break
 
+            if not number_mismatch:
+                undeclared = _undeclared_numbers(text, numbers, [available_ids[cid] for cid in valid_cited_ids])
+                if undeclared:
+                    number_mismatch = True
+                    mismatch_details.append(f"Numbers {undeclared} are not in the cited evidence")
+
             if number_mismatch:
                 unsupported_count += 1
                 verified_claims.append(
@@ -353,6 +373,29 @@ class ClaimVerifier:
                         )
                     )
                     break
+
+            if not entity_mismatch:
+                # The guardrail imports this module, so its multilingual scanner is loaded on use.
+                from eureka.copilot.policy_guardrail import _extract_district_mentions
+
+                cited_items = [available_ids[cid] for cid in valid_cited_ids]
+                cited_text = " ".join(
+                    f"{it.entity} {it.source_id} {it.value or ''} {json.dumps(it.raw_data, default=str)}"
+                    for it in cited_items
+                )
+                uncited = _extract_district_mentions(text) - _extract_district_mentions(cited_text)
+                if uncited:
+                    entity_mismatch = True
+                    unsupported_count += 1
+                    verified_claims.append(
+                        VerifiedClaim(
+                            text=text,
+                            evidence=valid_cited_ids,
+                            numbers=numbers,
+                            status="dropped",
+                            flag_reason=f"Claim mentions {sorted(uncited)}, which its cited evidence does not cover",
+                        )
+                    )
 
             if entity_mismatch:
                 continue
