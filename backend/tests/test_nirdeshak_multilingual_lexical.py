@@ -95,3 +95,7 @@ def test_inflected_match_stays_inside_officer_scope(search):
     assert search("पाण्याची स्थिती", events, role="district_collector", district_code="MH-03") == [
         "शहरात पाणी टंचाई"
     ]
+
+
+def test_joiner_does_not_split_a_keyword():
+    assert len(hybrid_retriever.extract_query_keywords("शेतकर्\u200dयांना")) == 1

@@ -213,7 +213,8 @@ def _match_term(term: str) -> str:
 
 def extract_query_keywords(query: str) -> List[str]:
     """Extract Marathi, Hindi, and English search terms preserving scheme/taluka nouns."""
-    words = re.findall(r"[\w\u0900-\u097F]+", (query or "").strip())
+    joined = (query or "").replace("\u200c", "").replace("\u200d", "")
+    words = re.findall(r"[\w\u0900-\u097F]+", joined)
     keywords = [w for w in words if w.lower() not in _STOP_WORDS and len(w) > 1]
     return keywords or words
 
