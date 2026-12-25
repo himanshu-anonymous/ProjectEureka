@@ -140,6 +140,10 @@ class Settings(BaseSettings):
     RAW_EVENT_SWEEP_MIN_AGE_MINUTES: int = Field(default=10, ge=1)
     RAW_EVENT_SWEEP_MAX_AGE_HOURS: int = Field(default=168, ge=1)
 
+    # Verified evidence index refresh
+    EVIDENCE_INDEX_INTERVAL_SECONDS: int = Field(default=900, ge=60)
+    EVIDENCE_INDEX_MAX_PAGES: int = Field(default=5, ge=1)
+
     # ML, NLP & Triton Inference
     MURIL_MODEL_ID: str = Field(default="google/muril-base-cased")
     MURIL_ONNX_ENABLED: bool = Field(

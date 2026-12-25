@@ -13,16 +13,17 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import httpx
 from openai import OpenAI
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, case, or_, select
 
 from eureka.copilot import local_embedder as local_embedder_mod
 from eureka.copilot.config import get_copilot_settings
 from eureka.copilot.local_embedder import DEFAULT_EMBEDDINGS_MODEL_DIR, LocalOnnxEmbedder
 from eureka.core.celery_app import celery_app
+from eureka.core.config import get_settings
 from eureka.core.database import sync_db_context
 from eureka.core.reference_data import DISTRICTS
 from eureka.models.enums import CanonicalEventStatus, VerificationStatus
-from eureka.models.orm import CanonicalEvent, FactCheckTicket
+from eureka.models.orm import CanonicalEvent, ExtractionCheckpoint, FactCheckTicket
 from eureka.processor.onnx_reranker import dispatch_ml_task
 
 logger = logging.getLogger("eureka.copilot.evidence_index")
@@ -223,8 +224,13 @@ def _approved_records(
         if text:
             rows.append(("canonical_events", str(event.id), event.district_code, text, event.last_updated_at))
 
+    # Approving the event is what makes a ticket eligible, so that time counts too.
+    ticket_time = case(
+        (CanonicalEvent.last_updated_at > FactCheckTicket.updated_at, CanonicalEvent.last_updated_at),
+        else_=FactCheckTicket.updated_at,
+    )
     ticket_stmt = (
-        select(FactCheckTicket, CanonicalEvent)
+        select(FactCheckTicket, CanonicalEvent, ticket_time)
         .join(CanonicalEvent, FactCheckTicket.canonical_event_id == CanonicalEvent.id)
         .where(
             CanonicalEvent.status == _APPROVED,
@@ -236,9 +242,9 @@ def _approved_records(
     if cursor_time:
         ticket_stmt = ticket_stmt.where(
             or_(
-                FactCheckTicket.updated_at > cursor_time,
+                ticket_time > cursor_time,
                 and_(
-                    FactCheckTicket.updated_at == cursor_time,
+                    ticket_time == cursor_time,
                     or_(
                         "fact_check_tickets" > cursor_type,
                         and_(
@@ -250,12 +256,12 @@ def _approved_records(
             )
         )
     tickets = session.execute(
-        ticket_stmt.order_by(FactCheckTicket.updated_at.asc(), FactCheckTicket.id.asc()).limit(limit)
+        ticket_stmt.order_by(ticket_time.asc(), FactCheckTicket.id.asc()).limit(limit)
     ).all()
-    for ticket, event in tickets:
+    for ticket, event, eligible_at in tickets:
         content = f"{ticket.claim_text}\n{ticket.resolution_notes or ''}".strip()
         if content:
-            rows.append(("fact_check_tickets", str(ticket.id), event.district_code, content, ticket.updated_at))
+            rows.append(("fact_check_tickets", str(ticket.id), event.district_code, content, eligible_at))
     rows.sort(key=lambda row: (row[4], row[0], row[1]))
     return rows[:limit]
 
@@ -388,10 +394,52 @@ def embed_query_local_onnx_task(
     return [float(v) for v in vectors[0]]
 
 
+def _collection_exists() -> bool:
+    with httpx.Client(timeout=5.0) as client:
+        response = client.get(_collection_url(), headers=_headers())
+    if response.status_code == 404:
+        return False
+    response.raise_for_status()
+    return True
+
+
+def _load_cursor() -> Optional[Dict[str, str]]:
+    with sync_db_context() as session:
+        checkpoint = session.get(ExtractionCheckpoint, COLLECTION_NAME)
+        if checkpoint is None:
+            return None
+        source_type, source_id = checkpoint.last_processed_id.split(":", 1)
+        return {
+            "updated_at": checkpoint.last_processed_at.isoformat(),
+            "source_type": source_type,
+            "source_id": source_id,
+        }
+
+
+def _save_cursor(cursor: Dict[str, str], indexed: int) -> None:
+    with sync_db_context() as session:
+        checkpoint = session.get(ExtractionCheckpoint, COLLECTION_NAME)
+        if checkpoint is None:
+            checkpoint = ExtractionCheckpoint(source_table=COLLECTION_NAME, records_processed=0)
+            session.add(checkpoint)
+        checkpoint.last_processed_at = datetime.fromisoformat(cursor["updated_at"])
+        checkpoint.last_processed_id = f"{cursor['source_type']}:{cursor['source_id']}"
+        checkpoint.records_processed += indexed
+        session.commit()
+
+
 @celery_app.task(name="eureka.copilot.evidence_index.index_approved_evidence_task")
-def index_approved_evidence_task(
-    limit: int = 100,
-    cursor: Optional[Dict[str, str]] = None,
-) -> Dict[str, Any]:
-    """Celery task wrapper for bounded verified-evidence indexing on the ml_inference queue."""
-    return index_approved_evidence_batch(limit=limit, cursor=cursor)
+def index_approved_evidence_task(limit: int = 100, max_pages: Optional[int] = None) -> Dict[str, Any]:
+    """Index evidence approved since the last run, up to a page cap, on the ml_inference queue."""
+    if not get_copilot_settings().COPILOT_EVIDENCE_INDEX_ENABLED:
+        return {"status": "disabled", "indexed": 0}
+    cursor = _load_cursor() if _collection_exists() else None
+    indexed = 0
+    for _ in range(max_pages or get_settings().EVIDENCE_INDEX_MAX_PAGES):
+        page = index_approved_evidence_batch(limit=limit, cursor=cursor)
+        if not page["indexed"]:
+            break
+        cursor = page["next_cursor"]
+        _save_cursor(cursor, page["indexed"])
+        indexed += page["indexed"]
+    return {"status": "live", "indexed": indexed, "next_cursor": cursor}
