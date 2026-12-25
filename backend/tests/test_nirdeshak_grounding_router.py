@@ -2,6 +2,7 @@
 
 import json
 import re
+import threading
 import uuid
 
 import httpx
@@ -238,3 +239,38 @@ async def test_explicit_foreign_request_is_denied_before_retrieval(monkeypatch):
     assert done["abstained"] is True
     assert done["evidence_pack"]["items"] == []
     assert done["tools_called"] == []
+
+
+@pytest.mark.asyncio
+async def test_blocking_work_leaves_the_event_loop(monkeypatch):
+    threads = {}
+
+    def record(name, result):
+        def run(*_args, **_kwargs):
+            threads[name] = threading.get_ident()
+            return result
+
+        return run
+
+    profile = {"source_status": "live", "data": {"district_code": "MH-03", "composite_index": 80.0}}
+    calls = iter([[{"functionCall": {"name": "league_table", "args": {}}}], []])
+
+    async def fake_generate(**_kwargs):
+        return {"candidates": [{"content": {"parts": next(calls, [])}}]}
+
+    monkeypatch.setattr(copilot_router._gemma_client, "generate", fake_generate)
+    monkeypatch.setattr(copilot_router._local_llm_client, "is_configured", lambda: False)
+    monkeypatch.setattr(copilot_router, "match_fast_path", record("fast_path", None))
+    monkeypatch.setattr(copilot_router, "get_subgraph_context", record("subgraph", None))
+    monkeypatch.setitem(
+        copilot_router.COPILOT_TOOLS_MAP, "league_table", (copilot_router.LeagueTableArgs, record("tool", profile))
+    )
+    monkeypatch.setattr(
+        copilot_router, "_resolve_fallback_tool_and_data", record("fallback", ("district_profile", profile))
+    )
+    _use_hits(monkeypatch)
+
+    await _ask(RAG_QUERY, ADMIN)
+    await _ask(RAG_QUERY, ADMIN)
+    assert threads.keys() == {"fast_path", "subgraph", "tool", "fallback"}
+    assert threading.get_ident() not in threads.values()

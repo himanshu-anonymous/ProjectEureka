@@ -662,7 +662,7 @@ async def copilot_query(
                         except Exception as c1_err:
                             logger.info("Comparative C1 upgrade skipped or timed out (keeping deterministic comparative analysis): %s", c1_err)
             else:
-                fast_match = match_fast_path(user_query, principal)
+                fast_match = await asyncio.to_thread(match_fast_path, user_query, principal)
                 intent_routing_time_ms = max(0.1, round((time.time() - t_intent_start) * 1000, 2))
 
                 if fast_match:
@@ -708,7 +708,9 @@ async def copilot_query(
                         evidence_pack = build_evidence_pack_from_tool_data(f_tool, f_data, scope=principal.role)
                         try:
                             q_type = "rumor" if f_tool == "active_rumors" else "governance"
-                            sg_ctx = get_subgraph_context(user_query, principal=principal, question_type=q_type)
+                            sg_ctx = await asyncio.to_thread(
+                                get_subgraph_context, user_query, principal=principal, question_type=q_type
+                            )
                             if sg_ctx and sg_ctx.triples_raw:
                                 merge_subgraph_into_evidence_pack(evidence_pack, sg_ctx, max_triples=15)
                         except Exception as sg_err:
@@ -935,7 +937,9 @@ async def copilot_query(
                             arg_model, fn_impl = tool_def
                             try:
                                 parsed_args = arg_model(**f_args)
-                                tool_out = drop_out_of_scope_excerpts(fn_impl(principal, parsed_args), principal)
+                                tool_out = drop_out_of_scope_excerpts(
+                                    await asyncio.to_thread(fn_impl, principal, parsed_args), principal
+                                )
                                 tool_status = "error" if isinstance(tool_out, dict) and tool_out.get("error") else "success"
                             except Exception as t_err:
                                 tool_out = {"error": "EXECUTION_ERROR", "message": str(t_err), "source_status": "unavailable"}
@@ -987,7 +991,9 @@ async def copilot_query(
 
             # If no tools were called, resolve fallback tool scoped to caller query
             if not executed_tools_data and not ver_result.abstained and not handled_by_intent_gate:
-                fallback_tool_name, default_res = _resolve_fallback_tool_and_data(user_query, principal)
+                fallback_tool_name, default_res = await asyncio.to_thread(
+                    _resolve_fallback_tool_and_data, user_query, principal
+                )
                 executed_tools_data.append(default_res)
                 executed_tool_calls_audit.append({
                     "tool_name": fallback_tool_name,
@@ -1010,7 +1016,9 @@ async def copilot_query(
                 # Phase 2: Merge Subgraph Context into EvidencePack under token budget
                 try:
                     q_type = "rumor" if any(w in user_query.lower() for w in ["rumor", "fake", "अफवा"]) else ("governance" if any(w in user_query.lower() for w in ["scheme", "योजना"]) else "general")
-                    sg_ctx = get_subgraph_context(user_query, principal=principal, question_type=q_type)
+                    sg_ctx = await asyncio.to_thread(
+                        get_subgraph_context, user_query, principal=principal, question_type=q_type
+                    )
                     if sg_ctx and sg_ctx.triples_raw:
                         merge_subgraph_into_evidence_pack(evidence_pack, sg_ctx, max_triples=25)
                 except Exception as sg_err:
@@ -1245,7 +1253,9 @@ async def copilot_query(
             validation_result = "fallback"
             if not executed_tools_data and not ver_result.abstained:
                 try:
-                    fallback_tool_name, default_res = _resolve_fallback_tool_and_data(user_query, principal)
+                    fallback_tool_name, default_res = await asyncio.to_thread(
+                        _resolve_fallback_tool_and_data, user_query, principal
+                    )
                     executed_tools_data.append(default_res)
                     tools_called_names.append(fallback_tool_name)
                     evidence_pack = build_evidence_pack_from_tool_data(fallback_tool_name, default_res, scope=principal.role)
