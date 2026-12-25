@@ -88,6 +88,9 @@ DISTRICT_ALIASES = [
     ("Bombay City","MH-01","en","variant"),
     ("Mumbai","MH-01","en","variant"),
     ("Alibag","MH-05","en","variant"),
+    ("Sholapur","MH-09","en","variant"),
+    ("शोलापुर","MH-09","hi","variant"),
+    ("Nasik","MH-21","en","variant"),
 ]
 
 # Land borders (undirected). Curated from general geographic knowledge, NOT from a GIS

@@ -16,7 +16,7 @@ from eureka.copilot.hybrid_retriever import resolve_allowed_districts
 from eureka.copilot.tools import CopilotPrincipal
 from eureka.copilot.verifier import VerificationResult, extract_numbers_from_text, normalize_numerals
 from eureka.copilot.viewspec import CalloutSpec, TextSpec, ViewSpec
-from eureka.core.reference_data import DISTRICTS, VALID_DISTRICT_CODES
+from eureka.core.reference_data import DISTRICT_ALIASES, DISTRICTS, VALID_DISTRICT_CODES
 from eureka.ingestion.district_tagger import extract_district_codes_from_text
 from eureka.processor.guardrails import MlPolicyGuardrail
 
@@ -45,6 +45,7 @@ _MARATHI_NAME_VARIANTS = {
     "MH-01": ("मुंबई",),
     "MH-04": ("नवी मुंबई",),
     "MH-08": ("सतारा",),
+    "MH-09": ("शोलापुर",),
     "MH-14": ("उस्मानाबाद",),
     "MH-17": ("औरंगाबाद", "संभाजीनगर"),
     "MH-25": ("अहमदनगर",),
@@ -88,11 +89,44 @@ _INFLECTED_NAME_LOOKUP = [
     for name in (name_mr, *_MARATHI_NAME_VARIANTS.get(code, ()))
 ]
 
+_ROMAN_ENDING = r"(?:m(?:a)?dh(?:y)?(?:e|il|un)|t(?:il|eel|un|oon)?|la|ch(?:a|i|e|ya)|ne|hun|var(?:il)?|sathi)(?:hi|ch)?"
+
+
+def _romanised_name_pattern(name: str) -> re.Pattern[str]:
+    """Match Marathi endings typed in Latin letters: Nashikmadhe, Nagpurat, Punyatil."""
+    name = name.lower()
+    stems = [rf"{re.escape(name)}(?:a(?=t))?"]
+    if name[-1] in "ae":  # Pune -> Punya-, Satara -> Satarya-
+        stems.append(rf"{re.escape(name[:-1])}ya")
+    before = "(?<!navi )" if name == "mumbai" else ""
+    return re.compile(rf"(?<![a-z]){before}(?:{'|'.join(stems)}){_ROMAN_ENDING}(?![a-z])")
+
+
+# Also cities in other states, so they are withheld here but not used to tag news.
+_AMBIGUOUS_SPELLINGS = (("Raigarh", "MH-05"), ("Amaravati", "MH-26"))
+_LATIN_NAMES = [
+    (name, code)
+    for name, code in (
+        *((name, code) for code, _div, name_en, _name_mr, former_en in DISTRICTS for name in (name_en, former_en)),
+        *((alias, code) for alias, code, _lang, _kind in DISTRICT_ALIASES),
+        *_AMBIGUOUS_SPELLINGS,
+    )
+    if name and name.isascii()
+]
+_CANONICAL_NAME_LOOKUP.extend((re.compile(rf"\b{name.lower()}\b"), code) for name, code in _AMBIGUOUS_SPELLINGS)
+_ROMANISED_NAME_LOOKUP = [(_romanised_name_pattern(name), code) for name, code in _LATIN_NAMES]
+# A name run into the next word, such as NashikRains.
+_JOINED_NAME_LOOKUP = [(re.compile(rf"(?<![A-Za-z]){re.escape(name)}(?=[A-Z][a-z])"), code) for name, code in _LATIN_NAMES]
+# नगर alone means city, but नगर जिल्हा is the short form of Ahmednagar district.
+_NAGAR_DISTRICT_RE = re.compile(r"(?<![\u0900-\u097F])नगर\s+(?:जिल्ह|ज़िल|जिल)")
+
 _POLICE = r"(?:पोली?स|पोलिस|पुलिस|सायबर)"
 # Everyday words that share a spelling with a district or taluka name.
 _HOMOGRAPH_RE = re.compile(
     rf"{_POLICE}\s+(?!\S+\s+जिल)(?:ठाण|थान)[\u0900-\u097F]*"  # police station, not Thane
     r"|(?<![\u0900-\u097F])(?:वर्धापन|ब[ीि]डी)[\u0900-\u097F]*"  # anniversary, bidi; not Wardha, Beed
+    r"|\b(?i:bombay high court|mumbai metropolitan region|pen drives?)\b|मुंबई उच्च न्यायालय[\u0900-\u097F]*"
+    r"|\bMH[- ]?\d{1,2}[- ]?[A-Z]{1,3}[- ]?\d{4}\b"  # vehicle number plate
     # Capitalised Pen and Bid may be the places, so only the lowercase words are excused.
     r"|\b(?:pen|bid)\b(?!\s+(?i:district|taluka|tehsil|city|town)\b)"
 )
@@ -108,7 +142,11 @@ _MUMBAI_SUBURBAN_RE = re.compile(r"(मुंबई उपनगर)[\u0900-\u09
 def _decode_escapes(text: str) -> str:
     """Undo JSON and HTML escaping so the scanner reads what the officer will see."""
     text = re.sub(r"\\[nrt]", " ", text)
-    return html.unescape(re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), text))
+    text = html.unescape(re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), text))
+    # Invisible characters, emphasis marks inside a word and typographic dashes do not change what is read.
+    text = re.sub("[\u00ad\u200b\u2060\ufeff]|(?<=[A-Za-z])[\u200c\u200d]", "", text)
+    text = re.sub(r"(?<=[^\W_])(?:\*{1,3}|_{2,3}|`)(?=[^\W_])", "", text)
+    return re.sub("[\u2010-\u2015\u2212]", "-", text)
 
 
 class PolicyGuardrailResult(BaseModel):
@@ -184,6 +222,10 @@ def _district_mentions(text: str) -> FrozenSet[str]:
     for pattern, code in _CANONICAL_NAME_LOOKUP:
         if pattern.search(lowered):
             found.add(code)
+    found.update(code for pattern, code in _ROMANISED_NAME_LOOKUP if pattern.search(lowered))
+    found.update(code for pattern, code in _JOINED_NAME_LOOKUP if pattern.search(norm))
+    if _NAGAR_DISTRICT_RE.search(norm):
+        found.add("MH-25")
 
     for code, _div, _name_en, name_mr, _former_en in DISTRICTS:
         if name_mr and name_mr in norm:
