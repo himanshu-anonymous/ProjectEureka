@@ -93,9 +93,8 @@ _POLICE = r"(?:पोली?स|पोलिस|पुलिस|सायबर)
 _HOMOGRAPH_RE = re.compile(
     rf"{_POLICE}\s+(?!\S+\s+जिल)(?:ठाण|थान)[\u0900-\u097F]*"  # police station, not Thane
     r"|(?<![\u0900-\u097F])(?:वर्धापन|ब[ीि]डी)[\u0900-\u097F]*"  # anniversary, bidi; not Wardha, Beed
+    # Capitalised Pen and Bid may be the places, so only the lowercase words are excused.
     r"|\b(?:pen|bid)\b(?!\s+(?i:district|taluka|tehsil|city|town)\b)"
-    r"|(?<!\bin )(?<!\bat )(?<!\bof )(?<!\bnear )(?<!\bfrom )(?<!\band )(?<!, )"
-    r"\b(?:Pen|Bid|PEN|BID)\b(?!,|\s+(?i:district|taluka|tehsil|city|town)\b)"
 )
 # Hindi थाने also means police stations, so it needs a district word or a neighbouring district name.
 _LISTED = r"\s*(?:,|-|और|तथा|एवं|व)\s*"

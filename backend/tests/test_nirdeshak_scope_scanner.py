@@ -87,6 +87,8 @@ def test_inflected_names_resolve_to_their_district(code, name):
         ("MH-36", "चन्द्रपुर में बारिश"),
         ("MH-05", "Flooding was reported in Pen taluka."),
         ("MH-05", "Flooding was reported in Pen."),
+        ("MH-05", "Pen saw protests."),
+        ("MH-20", "Bid saw flooding."),
         ("MH-20", "Relief reached Bid district."),
     ],
 )
@@ -112,7 +114,6 @@ def test_hindi_thane_beside_another_district_is_a_place():
         "बीडी कामगारांची नोंदणी सुरू आहे.",
         "The lowest bid was accepted for the road tender.",
         "Officers signed with a pen.",
-        "Bid evaluation is complete.",
         "शेतकऱ्यांना मदत मिळाली.",
         "नाशकारक किडीचा प्रादुर्भाव.",
     ],
