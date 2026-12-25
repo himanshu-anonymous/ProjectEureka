@@ -558,8 +558,8 @@ async def copilot_query(
                         data = primary_res.get("data", {}) if isinstance(primary_res, dict) else {}
                         hybrid_res = {**hybrid_res, "hits": data.get("hits", [])}
 
-                primary_res = drop_out_of_scope_excerpts(primary_res, principal)
-                hybrid_res = drop_out_of_scope_excerpts(hybrid_res, principal)
+                primary_res = await asyncio.to_thread(drop_out_of_scope_excerpts, primary_res, principal)
+                hybrid_res = await asyncio.to_thread(drop_out_of_scope_excerpts, hybrid_res, principal)
 
                 tool_calls_ms += round((time.time() - t_tools_start) * 1000, 2)
                 executed_tools_data.append(primary_res)
@@ -815,7 +815,7 @@ async def copilot_query(
                         use_celery_reranker=settings.COPILOT_USE_CELERY_RERANKER,
                     )
                     found_hits = isinstance(hybrid_res, dict) and bool(hybrid_res.get("hits"))
-                    hybrid_res = drop_out_of_scope_excerpts(hybrid_res, principal)
+                    hybrid_res = await asyncio.to_thread(drop_out_of_scope_excerpts, hybrid_res, principal)
                     all_out_of_scope = found_hits and not hybrid_res["hits"]
                     tool_calls_ms += round((time.time() - t_hybrid_start) * 1000, 2)
                     if isinstance(hybrid_res, dict) and "reranker_used" in hybrid_res:
@@ -937,9 +937,8 @@ async def copilot_query(
                             arg_model, fn_impl = tool_def
                             try:
                                 parsed_args = arg_model(**f_args)
-                                tool_out = drop_out_of_scope_excerpts(
-                                    await asyncio.to_thread(fn_impl, principal, parsed_args), principal
-                                )
+                                tool_out = await asyncio.to_thread(fn_impl, principal, parsed_args)
+                                tool_out = await asyncio.to_thread(drop_out_of_scope_excerpts, tool_out, principal)
                                 tool_status = "error" if isinstance(tool_out, dict) and tool_out.get("error") else "success"
                             except Exception as t_err:
                                 tool_out = {"error": "EXECUTION_ERROR", "message": str(t_err), "source_status": "unavailable"}

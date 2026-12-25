@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import json
+from functools import lru_cache
 import re
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
 
 from pydantic import BaseModel, Field
 
@@ -88,8 +88,12 @@ def _strip_phantom_citations_from_text(
 
 def _extract_district_mentions(text: str) -> Set[str]:
     """Extract canonical MH-01..MH-36 district codes from multilingual text."""
-    if not text:
-        return set()
+    return set(_district_mentions(text)) if text else set()
+
+
+@lru_cache(maxsize=2048)
+def _district_mentions(text: str) -> FrozenSet[str]:
+    # Entity linking is slow and evidence repeats the same strings, so each is matched once.
     norm = normalize_numerals(text)
     found: Set[str] = set()
 
@@ -111,7 +115,7 @@ def _extract_district_mentions(text: str) -> Set[str]:
         if name_mr and name_mr in norm:
             found.add(code)
 
-    return found
+    return frozenset(found)
 
 
 def _extract_numeric_claims_from_text(text: str) -> List[float]:
@@ -210,14 +214,12 @@ def drop_out_of_scope_excerpts(result: Any, principal: CopilotPrincipal) -> Any:
     allowed_districts, scope_err = resolve_allowed_districts(principal)
     if not isinstance(result, dict) or (allowed_districts is None and scope_err is None):
         return result
-    if scope_err is None and _in_scope(result, set(allowed_districts)):
-        return result
 
     def _keep(excerpt: Any) -> bool:
         return (
             scope_err is None
             and isinstance(excerpt, dict)
-            and _in_scope(" ".join(str(excerpt.get(f) or "") for f in _EXCERPT_FIELDS), set(allowed_districts))
+            and _in_scope([excerpt.get(field) for field in _EXCERPT_FIELDS], set(allowed_districts))
         )
 
     scoped = dict(result)
@@ -232,8 +234,11 @@ def drop_out_of_scope_excerpts(result: Any, principal: CopilotPrincipal) -> Any:
 
 
 def _in_scope(node: Any, allowed: Set[str]) -> bool:
-    text = node if isinstance(node, str) else json.dumps(node, default=str, ensure_ascii=False)
-    return _extract_district_mentions(text) <= allowed
+    if isinstance(node, dict):
+        return all(_in_scope(key, allowed) and _in_scope(value, allowed) for key, value in node.items())
+    if isinstance(node, (list, tuple, set)):
+        return all(_in_scope(entry, allowed) for entry in node)
+    return not isinstance(node, str) or _extract_district_mentions(node) <= allowed
 
 
 def _prune_out_of_scope(node: Any, allowed: Set[str]) -> Any:
@@ -265,13 +270,11 @@ def sanitize_evidence_pack(pack: EvidencePack, principal: CopilotPrincipal) -> E
     items = pack.to_dict_list()
     if allowed_districts is not None or scope_err:
         allowed = set() if scope_err else set(allowed_districts)
-        # District matching is slow, so inspect fields one by one only when the pack fails as a whole.
-        if not _in_scope(items, allowed):
-            items = [
-                {**item, "raw_data": _prune_out_of_scope(item["raw_data"], allowed)}
-                for item in items
-                if _in_scope({key: value for key, value in item.items() if key != "raw_data"}, allowed)
-            ]
+        items = [
+            {**item, "raw_data": _prune_out_of_scope(item["raw_data"], allowed)}
+            for item in items
+            if _in_scope({key: value for key, value in item.items() if key != "raw_data"}, allowed)
+        ]
     clean_items = _walk_and_sanitize_structure(
         items, {item["id"] for item in items}, set(), [], skip_keys=_EVIDENCE_REFERENCE_KEYS
     )
