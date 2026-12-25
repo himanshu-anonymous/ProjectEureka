@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getSessionUser } from '@/lib/sessionUser';
 import { getServerOcrFeed, addServerOcrRecord } from '@/lib/serverData';
 import { OCRRecord } from '@/types/dashboard';
 
@@ -13,6 +14,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    if (!(await getSessionUser(request))) {
+      return NextResponse.json({ success: false, message: 'Please sign in.' }, { status: 401 });
+    }
     const body = await request.json();
     const newRecord: OCRRecord = {
       id: body.id || `ocr-${Date.now()}`,

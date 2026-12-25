@@ -1,20 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { updateServerIncidentAction, MOCK_USERS } from '@/lib/serverData';
+import { getServerIncidents, updateServerIncidentAction } from '@/lib/serverData';
+import { getSessionUser } from '@/lib/sessionUser';
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const user = await getSessionUser(request);
+    if (!user) {
+      return NextResponse.json({ success: false, message: 'Please sign in.' }, { status: 401 });
+    }
+
     const { id } = await params;
-    const body = await request.json();
-    const { action, username } = body;
+    const { action } = await request.json();
 
-    const matchedUser = username ? MOCK_USERS[username]?.user : null;
-    const role = matchedUser?.role || body.role;
-
-    // Enforce role authorization
-    if (role === 'dio_desk') {
+    if (!user.canAuthorizeRebuttals) {
       return NextResponse.json(
         {
           success: false,
@@ -31,23 +32,18 @@ export async function POST(
       );
     }
 
+    const incident = getServerIncidents().find((item) => item.id === id);
+    if (incident && user.role !== 'dg_admin' && incident.district !== user.district) {
+      return NextResponse.json(
+        { success: false, message: 'Permission Denied: This incident is outside your district.' },
+        { status: 403 }
+      );
+    }
+
     const updated = updateServerIncidentAction(
       id,
       action as 'authorize' | 'issue_advisory' | 'request_edits',
-      matchedUser || {
-        id: 'collector',
-        username: 'collector_palghar',
-        name: 'Vikram S. Mahajan, IAS',
-        marathiName: 'विक्रम एस. महाजन',
-        role: 'collector',
-        designation: 'Collector',
-        division: 'Konkan',
-        district: 'Palghar',
-        avatarInitials: 'VM',
-        permittedDivisions: ['Konkan'],
-        permittedDistricts: ['Palghar'],
-        canAuthorizeRebuttals: true,
-      }
+      user
     );
 
     if (!updated) {
@@ -60,16 +56,13 @@ export async function POST(
     return NextResponse.json({
       success: true,
       message:
-        action === 'authorize'
-          ? 'Rebuttal authorized and dispatched successfully.'
-          : action === 'issue_advisory'
-          ? 'Press advisory issued to media houses.'
-          : 'Returned to DIO for field edits.',
+        'Updated on this sample incident only. Nothing has been published or sent to media houses.',
       data: updated,
     });
   } catch (error) {
+    console.error('Incident update failed:', error);
     return NextResponse.json(
-      { success: false, message: 'Server error updating incident.', error: String(error) },
+      { success: false, message: 'Server error updating incident.' },
       { status: 500 }
     );
   }

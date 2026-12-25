@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { SignJWT, jwtVerify } from 'jose';
 import { getBackendEndpoint, lookupDistrictMeta } from '@/lib/backendClient';
-import { verifyAuthToken } from '@/lib/jwt';
+import { encodeSecret, verifyAuthToken } from '@/lib/jwt';
 
 export interface BackendOfficerIdentity {
   username: string;
@@ -17,12 +17,12 @@ const BACKEND_ROLE_MAP: Record<string, string> = {
   dio_desk: 'DIO Desk',
 };
 
-function getFastApiJwtKey(): Uint8Array {
-  const secret =
-    process.env.FASTAPI_JWT_SECRET ||
-    process.env.JWT_SECRET_KEY ||
-    'dgipr_maha_command_center_secret_2026_key';
-  return new TextEncoder().encode(secret);
+export function getFastApiJwtKey(): Uint8Array {
+  return encodeSecret(
+    process.env.FASTAPI_JWT_SECRET || process.env.JWT_SECRET_KEY,
+    'FASTAPI_JWT_SECRET',
+    'dgipr_maha_command_center_secret_2026_key'
+  );
 }
 
 function buildBackendIdentity(user: Record<string, unknown>): BackendOfficerIdentity {

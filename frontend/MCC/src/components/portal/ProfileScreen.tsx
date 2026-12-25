@@ -16,6 +16,7 @@ export const ProfileScreen: React.FC = () => {
   };
 
   const handleRoleSwitch = (roleKey: UserRole) => {
+    if (process.env.NODE_ENV !== 'development') return;
     setUserRole(roleKey);
 
     // Sync currentUser to the corresponding mock user persona
@@ -28,7 +29,7 @@ export const ProfileScreen: React.FC = () => {
       fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: selectedUser.username, pin: '8842' }),
+        body: JSON.stringify({ username: selectedUser.username, pin: 'dev-only-pin' }),
       })
         .then((res) => res.json())
         .then((data) => {
@@ -307,65 +308,67 @@ export const ProfileScreen: React.FC = () => {
 
         {/* Role Delegation & Preferences */}
         <div className="lg:col-span-2 bg-surface border border-slate-200 rounded-lg p-5 space-y-5 text-xs shadow-2xs">
-          {/* Active Role Selector */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <label className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
-                <MaterialIcon name="shield" size="xs" className="text-gov-primary" />
-                <span>
-                  {language === 'mr' ? 'अधिकारी भूमिका बदला / प्रत्यायोजन' : 'Switch Officer Persona / Role Delegation'}
+          {/* Persona switcher, development builds only */}
+          {process.env.NODE_ENV === 'development' && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
+                  <MaterialIcon name="shield" size="xs" className="text-gov-primary" />
+                  <span>
+                    {language === 'mr' ? 'अधिकारी भूमिका बदला / प्रत्यायोजन' : 'Switch Officer Persona / Role Delegation'}
+                  </span>
+                </label>
+                <span className="text-[10px] text-slate-400 font-mono">
+                  {language === 'mr' ? 'सुरक्षा स्तर अनुकरण' : 'Simulate Clearance Tiers'}
                 </span>
-              </label>
-              <span className="text-[10px] text-slate-400 font-mono">
-                {language === 'mr' ? 'सुरक्षा स्तर अनुकरण' : 'Simulate Clearance Tiers'}
-              </span>
-            </div>
+              </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {roles.map((r) => {
-                const isActive = userRole === r.id;
-                return (
-                  <button
-                    type="button"
-                    key={r.id}
-                    onClick={() => handleRoleSwitch(r.id)}
-                    className={`p-3.5 rounded-lg border text-left transition-colors flex flex-col justify-between cursor-pointer ${
-                      isActive
-                        ? 'bg-gov-primary text-white border-gov-primary shadow-xs ring-2 ring-gov-accent/50'
-                        : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50 hover:border-slate-400'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-xs">{language === 'mr' ? r.titleMr : r.titleEn}</span>
-                        {isActive && <span className="w-2 h-2 rounded-full bg-amber-400"></span>}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {roles.map((r) => {
+                  const isActive = userRole === r.id;
+                  return (
+                    <button
+                      type="button"
+                      key={r.id}
+                      onClick={() => handleRoleSwitch(r.id)}
+                      className={`p-3.5 rounded-lg border text-left transition-colors flex flex-col justify-between cursor-pointer ${
+                        isActive
+                          ? 'bg-gov-primary text-white border-gov-primary shadow-xs ring-2 ring-gov-accent/50'
+                          : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50 hover:border-slate-400'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-xs">{language === 'mr' ? r.titleMr : r.titleEn}</span>
+                          {isActive && <span className="w-2 h-2 rounded-full bg-amber-400"></span>}
+                        </div>
+                        <div
+                          className={`text-[10px] mt-0.5 font-medium ${
+                            isActive ? 'text-amber-300' : 'text-slate-500'
+                          }`}
+                        >
+                          <strong>{language === 'mr' ? r.officerMr : r.officer}</strong>
+                        </div>
+                        <p
+                          className={`text-[11px] mt-2 leading-relaxed ${
+                            isActive ? 'text-slate-200' : 'text-slate-600'
+                          }`}
+                        >
+                          {language === 'mr' ? r.descMr : r.descEn}
+                        </p>
                       </div>
-                      <div
-                        className={`text-[10px] mt-0.5 font-medium ${
-                          isActive ? 'text-amber-300' : 'text-slate-500'
-                        }`}
-                      >
-                        <strong>{language === 'mr' ? r.officerMr : r.officer}</strong>
-                      </div>
-                      <p
-                        className={`text-[11px] mt-2 leading-relaxed ${
-                          isActive ? 'text-slate-200' : 'text-slate-600'
-                        }`}
-                      >
-                        {language === 'mr' ? r.descMr : r.descEn}
-                      </p>
-                    </div>
 
-                    <div className="mt-3 pt-2 border-t border-slate-200/40 text-[10px] font-mono">
-                      <span className={isActive ? 'text-amber-200 font-bold' : 'text-slate-500'}>
-                        {language === 'mr' ? r.clearanceMr : r.clearanceEn}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
+                      <div className="mt-3 pt-2 border-t border-slate-200/40 text-[10px] font-mono">
+                        <span className={isActive ? 'text-amber-200 font-bold' : 'text-slate-500'}>
+                          {language === 'mr' ? r.clearanceMr : r.clearanceEn}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Localization Preferences */}
           <div className="space-y-3 pt-2 border-t border-slate-100">

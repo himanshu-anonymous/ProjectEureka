@@ -4,12 +4,10 @@ import { INITIAL_QUEUE_ITEMS } from '@/data/newsQueueData';
 
 export interface UserCredential {
   user: AuthUser;
-  pin: string;
 }
 
 export const MOCK_USERS: Record<string, UserCredential> = {
   admin: {
-    pin: '8842',
     user: {
       id: 'user-dg-admin',
       username: 'admin',
@@ -34,7 +32,6 @@ export const MOCK_USERS: Record<string, UserCredential> = {
     },
   },
   director_konkan: {
-    pin: '8842',
     user: {
       id: 'user-div-director-konkan',
       username: 'director_konkan',
@@ -51,7 +48,6 @@ export const MOCK_USERS: Record<string, UserCredential> = {
     },
   },
   collector_palghar: {
-    pin: '8842',
     user: {
       id: 'user-collector-palghar',
       username: 'collector_palghar',
@@ -68,7 +64,6 @@ export const MOCK_USERS: Record<string, UserCredential> = {
     },
   },
   collector_thane: {
-    pin: '8842',
     user: {
       id: 'user-collector-thane',
       username: 'collector_thane',
@@ -85,7 +80,6 @@ export const MOCK_USERS: Record<string, UserCredential> = {
     },
   },
   operator_konkan: {
-    pin: '8842',
     user: {
       id: 'user-dio-konkan',
       username: 'operator_konkan',
@@ -102,7 +96,6 @@ export const MOCK_USERS: Record<string, UserCredential> = {
     },
   },
   operator1: {
-    pin: '8842',
     user: {
       id: 'user-dio-konkan',
       username: 'operator1',

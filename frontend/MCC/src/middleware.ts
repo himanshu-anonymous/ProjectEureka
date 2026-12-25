@@ -14,16 +14,6 @@ export async function middleware(request: NextRequest) {
         return NextResponse.redirect(new URL('/', request.url));
       }
     }
-
-    const userCookie = request.cookies.get('maha_auth_user')?.value;
-    if (userCookie) {
-      try {
-        const user = JSON.parse(userCookie);
-        if (user?.username) {
-          return NextResponse.redirect(new URL('/', request.url));
-        }
-      } catch {}
-    }
   }
 
   return NextResponse.next();

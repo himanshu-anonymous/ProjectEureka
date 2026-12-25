@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getBackendEndpoint, lookupDistrictMeta } from '@/lib/backendClient';
+import { getFastApiJwtKey } from '@/lib/backendAuth';
 import { verifyAuthToken } from '@/lib/jwt';
 import { MOCK_USERS } from '@/lib/serverData';
 import { INITIAL_DISTRICTS, INITIAL_INCIDENTS } from '@/data/dashboardData';
@@ -8,9 +9,6 @@ import { SignJWT, jwtVerify } from 'jose';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
-
-const FASTAPI_JWT_SECRET = process.env.FASTAPI_JWT_SECRET || 'dgipr_maha_command_center_secret_2026_key';
-const encodedFastApiSecret = new TextEncoder().encode(FASTAPI_JWT_SECRET);
 
 const BACKEND_ROLE_MAP: Record<string, string> = {
   dg_admin: 'DG State Admin',
@@ -109,7 +107,7 @@ async function createDirectBackendToken(officer: {
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('8h')
-    .sign(encodedFastApiSecret);
+    .sign(getFastApiJwtKey());
 }
 
 /**
@@ -122,7 +120,7 @@ async function resolveOfficerAndToken(
   const cookieBackendToken = request.cookies.get('maha_backend_token')?.value;
   if (cookieBackendToken) {
     try {
-      const { payload } = await jwtVerify(cookieBackendToken, encodedFastApiSecret);
+      const { payload } = await jwtVerify(cookieBackendToken, getFastApiJwtKey());
       if (payload && payload.sub && payload.role) {
         const roleStr = String(payload.role);
         const divisionStr = payload.division ? String(payload.division) : undefined;
