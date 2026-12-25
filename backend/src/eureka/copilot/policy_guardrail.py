@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from functools import lru_cache
+import html
 import re
-from typing import Any, Dict, List, Optional, Set, Tuple
+import unicodedata
+from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
 
 from pydantic import BaseModel, Field
 
-from eureka.copilot.evidence import EvidencePack
+from eureka.copilot.evidence import EvidenceItem, EvidencePack
 from eureka.copilot.hybrid_retriever import resolve_allowed_districts
 from eureka.copilot.tools import CopilotPrincipal
 from eureka.copilot.verifier import VerificationResult, extract_numbers_from_text, normalize_numerals
@@ -35,6 +38,77 @@ for _code, _div, _name_en, _name_mr, _former_en in DISTRICTS:
         _CANONICAL_NAME_LOOKUP.append(
             (re.compile(r"\b" + re.escape(_former_en.strip().lower()) + r"\b"), _code)
         )
+
+
+# Former names, Hindi spellings and short forms that inflect like the canonical Marathi names.
+_MARATHI_NAME_VARIANTS = {
+    "MH-01": ("मुंबई",),
+    "MH-04": ("नवी मुंबई",),
+    "MH-08": ("सतारा",),
+    "MH-14": ("उस्मानाबाद",),
+    "MH-17": ("औरंगाबाद", "संभाजीनगर"),
+    "MH-25": ("अहमदनगर",),
+}
+_CASE_ENDING = (
+    r"(?:त|तील|तून|तल(?:ा|ी|े|्या)|च(?:ा|ी|े|ं|्या)|ला|स|ने|नी|नं|ना|शी|हून|वर(?:ून|ील)?|कड(?:े|ून|ील)|साठी|"
+    r"मध(?:्ये|ील|ून|ल(?:ा|ी|े|्या))|पासून|पर्यंत|जवळ(?:ील)?|लगत|सह|सोबत|प्रमाणे|पेक्षा|बाबत|विषयी|मार्गे|करिता|"
+    r"कर(?:ांनी|ांना|ां?च(?:ा|ी|े|्या))?)"
+)
+_CLITIC = r"(?:ही|च|सुद्धा|देखील)"
+# Letters that Marathi and Hindi spellings of one name exchange; short names stay strict to avoid homographs.
+_SPELLING_CLASSES = {"ु": "[ुू]", "ू": "[ुू]", "ि": "[िी]", "ी": "[िी]", "ळ": "[ळल]", "ण": "[णन]", "ढ": "[ढड]", "ड": "[ढड]", "ो": "[ोौ]"}
+
+
+def _fold_devanagari(text: str) -> str:
+    """Unify nukta, joiner and nasal spellings: ऱ्या, र्‍या and र्या; ढ़ and ढ; चन्द्र and चंद्र."""
+    text = re.sub("[\u093c\u200c\u200d]", "", unicodedata.normalize("NFD", text))
+    return re.sub("न्(?=[तथदधटठडढ])|म्(?=[पफबभ])", "ं", text)
+
+
+def _inflected_name_pattern(name: str) -> re.Pattern[str]:
+    """Match a Marathi district name with its oblique stem, case endings and clitics."""
+    name = _fold_devanagari(name)
+
+    def _spell(text: str) -> str:
+        return "".join(_SPELLING_CLASSES.get(ch, ch) for ch in text) if len(name) >= 5 else text
+
+    forms = [rf"{_spell(name)}(?:[ाे](?={_CASE_ENDING}))?{_CASE_ENDING}{{0,3}}"]
+    if name[-1] in "ाे":  # ठाणे -> ठाण्या-, सातारा -> साताऱ्या-
+        forms.append(rf"{_spell(name[:-1])}्या{_CASE_ENDING}{{1,3}}")
+    if name == "नाशिक":
+        forms.append(rf"नाशका{_CASE_ENDING}{{1,3}}")
+    # Navi Mumbai lies in Thane and Mumbai Suburban is its own district.
+    before, after = ("(?<!नवी )", r"(?!\s+उपनगर)") if name == "मुंबई" else ("", "")
+    return re.compile(rf"(?<![\w\u0900-\u097F]){before}(?:{'|'.join(forms)}){_CLITIC}?(?![\w\u0900-\u097F]){after}")
+
+
+_INFLECTED_NAME_LOOKUP = [
+    (_inflected_name_pattern(name), code)
+    for code, _div, _name_en, name_mr, _former_en in DISTRICTS
+    for name in (name_mr, *_MARATHI_NAME_VARIANTS.get(code, ()))
+]
+
+_POLICE = r"(?:पोली?स|पोलिस|पुलिस|सायबर)"
+# Everyday words that share a spelling with a district or taluka name.
+_HOMOGRAPH_RE = re.compile(
+    rf"{_POLICE}\s+(?!\S+\s+जिल)(?:ठाण|थान)[\u0900-\u097F]*"  # police station, not Thane
+    r"|(?<![\u0900-\u097F])(?:वर्धापन|ब[ीि]डी)[\u0900-\u097F]*"  # anniversary, bidi; not Wardha, Beed
+    # Capitalised Pen and Bid may be the places, so only the lowercase words are excused.
+    r"|\b(?:pen|bid)\b(?!\s+(?i:district|taluka|tehsil|city|town)\b)"
+)
+# Hindi थाने also means police stations, so it needs a district word or a neighbouring district name.
+_LISTED = r"\s*(?:,|-|और|तथा|एवं|व)\s*"
+_ANY_NAME = "|".join(name_mr for _code, _div, _name_en, name_mr, _former_en in DISTRICTS)
+_THANE_HINDI_RE = re.compile(
+    rf"थाने(?=\s+(?:जिल|ज़िल|शहर|महानगर|नगर निगम)|{_LISTED}(?:{_ANY_NAME}))|(?P<listed>(?:{_ANY_NAME}){_LISTED})थाने"
+)
+_MUMBAI_SUBURBAN_RE = re.compile(r"(मुंबई उपनगर)[\u0900-\u097F]+")
+
+
+def _decode_escapes(text: str) -> str:
+    """Undo JSON and HTML escaping so the scanner reads what the officer will see."""
+    text = re.sub(r"\\[nrt]", " ", text)
+    return html.unescape(re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), text))
 
 
 class PolicyGuardrailResult(BaseModel):
@@ -87,9 +161,14 @@ def _strip_phantom_citations_from_text(
 
 def _extract_district_mentions(text: str) -> Set[str]:
     """Extract canonical MH-01..MH-36 district codes from multilingual text."""
-    if not text:
-        return set()
-    norm = normalize_numerals(text)
+    return set(_district_mentions(text)) if text else set()
+
+
+@lru_cache(maxsize=2048)
+def _district_mentions(text: str) -> FrozenSet[str]:
+    # Entity linking is slow and evidence repeats the same strings, so each is matched once.
+    norm = _HOMOGRAPH_RE.sub(" ", normalize_numerals(_decode_escapes(text)))
+    norm = _MUMBAI_SUBURBAN_RE.sub(r"\1", _THANE_HINDI_RE.sub(lambda m: f"{m['listed'] or ''}ठाणे", norm))
     found: Set[str] = set()
 
     for match in _MH_CODE_RE.finditer(norm):
@@ -110,7 +189,10 @@ def _extract_district_mentions(text: str) -> Set[str]:
         if name_mr and name_mr in norm:
             found.add(code)
 
-    return found
+    folded = _fold_devanagari(norm)
+    found.update(code for pattern, code in _INFLECTED_NAME_LOOKUP if pattern.search(folded))
+
+    return frozenset(found)
 
 
 def _extract_numeric_claims_from_text(text: str) -> List[float]:
@@ -196,6 +278,86 @@ def _collect_viewspec_numbers(obj: Any, *, skip_keys: Set[str] = frozenset({"as_
     return nums
 
 
+_EXCERPT_LISTS = frozenset({"hits", "snippets", "topical_snippets", "driving_headlines"})
+_HEADLINE_ROWS = frozenset({"daily_series", "peak_inflection_days"})
+_EXCERPT_FIELDS = ("district_code", "title", "snippet", "text", "top_headline")
+
+
+def drop_out_of_scope_excerpts(result: Any, principal: CopilotPrincipal) -> Any:
+    """Drop each retrieved excerpt that names a district outside the officer's scope.
+
+    Daily metric rows keep their figures and lose only the offending headline.
+    """
+    allowed_districts, scope_err = resolve_allowed_districts(principal)
+    if not isinstance(result, dict) or (allowed_districts is None and scope_err is None):
+        return result
+
+    def _keep(excerpt: Any) -> bool:
+        return (
+            scope_err is None
+            and isinstance(excerpt, dict)
+            and _in_scope([excerpt.get(field) for field in _EXCERPT_FIELDS], set(allowed_districts))
+        )
+
+    scoped = dict(result)
+    for key, value in result.items():
+        if key == "data":
+            scoped[key] = drop_out_of_scope_excerpts(value, principal)
+        elif key in _EXCERPT_LISTS and isinstance(value, list):
+            scoped[key] = [excerpt for excerpt in value if _keep(excerpt)]
+        elif key in _HEADLINE_ROWS and isinstance(value, list):
+            scoped[key] = [row if _keep(row) else {**row, "top_headline": ""} for row in value]
+    return scoped
+
+
+def _in_scope(node: Any, allowed: Set[str]) -> bool:
+    if isinstance(node, dict):
+        return all(_in_scope(key, allowed) and _in_scope(value, allowed) for key, value in node.items())
+    if isinstance(node, (list, tuple, set)):
+        return all(_in_scope(entry, allowed) for entry in node)
+    return not isinstance(node, str) or _extract_district_mentions(node) <= allowed
+
+
+def _prune_out_of_scope(node: Any, allowed: Set[str]) -> Any:
+    """Drop fields and list entries that name a district outside the allowed set."""
+    if isinstance(node, list):
+        return [
+            _prune_out_of_scope(entry, allowed)
+            for entry in node
+            if isinstance(entry, list) or _in_scope(entry, allowed)
+        ]
+    if isinstance(node, dict):
+        return {
+            key: _prune_out_of_scope(value, allowed)
+            for key, value in node.items()
+            if _in_scope(str(key), allowed) and (isinstance(value, list) or _in_scope(value, allowed))
+        }
+    return node
+
+
+# Identifiers and links are opaque; redacting digit runs inside them would break UI lookups.
+_EVIDENCE_REFERENCE_KEYS = frozenset(
+    {"id", "as_of", "source_status", "source_table", "source_id", "source_url", "url", "event_id", "evidence_id"}
+)
+
+
+def sanitize_evidence_pack(pack: EvidencePack, principal: CopilotPrincipal) -> EvidencePack:
+    """Remove out-of-scope evidence and scrub PII, keeping the payload shape and surviving IDs."""
+    allowed_districts, scope_err = resolve_allowed_districts(principal)
+    items = pack.to_dict_list()
+    if allowed_districts is not None or scope_err:
+        allowed = set() if scope_err else set(allowed_districts)
+        items = [
+            {**item, "raw_data": _prune_out_of_scope(item["raw_data"], allowed)}
+            for item in items
+            if _in_scope({key: value for key, value in item.items() if key != "raw_data"}, allowed)
+        ]
+    clean_items = _walk_and_sanitize_structure(
+        items, {item["id"] for item in items}, set(), [], skip_keys=_EVIDENCE_REFERENCE_KEYS
+    )
+    return pack.model_copy(update={"items": [EvidenceItem.model_validate(item) for item in clean_items]})
+
+
 class NirdeshakPolicyGuardrail:
     """Deterministic post-generation policy, grounding, RBAC, and PII guardrail."""
 
@@ -259,7 +421,11 @@ class NirdeshakPolicyGuardrail:
                 c_text, c_stripped = _strip_phantom_citations_from_text(c_text, verified_ids)
                 stripped_citations.extend(c_stripped)
                 claim.text = c_text
-                claim.evidence = [eid for eid in claim.evidence if eid in verified_ids]
+                known = [eid for eid in claim.evidence if eid in verified_ids]
+                if claim.evidence and not known and claim.status == "verified":
+                    claim.status = "flagged"
+                    claim.flag_reason = "Cited evidence is not available in the evidence pack."
+                claim.evidence = known
                 claim.numbers = [
                     n for n in claim.numbers if isinstance(n, dict) and n.get("evidence") in verified_ids
                 ]
@@ -290,6 +456,16 @@ class NirdeshakPolicyGuardrail:
                     if clean_view_spec.district_code:
                         mentioned.add(clean_view_spec.district_code.upper())
                     for s in _collect_viewspec_strings(clean_view_spec.model_dump()):
+                        mentioned.update(_extract_district_mentions(s))
+                if verification_result is not None:
+                    for s in (
+                        *(claim.text for claim in verification_result.claims),
+                        *verification_result.gaps,
+                        *verification_result.follow_ups,
+                        *verification_result.suggested_questions,
+                        *verification_result.what_was_found,
+                        *verification_result.what_is_missing,
+                    ):
                         mentioned.update(_extract_district_mentions(s))
                 leaked_districts = sorted(mentioned - allowed_set)
                 if leaked_districts:
@@ -325,6 +501,8 @@ class NirdeshakPolicyGuardrail:
                         verification_result.abstained = True
                         verification_result.abstention_reason = "RBAC Scope Leak Blocked"
                         verification_result.claims = []
+                        verification_result.gaps = []
+                        verification_result.follow_ups = []
                         verification_result.confidence = "Low"
                         verification_result.evidence_pack_ids = []
                         verification_result.what_was_found = [

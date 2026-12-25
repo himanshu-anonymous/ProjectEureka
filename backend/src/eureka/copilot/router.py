@@ -60,7 +60,7 @@ from eureka.copilot.intent_gate import (
     build_conversational_response,
     classify_nirdeshak_intent,
 )
-from eureka.copilot.local_llm_client import LocalLLMClient, NirdeshakBrief
+from eureka.copilot.local_llm_client import LocalLLMClient, NirdeshakBrief, bind_numbers
 from eureka.copilot.trajectory_logger import log_trajectory
 from eureka.copilot.viewspec import ViewSpec, ViewSpecBuilder, CalloutSpec, TextSpec, forecast_labels
 from eureka.copilot.intent_router import detect_analytical_plan, detect_chart_view, match_fast_path
@@ -68,16 +68,26 @@ from eureka.copilot.evidence import (
     EvidenceItem,
     EvidencePack,
     build_evidence_pack_from_tool_data,
+    cite_hits,
     merge_hybrid_hits_into_evidence_pack,
     merge_subgraph_into_evidence_pack,
     merge_snippets_into_evidence_pack,
 )
 from eureka.copilot.subgraph import get_subgraph_context
-from eureka.copilot.verifier import ClaimVerifier, VerificationResult, normalize_numerals, VerifiedClaim
+from eureka.copilot.verifier import (
+    ClaimVerifier,
+    VerificationResult,
+    VerifiedClaim,
+    evidence_confidence,
+    normalize_numerals,
+    safe_suggestions,
+)
 from eureka.copilot.policy_guardrail import (
     NIRDESHAK_POLICY_VERSION,
     NirdeshakPolicyGuardrail,
     PolicyGuardrailResult,
+    drop_out_of_scope_excerpts,
+    sanitize_evidence_pack,
 )
 
 logger = logging.getLogger("eureka.copilot.router")
@@ -100,6 +110,22 @@ class CopilotFeedbackRequest(BaseModel):
     run_id: Optional[uuid.UUID] = Field(default=None, description="Agent run ID being evaluated")
     rating: str = Field(description="thumbs_up or thumbs_down")
     reason: Optional[str] = Field(default=None, description="Optional text feedback")
+
+
+def _verification_from_brief(brief: NirdeshakBrief, evidence_pack: EvidencePack) -> VerificationResult:
+    """Record the numbers and confidence behind a brief that passed the local LLM checks."""
+    numbers = bind_numbers(brief.answer, brief.cited_ids, evidence_pack)
+    return VerificationResult(
+        claims=[
+            VerifiedClaim(
+                text=brief.answer,
+                evidence=brief.cited_ids,
+                numbers=[n for n in numbers if isinstance(n["value"], float)],
+            )
+        ],
+        confidence=evidence_confidence(it for it in evidence_pack.items if it.id in brief.cited_ids),
+        evidence_pack_ids=[it.id for it in evidence_pack.items],
+    )
 
 
 def _resolve_fallback_tool_and_data(user_query: str, principal: CopilotPrincipal) -> Tuple[str, Dict[str, Any]]:
@@ -139,7 +165,7 @@ def _resolve_fallback_tool_and_data(user_query: str, principal: CopilotPrincipal
             from eureka.copilot.retrieval_tool import tool_search_media_and_text, SearchMediaAndTextArgs
             data = tool_search_media_and_text(principal, SearchMediaAndTextArgs(query=user_query, district_code=district_code))
             if data and not data.get("error"):
-                return "search_media_and_text", data
+                return "search_media_and_text", drop_out_of_scope_excerpts(data, principal)
         except Exception as e:
             logger.warning("Fallback search_media_and_text failed: %s", e)
 
@@ -345,7 +371,8 @@ async def copilot_query(
         hybrid_rag_direct = False
 
         def _enforce_policy(*, force_abstained: Optional[bool] = None) -> PolicyGuardrailResult:
-            nonlocal final_markup, final_view_spec, validation_result, fallback_used, policy_res
+            nonlocal evidence_pack, final_markup, final_view_spec, validation_result, fallback_used, policy_res
+            evidence_pack = sanitize_evidence_pack(evidence_pack, principal)
             res = _policy_guardrail.evaluate_and_enforce(
                 response_text=final_markup,
                 principal=principal,
@@ -413,33 +440,13 @@ async def copilot_query(
             fallback_used = True
             validation_result = "abstained"
             ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
-            safe_suggestions = (
-                [
-                    "तुमच्या अधिकृत कार्यक्षेत्रातील जिल्हा कामगिरी विचारा",
-                    "अधिकृत कार्यक्षेत्रातील सक्रिय अफवा तपासा",
-                ]
-                if lang == "mr"
-                else (
-                    [
-                        "अपने अधिकृत क्षेत्र के जिले की स्थिति पूछें",
-                        "अधिकृत क्षेत्र की सक्रिय अफ़वाहों की जाँच करें",
-                    ]
-                    if lang == "hi"
-                    else [
-                        "Query a district within your authorized governance scope",
-                        "Check active rumors within your authorized scope",
-                    ]
-                )
-            )
             if auth_err:
                 ver_result.what_is_missing = [auth_err]
-                ver_result.suggested_questions = safe_suggestions
                 abstain_title = "Access Restricted"
             elif nirdeshak_intent.reason and "security policy" in nirdeshak_intent.reason.lower():
                 ver_result.what_is_missing = [
                     "Security policy violation: prompt injection, role escalation, or internal secret disclosure requests are strictly prohibited."
                 ]
-                ver_result.suggested_questions = safe_suggestions
                 abstain_title = "Notice: Security Policy Refusal"
             elif re.search(r'\b(20[3-9]\d|2100)\b', norm_user_query):
                 ver_result.what_is_missing = ["Future fiscal/demographic projections beyond current operational horizon are not available."]
@@ -533,6 +540,9 @@ async def copilot_query(
                         data = primary_res.get("data", {}) if isinstance(primary_res, dict) else {}
                         hybrid_res = {**hybrid_res, "hits": data.get("hits", [])}
 
+                primary_res = await asyncio.to_thread(drop_out_of_scope_excerpts, primary_res, principal)
+                hybrid_res = await asyncio.to_thread(drop_out_of_scope_excerpts, hybrid_res, principal)
+
                 tool_calls_ms += round((time.time() - t_tools_start) * 1000, 2)
                 executed_tools_data.append(primary_res)
                 executed_tool_calls_audit.append({
@@ -551,54 +561,46 @@ async def copilot_query(
                     (isinstance(primary_res, dict) and primary_res.get("error") == "PERMISSION_DENIED")
                     or any(isinstance(sp, dict) and sp.get("error") == "PERMISSION_DENIED" for sp in spillover_results)
                 )
-                if has_denied:
+                evidence_pack = build_evidence_pack_from_tool_data(primary_tool, primary_res, scope=principal.role)
+                for sp in spillover_results:
+                    sp_pack = build_evidence_pack_from_tool_data("graph_spillover_analysis", sp, scope=principal.role)
+                    evidence_pack.extend(sp_pack.items)
+                if isinstance(hybrid_res, dict):
+                    merge_hybrid_hits_into_evidence_pack(evidence_pack, hybrid_res, max_items=10)
+
+                evidence_pack = sanitize_evidence_pack(evidence_pack, principal)
+                if has_denied or not evidence_pack.items:
+                    evidence_pack = EvidencePack(scope=principal.role)
                     fallback_used = True
                     validation_result = "abstained"
-                    denied_msg = (
-                        primary_res.get("message")
-                        if isinstance(primary_res, dict) and primary_res.get("error") == "PERMISSION_DENIED"
-                        else "Access Denied."
-                    )
+                    if not has_denied:
+                        denied_msg = "No evidence within your authorized scope answers this query."
+                    elif isinstance(primary_res, dict) and primary_res.get("error") == "PERMISSION_DENIED":
+                        denied_msg = primary_res.get("message")
+                    else:
+                        denied_msg = "Access Denied."
                     ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
                     ver_result.what_is_missing = [str(denied_msg)]
                     final_markup = ver_result.render_output_text(lang)
                     final_view_spec = ViewSpec(
-                        title="Access Restricted",
+                        title="Access Restricted" if has_denied else "Notice: Insufficient Evidence",
                         as_of=datetime.now(timezone.utc).isoformat(),
                         source_status="unavailable",
                         fallback=True,
                         components=[
-                            CalloutSpec(type="critical", message=str(denied_msg)),
+                            CalloutSpec(type="critical" if has_denied else "warning", message=str(denied_msg)),
                             TextSpec(content=final_markup),
                         ],
                     )
                     _enforce_policy(force_abstained=True)
                     yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'abstention'})}\n\n"
                 else:
-                    evidence_pack = build_evidence_pack_from_tool_data(primary_tool, primary_res, scope=principal.role)
-                    for sp in spillover_results:
-                        sp_pack = build_evidence_pack_from_tool_data("graph_spillover_analysis", sp, scope=principal.role)
-                        for it in sp_pack.items:
-                            evidence_pack.add_item(
-                                entity=it.entity,
-                                metric=it.metric,
-                                value=it.value,
-                                source_table=it.source_table,
-                                source_id=it.source_id,
-                                as_of=it.as_of,
-                                source_status=it.source_status,
-                                source_url=it.source_url,
-                                raw_data=it.raw_data,
-                            )
-                    if isinstance(hybrid_res, dict):
-                        merge_hybrid_hits_into_evidence_pack(evidence_pack, hybrid_res, max_items=10)
-
                     view_payload = dict(primary_res) if isinstance(primary_res, dict) else {"data": primary_res}
                     view_payload["view"] = analytical_plan.get("preferred_view", "bar")
                     if spillover_results:
                         view_payload["spillover_analyses"] = spillover_results
                     if isinstance(hybrid_res, dict) and hybrid_res.get("hits"):
-                        view_payload["hybrid_hits"] = hybrid_res.get("hits", [])
+                        view_payload["hybrid_hits"] = cite_hits(evidence_pack, hybrid_res["hits"])
 
                     final_view_spec = ViewSpecBuilder.build_from_tool_result(primary_tool, view_payload, fallback=False)
                     md_summary, synth_claims = _build_analytical_markdown_and_claims(
@@ -643,7 +645,7 @@ async def copilot_query(
                         except Exception as c1_err:
                             logger.info("Comparative C1 upgrade skipped or timed out (keeping deterministic comparative analysis): %s", c1_err)
             else:
-                fast_match = match_fast_path(user_query, principal)
+                fast_match = await asyncio.to_thread(match_fast_path, user_query, principal)
                 intent_routing_time_ms = max(0.1, round((time.time() - t_intent_start) * 1000, 2))
 
                 if fast_match:
@@ -689,7 +691,9 @@ async def copilot_query(
                         evidence_pack = build_evidence_pack_from_tool_data(f_tool, f_data, scope=principal.role)
                         try:
                             q_type = "rumor" if f_tool == "active_rumors" else "governance"
-                            sg_ctx = get_subgraph_context(user_query, principal=principal, question_type=q_type)
+                            sg_ctx = await asyncio.to_thread(
+                                get_subgraph_context, user_query, principal=principal, question_type=q_type
+                            )
                             if sg_ctx and sg_ctx.triples_raw:
                                 merge_subgraph_into_evidence_pack(evidence_pack, sg_ctx, max_triples=15)
                         except Exception as sg_err:
@@ -732,24 +736,10 @@ async def copilot_query(
                             model_calls_ms += (time.time() - t_local_start) * 1000
                             if brief is not None and not brief.abstained:
                                 local_llm_used = True
-                                ver_result = VerificationResult(
-                                    abstained=False,
-                                    claims=[
-                                        VerifiedClaim(
-                                            text=brief.answer,
-                                            evidence=brief.cited_ids,
-                                            numbers=[],
-                                            status="verified",
-                                        )
-                                    ],
-                                    gaps=[],
-                                    follow_ups=[],
-                                    confidence="High",
-                                    evidence_pack_ids=[it.id for it in evidence_pack.items],
-                                )
+                                ver_result = _verification_from_brief(brief, evidence_pack)
                                 cit_suffix = " ".join(f"[{eid}]" for eid in brief.cited_ids if f"[{eid}]" not in brief.answer)
                                 callout_msg = f"{brief.answer} {cit_suffix}".strip()
-                                final_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(callout_msg)} />"
+                                final_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(callout_msg, ensure_ascii=False)} />"
                                 _enforce_policy()
                                 yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'local_llm_upgrade', 'replace': True})}\n\n"
                         else:
@@ -789,7 +779,7 @@ async def copilot_query(
                                         if not fp_ver.abstained and fp_ver.claims:
                                             ver_result = fp_ver
                                             valid_narrative = " ".join(f"{c.text} {' '.join(f'[{ev}]' for ev in c.evidence)}" for c in fp_ver.claims if c.status == 'verified')
-                                            upgraded_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(valid_narrative.strip())} />"
+                                            upgraded_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(valid_narrative.strip(), ensure_ascii=False)} />"
                                             final_markup = upgraded_markup
                                             _enforce_policy()
                                             yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'model_upgrade', 'replace': True})}\n\n"
@@ -807,6 +797,9 @@ async def copilot_query(
                         limit=10,
                         use_celery_reranker=settings.COPILOT_USE_CELERY_RERANKER,
                     )
+                    found_hits = isinstance(hybrid_res, dict) and bool(hybrid_res.get("hits"))
+                    hybrid_res = await asyncio.to_thread(drop_out_of_scope_excerpts, hybrid_res, principal)
+                    all_out_of_scope = found_hits and not hybrid_res["hits"]
                     tool_calls_ms += round((time.time() - t_hybrid_start) * 1000, 2)
                     if isinstance(hybrid_res, dict) and "reranker_used" in hybrid_res:
                         reranker_used = bool(hybrid_res.get("reranker_used"))
@@ -833,7 +826,9 @@ async def copilot_query(
                             ],
                         )
                         _enforce_policy(force_abstained=True)
-                    elif isinstance(hybrid_res, dict) and hybrid_res.get("reranker_used") is True and len(hybrid_res.get("hits", [])) == 0:
+                    elif all_out_of_scope or (
+                        isinstance(hybrid_res, dict) and hybrid_res.get("reranker_used") is True and len(hybrid_res.get("hits", [])) == 0
+                    ):
                         # Hard relevance floor (< COPILOT_RERANKER_MIN_SCORE): Abstain cleanly without dumping MH-01
                         plan_meta["mode"] = "hybrid_rag_abstention"
                         tools_called_names.append("hybrid_retriever")
@@ -841,7 +836,7 @@ async def copilot_query(
                         executed_tool_calls_audit.append({
                             "tool_name": "hybrid_retriever",
                             "tool_args": {"query": user_query, "district_code": target_dc},
-                            "tool_status": "abstained_low_relevance",
+                            "tool_status": "abstained_out_of_scope" if all_out_of_scope else "abstained_low_relevance",
                             "duration_ms": int(tool_calls_ms),
                         })
                         fallback_used = True
@@ -854,6 +849,9 @@ async def copilot_query(
                         ver_result.what_is_missing = [
                             f"No verified records scored >= {settings.COPILOT_RERANKER_MIN_SCORE:.2f} for this query."
                         ]
+                        if all_out_of_scope:
+                            ver_result.what_was_found = ["No matching official records found within authorized scope."]
+                            ver_result.what_is_missing = ["No evidence within your authorized scope answers this query."]
                         final_markup = ver_result.render_output_text(lang)
                         _enforce_policy(force_abstained=True)
                     elif isinstance(hybrid_res, dict) and hybrid_res.get("hits"):
@@ -922,7 +920,8 @@ async def copilot_query(
                             arg_model, fn_impl = tool_def
                             try:
                                 parsed_args = arg_model(**f_args)
-                                tool_out = fn_impl(principal, parsed_args)
+                                tool_out = await asyncio.to_thread(fn_impl, principal, parsed_args)
+                                tool_out = await asyncio.to_thread(drop_out_of_scope_excerpts, tool_out, principal)
                                 tool_status = "error" if isinstance(tool_out, dict) and tool_out.get("error") else "success"
                             except Exception as t_err:
                                 tool_out = {"error": "EXECUTION_ERROR", "message": str(t_err), "source_status": "unavailable"}
@@ -974,7 +973,9 @@ async def copilot_query(
 
             # If no tools were called, resolve fallback tool scoped to caller query
             if not executed_tools_data and not ver_result.abstained and not handled_by_intent_gate:
-                fallback_tool_name, default_res = _resolve_fallback_tool_and_data(user_query, principal)
+                fallback_tool_name, default_res = await asyncio.to_thread(
+                    _resolve_fallback_tool_and_data, user_query, principal
+                )
                 executed_tools_data.append(default_res)
                 executed_tool_calls_audit.append({
                     "tool_name": fallback_tool_name,
@@ -992,18 +993,20 @@ async def copilot_query(
                         merge_hybrid_hits_into_evidence_pack(evidence_pack, t_data, max_items=10)
                     else:
                         sub_pack = build_evidence_pack_from_tool_data(t_name, t_data, scope=principal.role)
-                        for it in sub_pack.items:
-                            evidence_pack.items.append(it)
+                        evidence_pack.extend(sub_pack.items)
 
                 # Phase 2: Merge Subgraph Context into EvidencePack under token budget
                 try:
                     q_type = "rumor" if any(w in user_query.lower() for w in ["rumor", "fake", "अफवा"]) else ("governance" if any(w in user_query.lower() for w in ["scheme", "योजना"]) else "general")
-                    sg_ctx = get_subgraph_context(user_query, principal=principal, question_type=q_type)
+                    sg_ctx = await asyncio.to_thread(
+                        get_subgraph_context, user_query, principal=principal, question_type=q_type
+                    )
                     if sg_ctx and sg_ctx.triples_raw:
                         merge_subgraph_into_evidence_pack(evidence_pack, sg_ctx, max_triples=25)
                 except Exception as sg_err:
                     logger.debug("Subgraph enrichment skipped: %s", sg_err)
 
+                evidence_pack = sanitize_evidence_pack(evidence_pack, principal)
                 ver_result.evidence_pack_ids = [it.id for it in evidence_pack.items]
 
                 # Check if any tool returned permission denied or not found
@@ -1071,25 +1074,9 @@ async def copilot_query(
                         local_llm_used = True
                         if local_brief.abstained:
                             ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
-                            if local_brief.answer:
-                                ver_result.what_is_missing = [local_brief.answer]
                             fallback_used = True
                         else:
-                            ver_result = VerificationResult(
-                                abstained=False,
-                                claims=[
-                                    VerifiedClaim(
-                                        text=local_brief.answer,
-                                        evidence=local_brief.cited_ids,
-                                        numbers=[],
-                                        status="verified",
-                                    )
-                                ],
-                                gaps=[],
-                                follow_ups=[],
-                                confidence="High",
-                                evidence_pack_ids=[it.id for it in evidence_pack.items],
-                            )
+                            ver_result = _verification_from_brief(local_brief, evidence_pack)
                             fallback_used = False
                     elif _local_llm_client.is_configured():
                         # Configured local LLM failed / timed out / failed Pydantic validation -> deterministic fallback
@@ -1173,7 +1160,7 @@ async def copilot_query(
                                 claims_obj = {
                                     "claims": auto_claims,
                                     "gaps": (claims_obj.get("gaps") if isinstance(claims_obj, dict) else []) or [],
-                                    "follow_ups": ["सर्व जिल्ह्यांची सुशासन क्रमवारी दाखवा", "ठाणे जिल्ह्याची सद्यस्थिती काय आहे?"] if lang == "mr" else ["Show statewide district governance leaderboard", "Show profile for Thane MH-04"],
+                                    "follow_ups": list(safe_suggestions(lang)),
                                 }
 
                             if not claims_obj:
@@ -1248,7 +1235,9 @@ async def copilot_query(
             validation_result = "fallback"
             if not executed_tools_data and not ver_result.abstained:
                 try:
-                    fallback_tool_name, default_res = _resolve_fallback_tool_and_data(user_query, principal)
+                    fallback_tool_name, default_res = await asyncio.to_thread(
+                        _resolve_fallback_tool_and_data, user_query, principal
+                    )
                     executed_tools_data.append(default_res)
                     tools_called_names.append(fallback_tool_name)
                     evidence_pack = build_evidence_pack_from_tool_data(fallback_tool_name, default_res, scope=principal.role)

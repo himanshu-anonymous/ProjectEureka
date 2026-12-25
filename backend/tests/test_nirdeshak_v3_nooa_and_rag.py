@@ -474,6 +474,7 @@ async def test_local_llm_nirdeshak_brief_validation_and_fallback(monkeypatch):
     )
 
     captured_urls: List[str] = []
+    cited_ids = ["E1"]
 
     class _FakeAsyncClientSuccess:
         def __init__(self, **_kw):
@@ -496,7 +497,7 @@ async def test_local_llm_nirdeshak_brief_validation_and_fallback(monkeypatch):
                                 "content": json.dumps(
                                     {
                                         "answer": "Beed (MH-20) completed the PMFBY crop insurance payout audit [E1].",
-                                        "cited_ids": ["E1", "E99"],
+                                        "cited_ids": cited_ids,
                                         "abstained": False,
                                     }
                                 )
@@ -521,7 +522,14 @@ async def test_local_llm_nirdeshak_brief_validation_and_fallback(monkeypatch):
     assert done["policy_version"] == NIRDESHAK_POLICY_VERSION
     combined = "\n".join(c.get("text", "") for c in chunks)
     assert "[E1]" in combined
-    assert "[E99]" not in combined  # Stripped by NirdeshakBrief + NirdeshakPolicyGuardrail
+
+    # An unknown declared ID rejects the whole brief, even beside a valid one
+    cited_ids.append("E99")
+    resp_unknown = await copilot_router.copilot_query(req, current_user=admin_user)
+    chunks_unknown, done_unknown = _parse_sse_events([chunk async for chunk in resp_unknown.body_iterator])
+    assert done_unknown["fallback"] is True
+    assert done_unknown["abstained"] is False
+    assert "E99" not in "\n".join(c.get("text", "") for c in chunks_unknown)
 
     # Case B: Malformed / Timeout from eureka_llm falls back cleanly to deterministic synthesis
     class _FakeAsyncClientTimeout:
