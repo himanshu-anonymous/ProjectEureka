@@ -24,7 +24,6 @@ from eureka.api.routers.predictive_router import build_latest_stgnn_inputs
 from eureka.core.database import sync_db_context
 from eureka.core.neo4j_driver import Neo4jGraphService
 from eureka.core.reference_data import BORDERS, DISTRICTS, VALID_DISTRICT_CODES
-from eureka.hermes.agent_tools import tool_query_all_36_districts
 from eureka.hermes.feedback_loop import _polarity_value, compute_rebuttal_feedback_loop
 from eureka.models.orm import CanonicalEvent, FactCheckTicket
 from eureka.processor.onnx_runtime import infer_stgnn_onnx_task
@@ -304,7 +303,7 @@ def _fetch_live_stgnn_risk_map(session: Optional[Any]) -> Tuple[Dict[str, Dict[s
 
 def _baseline_district_metrics_map() -> Dict[str, Dict[str, Any]]:
     try:
-        res = tool_query_all_36_districts(include_metrics=True)
+        res = _t().district_scorecards(include_metrics=True)
         return {
             d["district_code"]: d
             for d in res.get("districts", [])
@@ -430,7 +429,7 @@ def compare_districts(
             volume = int(raw.get("total_releases", 0) or 0)
             mean_pol = round(float(raw.get("net_sentiment", 0.0) or 0.0), 4)
             neg_ratio = round(max(0.0, min(1.0, (1.0 - mean_pol) / 2.0)), 4) if volume else 0.0
-            themes = ["Governance & Service Delivery", "Public Communication"]
+            themes = []
 
         open_rumors = open_rumors_by_code[c] or int(raw.get("active_crisis_tickets", 0) or 0)
         refuted_rumors = refuted_rumors_by_code[c]
@@ -461,7 +460,7 @@ def compare_districts(
             "source_id": c,
             "source_url": f"/district/{c}",
             "as_of": as_of,
-            "source_status": db_status,
+            "source_status": "demo" if base.get("source_status") == "demo" else db_status,
         })
 
     highest_vol = max(rows, key=lambda r: r["canonical_events_volume"])

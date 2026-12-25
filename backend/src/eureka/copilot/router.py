@@ -1331,7 +1331,7 @@ async def copilot_query(
             for i in range(0, len(final_markup), chunk_size):
                 chunk = final_markup[i:i+chunk_size]
                 if not fast_path_used and not handled_by_intent_gate:
-                    yield f"event: chunk\ndata: {json.dumps({'text': chunk})}\n\n"
+                    yield f"event: chunk\ndata: {json.dumps({'text': chunk, 'replace': i == 0})}\n\n"
                 pass
         except Exception as chunk_err:
             logger.error("Error streaming chunk: %s", chunk_err)

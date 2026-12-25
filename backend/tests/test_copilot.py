@@ -829,7 +829,7 @@ def test_role_scoping_holds():
     assert verify_district_authorization(div_head_konkan, "MH-12") is None
 
 
-def test_visual_graphs_all_tools_and_routes():
+def test_visual_graphs_all_tools_and_routes(monkeypatch):
     """Verify trend, compare_districts, division_rollup, neighbors, forecast, and district_profile emit visual OpenUI charts."""
     from eureka.copilot.intent_router import match_fast_path
     from eureka.copilot.tools import CopilotPrincipal
@@ -838,6 +838,10 @@ def test_visual_graphs_all_tools_and_routes():
     principal = CopilotPrincipal(username="dg_admin", role="DG State Admin")
 
     # 1. Trend query -> tool_trend + LineChart with non-zero values
+    monkeypatch.setattr(
+        "eureka.copilot.tools._daily_event_series",
+        lambda *_: [{"day": "2026-01-01", "events": 3, "mean_sentiment": 0.4}],
+    )
     t_match = match_fast_path("Show trend of Thane governance", principal)
     assert t_match is not None and t_match[0] == "trend"
     t_vspec = ViewSpecBuilder.build_from_tool_result(*t_match[::2])

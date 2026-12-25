@@ -587,6 +587,27 @@ def build_evidence_pack_from_tool_data(
                 raw_data=snip,
             )
 
+    elif tool_name == "trend":
+        d_code = data.get("district_code", "MH-XX")
+        entity = f"{data.get('name_en', d_code)} ({d_code})"
+        values = {
+            "composite_index": data.get("composite_index"),
+            f"verified_events_last_{data.get('days')}_days": data.get("event_count"),
+        }
+        for metric, value in values.items():
+            if value is not None:
+                pack.add_item(
+                    entity=entity,
+                    metric=metric,
+                    value=value,
+                    source_table="district_metrics" if metric == "composite_index" else "canonical_events",
+                    source_id=d_code,
+                    as_of=as_of,
+                    source_status=source_status,
+                    source_url=f"/district/{d_code}",
+                    raw_data=data,
+                )
+
     else:
         # Generic dict items
         if isinstance(data, dict):

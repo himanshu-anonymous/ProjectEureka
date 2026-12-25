@@ -346,6 +346,7 @@ def _query_36_districts_from_csv(
     return {
         "status": "success",
         "datastore": "CSV Seed Datasets (Verified Offline Fallback)",
+        "source_status": "demo",
         "total_districts": len(results),
         "statewide_overview": {
             "total_releases_logged": state_releases,
@@ -430,7 +431,7 @@ def tool_query_all_36_districts(
                             "total_records": int(r[6] or 0),
                         }
                 except Exception as e:
-                    logger.warning("Could not aggregate media_events: %s", e)
+                    raise RuntimeError(f"Could not aggregate media_events: {e}") from e
 
             # Count active fact check tickets per district
             active_tickets_by_code = {}
@@ -520,6 +521,7 @@ def tool_query_all_36_districts(
             return {
                 "status": "success",
                 "datastore": "PostgreSQL 16 (savi_master)",
+                "source_status": "live",
                 "total_districts": len(results),
                 "statewide_overview": {
                     "total_releases_logged": state_releases,
