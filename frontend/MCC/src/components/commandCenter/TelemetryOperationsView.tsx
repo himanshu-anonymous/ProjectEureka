@@ -46,7 +46,7 @@ export const MODULES_DEF: ModuleDef[] = [
     descEn: 'Telemetry overview and incoming data status',
     descMr: 'दूरमिती आढावा आणि थेट येणारा डेटा प्रवाह स्थिती',
     icon: 'podcasts',
-    badge: '5 Nodes Active',
+    badge: 'Sample',
   },
   {
     id: 'filtration',
@@ -56,7 +56,7 @@ export const MODULES_DEF: ModuleDef[] = [
     descEn: 'Filter rules, data validation and filtering status',
     descMr: 'गाळणी नियम, डेटा प्रमाणीकरण आणि फिल्टर स्थिती',
     icon: 'alt_route',
-    badge: '14 Active Rules',
+    badge: 'Sample',
   },
   {
     id: 'pipelining',
@@ -66,7 +66,7 @@ export const MODULES_DEF: ModuleDef[] = [
     descEn: 'Pipeline configuration, execution and processing status',
     descMr: 'पाइपलाइन रचना, अंमलबजावणी व प्रक्रिया स्थिती',
     icon: 'layers',
-    badge: '1,480 ev/min',
+    badge: 'Sample',
   },
   {
     id: 'monitoring',
@@ -76,7 +76,7 @@ export const MODULES_DEF: ModuleDef[] = [
     descEn: 'Live metrics, health checks and alerts',
     descMr: 'थेट मेट्रिक्स, प्रणाली आरोग्य तपासणी व सूचना',
     icon: 'bar_chart',
-    badge: '99.98% Health',
+    badge: 'Sample',
   },
   {
     id: 'database',
@@ -86,7 +86,7 @@ export const MODULES_DEF: ModuleDef[] = [
     descEn: 'Database connectivity, storage and records',
     descMr: 'डेटाबेस कनेक्टिव्हिटी, साठवणूक आणि नोंदी',
     icon: 'dns',
-    badge: 'TimescaleDB Active',
+    badge: 'Sample',
   },
   {
     id: 'logs',
@@ -106,7 +106,7 @@ export const MODULES_DEF: ModuleDef[] = [
     descEn: 'Configuration changes and audit history',
     descMr: 'रचना बदल आणि सुरक्षा ऑडिट इतिहास',
     icon: 'verified_user',
-    badge: 'Tamper-Proof Log',
+    badge: 'Sample',
   },
 ];
 
