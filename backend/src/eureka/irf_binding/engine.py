@@ -9,6 +9,7 @@ import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -117,6 +118,15 @@ class OpenJevEvaluation:
     reasoning: str
 
 
+def _parse_published_at(value: str) -> datetime:
+    """Parse ISO 8601 (Atom, APIs) or RFC 822 (RSS) dates."""
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        parsed = parsedate_to_datetime(value)
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
 class TextNormalizer:
     """Normalizes raw text and identifies Indic scripts and languages."""
 
@@ -157,7 +167,7 @@ class TextNormalizer:
         parsed_ts = datetime.now(timezone.utc)
         if ts_str:
             try:
-                parsed_ts = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
+                parsed_ts = _parse_published_at(ts_str)
             except Exception:
                 pass
 
