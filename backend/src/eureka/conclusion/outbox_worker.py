@@ -21,6 +21,18 @@ from eureka.models.entities import OutboxEvent
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
+_EVENT_PROPERTIES = (
+    "title",
+    "summary",
+    "status",
+    "verification_status",
+    "primary_language",
+    "sentiment_label",
+    "sentiment_score",
+    "first_detected_at",
+    "last_updated_at",
+)
+
 
 class Neo4jOutboxProjector:
     """Processes transactional outbox events by executing idempotent Cypher MERGE queries."""
@@ -65,23 +77,24 @@ class Neo4jOutboxProjector:
         """Merge CanonicalEvent node and spatio-temporal relationships (AFFECTS, RELATES_TO)."""
         cypher = """
         MERGE (e:CanonicalEvent {id: $id})
-        SET e.title = $title,
-            e.summary = $summary,
-            e.status = $status,
-            e.verification_status = $verification_status,
-            e.primary_language = $primary_language,
-            e.first_detected_at = $first_detected_at,
-            e.last_updated_at = $last_updated_at
+        ON CREATE SET e += $defaults
+        SET e += $properties
         """
+        now = datetime.now(timezone.utc).isoformat()
         params = {
             "id": event_id,
-            "title": payload.get("title", ""),
-            "summary": payload.get("summary", ""),
-            "status": payload.get("status", "pending_review"),
-            "verification_status": payload.get("verification_status", "UNVERIFIED"),
-            "primary_language": payload.get("primary_language", "mr"),
-            "first_detected_at": payload.get("first_detected_at", datetime.now(timezone.utc).isoformat()),
-            "last_updated_at": payload.get("last_updated_at", datetime.now(timezone.utc).isoformat()),
+            "defaults": {
+                "title": "",
+                "summary": "",
+                "status": "pending_review",
+                "verification_status": "UNVERIFIED",
+                "primary_language": "mr",
+                "first_detected_at": now,
+                "last_updated_at": now,
+            },
+            "properties": {
+                key: payload[key] for key in _EVENT_PROPERTIES if payload.get(key) is not None
+            },
         }
         self.driver_service.run_query(cypher, params)
 
