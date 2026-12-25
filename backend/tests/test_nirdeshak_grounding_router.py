@@ -136,3 +136,29 @@ async def test_fast_path_brief_reports_checked_numbers_and_source_confidence(mon
     _, done = await _ask("Forecast for Palghar", ADMIN)
     assert done["claims"][0]["numbers"] == [{"value": 0.4, "evidence": "E1"}]
     assert done["confidence"] == "Medium"
+
+
+@pytest.mark.asyncio
+async def test_done_evidence_is_scrubbed_and_scoped(monkeypatch):
+    _use_hits(
+        monkeypatch,
+        _hit(
+            "a",
+            reporter="officer@example.com",
+            related=[{"title": "Thane review"}, {"title": "Palghar review"}],
+            origin="Thane desk",
+        ),
+    )
+    _use_brief(monkeypatch, answer="Palghar water supply was reviewed [E1].", cited_ids=["E1"])
+
+    stream, done = await _ask(RAG_QUERY, COLLECTOR)
+    item = done["evidence_pack"]["items"][0]
+    assert item["id"] == "E1" and item["source_id"] == "a"
+    assert item["raw_data"]["reporter"] == "[REDACTED_EMAIL]"
+    assert item["raw_data"]["related"] == [{"title": "Palghar review"}]
+    assert "Thane" not in stream
+
+    _, done = await _ask(RAG_QUERY, ADMIN)
+    raw = done["evidence_pack"]["items"][0]["raw_data"]
+    assert raw["reporter"] == "[REDACTED_EMAIL]"
+    assert raw["origin"] == "Thane desk" and len(raw["related"]) == 2

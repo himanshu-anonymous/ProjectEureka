@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from pydantic import BaseModel, Field
 
-from eureka.copilot.evidence import EvidencePack
+from eureka.copilot.evidence import EvidenceItem, EvidencePack
 from eureka.copilot.hybrid_retriever import resolve_allowed_districts
 from eureka.copilot.tools import CopilotPrincipal
 from eureka.copilot.verifier import VerificationResult, extract_numbers_from_text, normalize_numerals
@@ -194,6 +195,53 @@ def _collect_viewspec_numbers(obj: Any, *, skip_keys: Set[str] = frozenset({"as_
                 continue
             nums.extend(_collect_viewspec_numbers(v, skip_keys=skip_keys))
     return nums
+
+
+def _in_scope(node: Any, allowed: Set[str]) -> bool:
+    text = node if isinstance(node, str) else json.dumps(node, default=str, ensure_ascii=False)
+    return _extract_district_mentions(text) <= allowed
+
+
+def _prune_out_of_scope(node: Any, allowed: Set[str]) -> Any:
+    """Drop fields and list entries that name a district outside the allowed set."""
+    if isinstance(node, list):
+        return [
+            _prune_out_of_scope(entry, allowed)
+            for entry in node
+            if isinstance(entry, list) or _in_scope(entry, allowed)
+        ]
+    if isinstance(node, dict):
+        return {
+            key: _prune_out_of_scope(value, allowed)
+            for key, value in node.items()
+            if _in_scope(str(key), allowed) and (isinstance(value, list) or _in_scope(value, allowed))
+        }
+    return node
+
+
+# Identifiers and links are opaque; redacting digit runs inside them would break UI lookups.
+_EVIDENCE_REFERENCE_KEYS = frozenset(
+    {"id", "as_of", "source_status", "source_table", "source_id", "source_url", "url", "event_id", "evidence_id"}
+)
+
+
+def sanitize_evidence_pack(pack: EvidencePack, principal: CopilotPrincipal) -> EvidencePack:
+    """Remove out-of-scope evidence and scrub PII, keeping the payload shape and surviving IDs."""
+    allowed_districts, scope_err = resolve_allowed_districts(principal)
+    items = pack.to_dict_list()
+    if allowed_districts is not None or scope_err:
+        allowed = set() if scope_err else set(allowed_districts)
+        # District matching is slow, so inspect fields one by one only when the pack fails as a whole.
+        if not _in_scope(items, allowed):
+            items = [
+                {**item, "raw_data": _prune_out_of_scope(item["raw_data"], allowed)}
+                for item in items
+                if _in_scope({key: value for key, value in item.items() if key != "raw_data"}, allowed)
+            ]
+    clean_items = _walk_and_sanitize_structure(
+        items, {item["id"] for item in items}, set(), [], skip_keys=_EVIDENCE_REFERENCE_KEYS
+    )
+    return pack.model_copy(update={"items": [EvidenceItem.model_validate(item) for item in clean_items]})
 
 
 class NirdeshakPolicyGuardrail:

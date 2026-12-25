@@ -84,6 +84,7 @@ from eureka.copilot.policy_guardrail import (
     NIRDESHAK_POLICY_VERSION,
     NirdeshakPolicyGuardrail,
     PolicyGuardrailResult,
+    sanitize_evidence_pack,
 )
 
 logger = logging.getLogger("eureka.copilot.router")
@@ -367,7 +368,8 @@ async def copilot_query(
         hybrid_rag_direct = False
 
         def _enforce_policy(*, force_abstained: Optional[bool] = None) -> PolicyGuardrailResult:
-            nonlocal final_markup, final_view_spec, validation_result, fallback_used, policy_res
+            nonlocal evidence_pack, final_markup, final_view_spec, validation_result, fallback_used, policy_res
+            evidence_pack = sanitize_evidence_pack(evidence_pack, principal)
             res = _policy_guardrail.evaluate_and_enforce(
                 response_text=final_markup,
                 principal=principal,
@@ -1000,6 +1002,7 @@ async def copilot_query(
                 except Exception as sg_err:
                     logger.debug("Subgraph enrichment skipped: %s", sg_err)
 
+                evidence_pack = sanitize_evidence_pack(evidence_pack, principal)
                 ver_result.evidence_pack_ids = [it.id for it in evidence_pack.items]
 
                 # Check if any tool returned permission denied or not found
