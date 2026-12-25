@@ -122,7 +122,7 @@ export const AnimatedPipelineDiagram: React.FC<AnimatedPipelineDiagramProps> = (
       description: 'Persists compressed telemetry timeseries, pushes real-time WebSocket payloads to all active command screens.',
       workers: 'Timescale Connection Pool + Socket.io Fanout',
       input: 'Verified Bulletin Object',
-      output: 'Live Broadcast to 18 Connected Dashboard Clients',
+      output: 'Sent to dashboard clients',
     },
   ];
 

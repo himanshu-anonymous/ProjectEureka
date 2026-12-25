@@ -156,11 +156,6 @@ export const SocialMediaAnalysis: React.FC<SocialMediaAnalysisProps> = ({ layout
               Meta/DD
             </button>
           </div>
-
-          <div className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 whitespace-nowrap">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 shrink-0 inline-block"></span>
-            <span>{language === 'mr' ? 'थेट समक्रमण' : 'Live Sync'}</span>
-          </div>
         </div>
       </div>
 
@@ -252,8 +247,8 @@ export const SocialMediaAnalysis: React.FC<SocialMediaAnalysisProps> = ({ layout
         <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-500 flex-wrap gap-2">
           <span>
             {language === 'mr'
-              ? 'सोशल मीडिया संनियंत्रण कक्ष: २४x७ थेट विश्लेषण'
-              : 'Social Media Listening Wing: 24x7 Real-Time Stream Monitoring'}
+              ? 'सोशल मीडिया संनियंत्रण कक्ष'
+              : 'Social Media Listening Wing'}
           </span>
           <span className="font-mono text-gov-primary font-bold">
             {language === 'mr'

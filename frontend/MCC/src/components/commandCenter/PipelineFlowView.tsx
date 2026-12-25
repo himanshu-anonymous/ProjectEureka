@@ -42,12 +42,12 @@ export const PipelineFlowView: React.FC = () => {
   const [audits] = useState<AuditItem[]>(() => (isDemoDataEnabled() ? generate100Audits() : []));
 
   const sections: SectionMeta[] = [
-    { id: 'telemetry', number: 1, titleEn: 'Telemetry (Animated Flow)', titleMr: 'दूरमिती प्रवाह (ॲनिमेटेड)', icon: 'podcasts', badge: '5 Gateways Live' },
-    { id: 'pipelining', number: 2, titleEn: 'Pipelining (Animated Flow)', titleMr: 'पाइपलाइन प्रवाह (ॲनिमेटेड)', icon: 'layers', badge: '6 Stages Live' },
-    { id: 'monitoring', number: 3, titleEn: 'Monitoring', titleMr: 'देखरेख व मॉनिटरिंग', icon: 'bar_chart', badge: '99.98% SLA' },
+    { id: 'telemetry', number: 1, titleEn: 'Telemetry (Animated Flow)', titleMr: 'दूरमिती प्रवाह (ॲनिमेटेड)', icon: 'podcasts', badge: '5 Gateways' },
+    { id: 'pipelining', number: 2, titleEn: 'Pipelining (Animated Flow)', titleMr: 'पाइपलाइन प्रवाह (ॲनिमेटेड)', icon: 'layers', badge: '6 Stages' },
+    { id: 'monitoring', number: 3, titleEn: 'Monitoring', titleMr: 'देखरेख व मॉनिटरिंग', icon: 'bar_chart', badge: 'Sample' },
     { id: 'database', number: 4, titleEn: 'Database', titleMr: 'डेटाबेस व्यवस्थापन', icon: 'dns', badge: 'TimescaleDB' },
-    { id: 'logs', number: 5, titleEn: 'Logs', titleMr: 'प्रणाली नोंदी', icon: 'description', badge: 'Live Stream' },
-    { id: 'audit', number: 6, titleEn: 'Audit', titleMr: 'सुरक्षा व पडताळणी ऑडिट', icon: 'verified_user', badge: 'Tamper-Proof' },
+    { id: 'logs', number: 5, titleEn: 'Logs', titleMr: 'प्रणाली नोंदी', icon: 'description', badge: 'Sample' },
+    { id: 'audit', number: 6, titleEn: 'Audit', titleMr: 'सुरक्षा व पडताळणी ऑडिट', icon: 'verified_user', badge: 'Sample' },
   ];
 
   return (

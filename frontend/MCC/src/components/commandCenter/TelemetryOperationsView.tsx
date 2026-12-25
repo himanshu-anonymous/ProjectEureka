@@ -96,7 +96,7 @@ export const MODULES_DEF: ModuleDef[] = [
     descEn: 'Application logs, errors and processing history',
     descMr: 'ॲप्लिकेशन लॉग्स, त्रुटी आणि प्रक्रिया इतिहास',
     icon: 'description',
-    badge: 'Real-Time Stream',
+    badge: 'Sample',
   },
   {
     id: 'audit',

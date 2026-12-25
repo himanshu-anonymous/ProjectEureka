@@ -1029,7 +1029,7 @@ export const LiveNewsScreen: React.FC = () => {
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 font-mono">
-                Latency: 32ms • WER: &lt;1.1% • Confidence: 99.4% • Language: English + Hindi (Devanagari Real-time Translation)
+                Sample transcript • Language: English + Hindi (Devanagari Real-time Translation)
               </p>
             </div>
           </div>
