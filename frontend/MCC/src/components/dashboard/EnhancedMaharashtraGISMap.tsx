@@ -35,6 +35,8 @@ import {
   COASTAL_BATHYMETRY_PATHS,
   GIS_GRATICULE_GRID,
 } from '@/data/maharashtraGISDetailData';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
+import { displayValue } from '@/lib/displayValue';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import {
   PlusIcon,
@@ -298,6 +300,7 @@ export const EnhancedMaharashtraGISMap: React.FC<EnhancedMaharashtraGISMapProps>
           <span className="rounded bg-sky-100 text-sky-800 text-[10px] font-semibold px-1.5 py-0.5 border border-sky-200">
             36 Districts
           </span>
+          <SampleDataBadge />
         </div>
 
         {/* Thematic Metric Tabs + Search */}
@@ -683,32 +686,15 @@ export const EnhancedMaharashtraGISMap: React.FC<EnhancedMaharashtraGISMapProps>
 
             {/* Individual 36 Districts with Thematic Fills */}
             {DISTRICT_GEOMETRY.map((district) => {
-              const data: DistrictMetricData =
-                districtMap.get(district.id.toLowerCase()) ||
-                districtMap.get(district.name.toLowerCase()) ||
-                findDistrictMetricData(district.id) ||
-                findDistrictMetricData(district.name) || {
-                  id: district.id,
-                  name: district.name,
-                  nameMr: district.nameMr,
-                  division: district.division,
-                  performance: 76,
-                  pressReleases: 120,
-                  placements: 40,
-                  placementPct: 88,
-                  sentiment: 72,
-                  tat: 30,
-                  crisisAlerts: 0,
-                  fieldEvents: 5,
-                  trend: 2.1,
-                };
+              const data =
+                districtMap.get(district.id.toLowerCase()) || districtMap.get(district.name.toLowerCase());
 
               const isSelected = isDistrictSelected(district, selectedDistrictId, selectedDistrictName);
               const hasAnySelection = Boolean(
                 (selectedDistrictId && selectedDistrictId !== 'all') || selectedDistrictName
               );
 
-              const fillColor = getDistrictFillColor(data, activeMetric);
+              const fillColor = data ? getDistrictFillColor(data, activeMetric) : '#CBD5E1';
 
               // Check division filter
               const isDivisionDimmed =
@@ -743,15 +729,15 @@ export const EnhancedMaharashtraGISMap: React.FC<EnhancedMaharashtraGISMapProps>
                     className={`transition-all duration-150 ${
                       isSelected ? 'brightness-110 drop-shadow-md' : 'hover:brightness-105'
                     }`}
-                    onMouseEnter={() => setHoveredDistrict({ geo: district, data })}
+                    onMouseEnter={() => data && setHoveredDistrict({ geo: district, data })}
                     onMouseLeave={() => setHoveredDistrict(null)}
-                    onClick={() => handleSelectDistrict(data.name)}
+                    onClick={() => handleSelectDistrict(district.name)}
                   >
-                    <title>{`${district.name} (${district.nameMr}) — ${data.performance} CPI`}</title>
+                    <title>{`${district.name} (${district.nameMr}) — ${displayValue(data?.performance, language, ' CPI')}`}</title>
                   </path>
 
                   {/* Pulsing indicator for Crisis Hotspots */}
-                  {activeMetric === 'crisis' && data.crisisAlerts > 0 && district.pin && (
+                  {activeMetric === 'crisis' && data && data.crisisAlerts > 0 && district.pin && (
                     <circle
                       cx={district.pin.x}
                       cy={district.pin.y}
@@ -908,26 +894,6 @@ export const EnhancedMaharashtraGISMap: React.FC<EnhancedMaharashtraGISMapProps>
             {/* Top-Level High-Contrast District Pins & Labels Layer (Layer 10: Never clipped by geography) */}
             <g pointerEvents="none">
               {DISTRICT_GEOMETRY.map((district) => {
-                const data: DistrictMetricData =
-                  districtMap.get(district.id.toLowerCase()) ||
-                  districtMap.get(district.name.toLowerCase()) ||
-                  findDistrictMetricData(district.id) ||
-                  findDistrictMetricData(district.name) || {
-                    id: district.id,
-                    name: district.name,
-                    nameMr: district.nameMr,
-                    division: district.division,
-                    performance: 76,
-                    pressReleases: 120,
-                    placements: 40,
-                    placementPct: 88,
-                    sentiment: 72,
-                    tat: 30,
-                    crisisAlerts: 0,
-                    fieldEvents: 5,
-                    trend: 2.1,
-                  };
-
                 const isSelected = isDistrictSelected(district, selectedDistrictId, selectedDistrictName);
 
                 const isHovered = hoveredDistrict?.geo.id === district.id;

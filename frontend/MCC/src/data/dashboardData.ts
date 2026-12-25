@@ -1,5 +1,5 @@
 import {
-  DistrictData,
+  SampleDistrictData,
   IncidentData,
   OCRRecord,
   SocialMediaStats,
@@ -12,7 +12,7 @@ import {
 } from '@/types/dashboard';
 import { DISTRICT_DETAILS_BY_ID } from './maharashtraDistrictsData';
 
-const RAW_DISTRICTS: DistrictData[] = [
+const RAW_DISTRICTS: SampleDistrictData[] = [
   {
     id: 'mumbai-city',
     rank: 1,
@@ -663,7 +663,7 @@ const RAW_DISTRICTS: DistrictData[] = [
   },
 ];
 
-export const INITIAL_DISTRICTS: DistrictData[] = RAW_DISTRICTS.map((d) => {
+export const INITIAL_DISTRICTS: SampleDistrictData[] = RAW_DISTRICTS.map((d) => {
   const details = DISTRICT_DETAILS_BY_ID[d.id];
   return {
     ...d,

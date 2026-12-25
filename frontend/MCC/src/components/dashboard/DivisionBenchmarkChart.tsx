@@ -3,16 +3,19 @@
 import React, { useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { useDashboardStore } from '@/stores/dashboardStore';
+import { EmptyFeed } from '@/components/shared/EmptyFeed';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 
 const ReactECharts = dynamic(() => import('echarts-for-react'), { ssr: false });
 
 export const DivisionBenchmarkChart: React.FC = () => {
-  const { districts, language } = useDashboardStore();
+  const { districts, districtsSource, language } = useDashboardStore();
 
   const divisionData = useMemo(() => {
     const divisionMap: Record<string, { totalCpi: number; count: number }> = {};
 
     districts.forEach((d) => {
+      if (d.cpi === null) return;
       const div = d.division || 'Other';
       if (!divisionMap[div]) {
         divisionMap[div] = { totalCpi: 0, count: 0 };
@@ -51,7 +54,7 @@ export const DivisionBenchmarkChart: React.FC = () => {
       grid: { top: 10, right: 32, bottom: 20, left: 85 },
       xAxis: {
         type: 'value',
-        min: 70,
+        min: 0,
         max: 100,
         splitLine: { lineStyle: { color: '#F1F5F9' } },
         axisLabel: { color: '#64748B', fontSize: 10 },
@@ -96,12 +99,14 @@ export const DivisionBenchmarkChart: React.FC = () => {
             {language === 'mr' ? 'विभागीय सीपीआय कामगिरी' : 'Division CPI Benchmark'}
           </h4>
         </div>
-        <span className="text-[10px] font-mono text-slate-500 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded">
-          6 Divisions
-        </span>
+        {districtsSource === 'demo' && <SampleDataBadge />}
       </div>
       <div className="h-48 w-full pt-2">
-        <ReactECharts option={divisionOption} style={{ height: '100%', width: '100%' }} />
+        {divisionData.length > 0 ? (
+          <ReactECharts option={divisionOption} style={{ height: '100%', width: '100%' }} />
+        ) : (
+          <EmptyFeed source={districtsSource} />
+        )}
       </div>
     </div>
   );

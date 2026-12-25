@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import { DistrictData } from '@/types/dashboard';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { getDistrictName } from '@/lib/dataLocalization';
+import { displayValue } from '@/lib/displayValue';
 
 const ReactECharts = dynamic(() => import('echarts-for-react'), { ssr: false });
 
@@ -67,27 +68,25 @@ export const DistrictPerformanceChart: React.FC<DistrictPerformanceChartProps> =
             const raw = language === 'mr' ? (d.nameMr || getDistrictName(d.name, 'mr')) : d.name;
             return raw === districtName || raw.includes(districtName) || districtName.includes(raw);
           });
-          const releases = currentDistrict ? currentDistrict.releases : params[0]?.value;
-          const sla = currentDistrict ? currentDistrict.crisisSLA : params[1]?.value;
 
           return `<div style="font-size:12px; padding:8px 10px; min-width:210px; line-height:1.45;">
             <div style="font-weight:bold; color:#0F172A; border-bottom:1px solid #F1F5F9; padding-bottom:5px; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;">
               <span style="font-size:13px;">${districtName}</span>
-              <span style="color:#059669; font-family:monospace; font-weight:bold; background:#ECFDF5; padding:1px 6px; border-radius:4px; font-size:11px;">#${currentDistrict?.rank || 1} • ${currentDistrict?.cpi || 90} CPI</span>
+              <span style="color:#059669; font-family:monospace; font-weight:bold; background:#ECFDF5; padding:1px 6px; border-radius:4px; font-size:11px;">${currentDistrict?.rank ? `#${currentDistrict.rank} • ` : ''}CPI ${displayValue(currentDistrict?.cpi, language)}</span>
             </div>
             <div style="display:flex; justify-content:space-between; gap:12px; margin-bottom:4px; align-items:center;">
               <span style="color:#64748B; display:flex; align-items:center; gap:6px;">
                 <span style="width:8px; height:8px; border-radius:2px; background:#10B981; display:inline-block;"></span>
                 ${language === 'mr' ? 'प्रसिद्धीपत्रके:' : 'Releases Issued:'}
               </span>
-              <strong style="color:#059669; font-family:monospace;">${releases} ${language === 'mr' ? 'पत्रके' : 'dispatches'}</strong>
+              <strong style="color:#059669; font-family:monospace;">${displayValue(currentDistrict?.releases, language)}</strong>
             </div>
             <div style="display:flex; justify-content:space-between; gap:12px; align-items:center;">
               <span style="color:#64748B; display:flex; align-items:center; gap:6px;">
                 <span style="width:8px; height:8px; border-radius:2px; background:#0284C7; display:inline-block;"></span>
                 ${language === 'mr' ? 'निवारण कार्यक्षमता:' : 'SLA Resolution:'}
               </span>
-              <strong style="color:#0284C7; font-family:monospace;">${sla}% (<4h)</strong>
+              <strong style="color:#0284C7; font-family:monospace;">${displayValue(currentDistrict?.crisisSLA, language, '%')}</strong>
             </div>
           </div>`;
         },
@@ -109,14 +108,12 @@ export const DistrictPerformanceChart: React.FC<DistrictPerformanceChartProps> =
         {
           type: 'value',
           min: 0,
-          max: 500,
-          interval: 100,
           splitLine: { lineStyle: { color: '#F1F5F9', type: 'dashed' } },
           axisLabel: { color: '#64748B', fontSize: 10, fontWeight: 600 },
         },
         {
           type: 'value',
-          min: 80,
+          min: 0,
           max: 105,
           show: false,
         },
@@ -186,7 +183,7 @@ export const DistrictPerformanceChart: React.FC<DistrictPerformanceChartProps> =
             color: 'rgba(241, 245, 249, 0.55)',
             borderRadius: [5, 5, 1, 1],
           },
-          data: top5.map((d) => d.crisisSLA || 98),
+          data: top5.map((d) => d.crisisSLA),
           itemStyle: {
             borderRadius: [5, 5, 1, 1],
             color: {

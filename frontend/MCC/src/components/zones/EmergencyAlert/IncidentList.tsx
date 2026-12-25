@@ -59,7 +59,6 @@ export const IncidentList: React.FC<IncidentListProps> = ({
           const isMedium = incident.severity === 'Medium';
           const localizedSummary = getLocalizedIncidentSummary(incident, language);
           const localizedDistrict = getDistrictName(incident.district, language);
-          const defaultUrl = incident.url || 'https://x.com/MahaDGIPR';
 
           // Safeguard #1: Left severity border + status dot supporting High, Medium, and Low
           let severityBorder = 'border-l-2 border-slate-400';
@@ -134,7 +133,7 @@ export const IncidentList: React.FC<IncidentListProps> = ({
                 {/* 2. Middle line: Full rumor / accident headline wrapped with AccidentHoverDetail */}
                 <AccidentHoverDetail incident={incident} position="top" className="w-full block">
                   <a
-                    href={defaultUrl}
+                    href={incident.url}
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={(e) => e.stopPropagation()} // Stop propagation
