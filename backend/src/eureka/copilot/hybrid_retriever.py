@@ -201,6 +201,16 @@ def fold(text: str) -> str:
     return unicodedata.normalize("NFC", text or "").translate(_FOLD_TABLE).lower()
 
 
+def _match_term(term: str) -> str:
+    """Folded term; Devanagari words keep a prefix so inflected forms (पाणी, पाण्याची) match."""
+    folded = fold(term)
+    if not re.fullmatch(r"[\u0900-\u097F]+", folded):
+        return folded
+    if len(folded) > 4:
+        return folded[:4].rstrip("\u094D")
+    return re.sub(r"(?<=..)[\u093E-\u094C]$", "", folded)
+
+
 def extract_query_keywords(query: str) -> List[str]:
     """Extract Marathi, Hindi, and English search terms preserving scheme/taluka nouns."""
     words = re.findall(r"[\w\u0900-\u097F]+", (query or "").strip())
@@ -285,7 +295,7 @@ def _score_python_lexical(text_content: str, raw_query: str, keywords: Sequence[
     for term in keywords:
         if len(term) < 2:
             continue
-        cnt = lower.count(fold(term))
+        cnt = lower.count(_match_term(term))
         if cnt > 0:
             matched_terms += 1
             hits += cnt
@@ -400,7 +410,7 @@ def _retrieve_channel_lexical(
             is_postgres = dialect_name == "postgresql"
             candidates: List[Dict[str, Any]] = []
             raw_terms = [k for k in keywords if len(k) >= 2][:8]
-            kw_terms = [fold(k) for k in raw_terms]
+            kw_terms = [_match_term(k) for k in raw_terms]
 
             if is_postgres:
                 # 1. CanonicalEvent via PostgreSQL to_tsvector + plainto_tsquery + ts_rank_cd + ILIKE
