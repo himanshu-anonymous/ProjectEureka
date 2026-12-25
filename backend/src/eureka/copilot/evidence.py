@@ -475,7 +475,7 @@ def build_evidence_pack_from_tool_data(
 
     elif tool_name == "scheme_grievance_matrix":
         topic_lbl = data.get("topic", "Scheme")
-        for row in data.get("matrix", [])[:12]:
+        for row in data.get("matrix", []):
             dc = row.get("district_code", "MH-XX")
             dn = row.get("district_name", dc)
             pack.add_item(

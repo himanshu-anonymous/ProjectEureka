@@ -115,6 +115,7 @@ def test_report_scores_and_missing_sentiment(client, statements):
     assert rows["Pune"]["total_index"] == 41.37
     assert rows["Nagpur"]["pillar_scores"]["sentiment"] is None
     assert rows["Nagpur"]["total_index"] is None
+    assert rows["Nagpur"]["raw_metrics"]["crisis_resolution_rate"] is None
     assert body["leaderboard"][-1]["district"] == "Nagpur"
 
 

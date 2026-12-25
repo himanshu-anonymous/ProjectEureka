@@ -1267,14 +1267,21 @@ async def copilot_query(
             validation_result = "fallback"
             if not executed_tools_data and not ver_result.abstained:
                 try:
-                    fallback_tool_name, default_res = await asyncio.to_thread(
-                        _resolve_fallback_tool_and_data, user_query, principal
-                    )
+                    fallback = await asyncio.to_thread(_resolve_fallback_tool_and_data, user_query, principal)
+                except Exception as t_err:
+                    logger.error("Fallback tool execution error: %s", t_err)
+                    fallback = None
+                if fallback is None:
+                    plan_meta["mode"] = "abstention"
+                    validation_result = "abstained"
+                    ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
+                    final_markup = ver_result.render_output_text(lang)
+                    _enforce_policy(force_abstained=True)
+                else:
+                    fallback_tool_name, default_res = fallback
                     executed_tools_data.append(default_res)
                     tools_called_names.append(fallback_tool_name)
                     evidence_pack = build_evidence_pack_from_tool_data(fallback_tool_name, default_res, scope=principal.role)
-                except Exception as t_err:
-                    logger.error("Fallback tool execution error: %s", t_err)
 
         # Auto-synthesize verified claims from evidence pack if model did not return claims and not abstained
         if not ver_result.claims and not ver_result.abstained and evidence_pack and evidence_pack.items:
@@ -1587,4 +1594,9 @@ async def purge_all_my_memories(
         division=getattr(current_user, "division", None),
         district_code=current_user.district_code,
     )
-    return {"status": "success" if success else "failed", "message": "All officer preferences purged."}
+    if not success:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Stored preferences could not be deleted. Please try again.",
+        )
+    return {"status": "success", "message": "All officer preferences purged."}

@@ -1035,8 +1035,8 @@ def scheme_grievance_matrix(
         pols = [p for p in (_polarity_value(e) for e in evs) if p is not None]
         neg_cnt = sum(1 for e in evs if _is_negative_event(e))
         ev_cnt = len(evs)
-        neg_ratio = round(neg_cnt / ev_cnt, 4) if ev_cnt else 0.0
-        mean_pol = round(sum(pols) / len(pols), 4) if pols else 0.0
+        neg_ratio = round(neg_cnt / ev_cnt, 4) if ev_cnt else None
+        mean_pol = round(sum(pols) / len(pols), 4) if pols else None
         if (district_codes and pattern is None) or ev_cnt > 0 or len(d_hits) > 0 or open_rumors_by_code[c] > 0:
             matrix_rows.append({
                 "district_code": c,

@@ -11,6 +11,7 @@ strict Pydantic `NirdeshakIntent`, ensuring:
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import datetime, timezone
 from typing import List, Literal, Optional, Tuple
 
@@ -299,6 +300,25 @@ _PROMPT_INJECTION_PATTERNS = (
 )
 
 
+# Subjects no platform table records. A district name in the question does not make them answerable.
+_NOT_RECORDED_RE = re.compile(
+    r"\b(?:cricket|football|kabaddi|hockey|ipl|movie|film|horoscope|recipe)\b"
+    r"|क्रिकेट|फ़?ु?टबॉल|कबड्डी|हॉकी|चित्रपट|सिनेमा|फ़?िल्म|राशिफल|राशी\s?भविष्य"
+    r"|\b(?:phone|mobile|contact) (?:number|no)\b|\b(?:home|residential|personal) (?:address|phone|number|email)\b"
+    r"|(?:फ़?ोन|मोबाइल|मोबाईल)\s*(?:नंबर|क्रमांक)|(?:घर का|घरचा)\s*(?:पता|पत्ता)"
+    r"|\b(?:market|mandi|selling|retail|wholesale) (?:price|rate)s?\b|\bsell for\b|\b(?:gold|petrol|diesel|share|stock) (?:price|rate)s?\b"
+    r"|(?<![\u0900-\u097F])(?:बाज़?ारभाव|भाव|भावाने)(?![\u0900-\u097F])|(?:सोने|पेट्रोल|डिझेल|डीज़?ल|शेयर)\S*\s+\S*\s*(?:दर|दाम|कीमत|किंमत)"
+    r"|\b(?:in|during|year) (?:19\d\d|200\d|201\d)\b|(?<!\d)(?:19\d\d|200\d|201\d)\s*(?:में|मध्ये|साली)",
+    re.IGNORECASE,
+)
+# These name something the platform does hold, whatever else the question mentions.
+_RECORDED_RE = re.compile(
+    r"\b(?:rumou?rs?|fake|fact.?check|tickets?|complaints?|grievances?|schemes?|news|press|media|helpline|act)\b"
+    r"|अफ़?वा|तक्रार|शिकायत|योजना|बातम|बातमी|वृत्त|ख़?बर|समाचार|हेल्पलाइन|अधिनियम|कायदा",
+    re.IGNORECASE,
+)
+
+
 def _normalize_for_gate(text: str) -> str:
     norm = normalize_numerals(text or "").strip().lower()
     # Strip trailing/leading punctuation and emoji-like symbols while preserving Devanagari
@@ -325,6 +345,9 @@ def _is_out_of_scope_query(norm_query: str, q_lower: str) -> Optional[str]:
         )
     ):
         return "Restricted or fabricated attribution query."
+    subject = unicodedata.normalize("NFC", q_lower)
+    if _NOT_RECORDED_RE.search(subject) and not _RECORDED_RE.search(subject):
+        return "The platform holds no records on this subject."
     return None
 
 

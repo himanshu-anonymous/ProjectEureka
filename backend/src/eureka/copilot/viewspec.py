@@ -960,8 +960,8 @@ class ViewSpecBuilder:
                     "District": f"{m.get('district_name', '')} ({m.get('district_code', '')})",
                     "Events": m.get("matching_events", 0),
                     "Negative": m.get("negative_events", 0),
-                    "Neg Ratio": m.get("negative_ratio", 0.0),
-                    "Mean Sentiment": m.get("mean_sentiment", 0.0),
+                    "Neg Ratio": _or_no_data(m.get("negative_ratio")),
+                    "Mean Sentiment": _or_no_data(m.get("mean_sentiment")),
                     "Open Rumors": m.get("open_rumor_tickets", 0),
                     "Hybrid Hits": m.get("hybrid_hit_count", 0),
                 }

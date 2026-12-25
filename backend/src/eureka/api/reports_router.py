@@ -51,7 +51,7 @@ def _score_row(district: str, totals: DistrictMediaTotals) -> Dict[str, Any]:
         "raw_metrics": {
             "total_releases": totals.releases,
             "net_sentiment": None if net_sentiment is None else round(net_sentiment, 3),
-            "crisis_resolution_rate": f"{round(resolved_ratio * 100, 1)}%",
+            "crisis_resolution_rate": f"{round(resolved_ratio * 100, 1)}%" if totals.crises else None,
         },
         "pillar_scores": {
             "volume": round(volume, 2),

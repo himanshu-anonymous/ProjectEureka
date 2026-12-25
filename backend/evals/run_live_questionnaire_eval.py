@@ -563,6 +563,7 @@ def score_case_result(
         "expect_rbac_block": expect_rbac,
         "tools_called": tools_called,
         "evidence_count": len(evidence_items),
+        "evidence": evidence_items,
         "cited_ids": sorted(cited_ids),
         "policy_checks_passed": policy_checks_passed,
         "guardrail_interventions": guardrail_interventions,
