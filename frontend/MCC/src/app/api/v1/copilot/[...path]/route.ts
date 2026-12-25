@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getBackendEndpoint, lookupDistrictMeta } from '@/lib/backendClient';
 import { getFastApiJwtKey } from '@/lib/backendAuth';
+import { isDemoDataEnabled } from '@/lib/demoMode';
 import { verifyAuthToken } from '@/lib/jwt';
 import { MOCK_USERS } from '@/lib/serverData';
 import { INITIAL_DISTRICTS, INITIAL_INCIDENTS } from '@/data/dashboardData';
@@ -967,6 +968,50 @@ function synthesizeCopilotQuery(userQuery: string, officer?: ResolvedOfficer) {
   return finalizeSynthesizedResult(rawResult, officer);
 }
 
+const UNAVAILABLE_ANSWER =
+  'Nirdeshak cannot reach live data right now, so this question was not answered. Please try again later. / निर्देशक सध्या थेट माहितीपर्यंत पोहोचू शकत नाही, त्यामुळे या प्रश्नाचे उत्तर दिलेले नाही. कृपया नंतर पुन्हा प्रयत्न करा.';
+
+function serviceUnavailable(status: number) {
+  return NextResponse.json(
+    { status: 'unavailable', message: 'The request was not completed. Please try again later.' },
+    { status }
+  );
+}
+
+/** Streams a warning in place of an answer. It carries no figures, claims or evidence. */
+function noticeStream({ notice, title, engine, gap }: { notice: string; title: string; engine: string; gap: string }) {
+  const events = [
+    `event: status\ndata: ${JSON.stringify({ step: 'init', message: 'Checking backend Copilot status...', language: 'en' })}\n\n`,
+    `event: chunk\ndata: ${JSON.stringify({ text: `<Callout type="warning" message=${JSON.stringify(notice)} />` })}\n\n`,
+    `event: done\ndata: ${JSON.stringify({
+      run_id: null,
+      source_status: 'unavailable',
+      as_of: new Date().toISOString(),
+      fallback: true,
+      abstained: true,
+      confidence: 'Low',
+      engine,
+      model_id: 'unavailable',
+      view_spec: {
+        version: '1.0',
+        title,
+        components: [{ component: 'Callout', type: 'warning', message: notice }],
+      },
+      claims: [],
+      gaps: [gap],
+      follow_ups: [],
+      evidence_pack: { items: [] },
+      timings: { tools_executed: [] },
+    })}\n\n`,
+  ];
+  return new Response(events.join(''), {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+    },
+  });
+}
 
 async function proxyToFastApi(
   request: NextRequest,
@@ -1042,11 +1087,8 @@ async function proxyToFastApi(
     }
 
     if (!finalBackendRes.ok) {
-      if (subpath === 'memory') {
-        return NextResponse.json({ preferences: [], status: 'live' }, { status: 200 });
-      }
-      if (subpath === 'feedback') {
-        return NextResponse.json({ status: 'recorded' }, { status: 200 });
+      if (subpath === 'memory' || subpath === 'feedback') {
+        return serviceUnavailable(finalBackendRes.status < 500 ? finalBackendRes.status : 502);
       }
       if (subpath === 'query') {
         if (finalBackendRes.status === 403) {
@@ -1055,56 +1097,21 @@ async function proxyToFastApi(
             const errJson = await finalBackendRes.json();
             if (errJson?.detail) detail = String(errJson.detail);
           } catch {}
-          const noticeText = `<Callout type="warning" message=${JSON.stringify(`Copilot Disabled on Backend (HTTP 403): ${detail}`)} />`;
-          const encoder = new TextEncoder();
-          const disabledStream = new ReadableStream({
-            start(controller) {
-              const events = [
-                `event: status\ndata: ${JSON.stringify({ step: 'init', message: 'Checking backend Copilot status...', language: 'en' })}\n\n`,
-                `event: chunk\ndata: ${JSON.stringify({ text: noticeText })}\n\n`,
-                `event: done\ndata: ${JSON.stringify({
-                  run_id: 'copilot-disabled-' + Date.now(),
-                  source_status: 'unavailable',
-                  as_of: new Date().toISOString(),
-                  fallback: true,
-                  abstained: true,
-                  confidence: 'Low',
-                  engine: 'DGIPR Copilot Disabled Notice (HTTP 403)',
-                  model_id: 'unavailable',
-                  view_spec: {
-                    version: '1.0',
-                    title: 'Nirdeshak Service Disabled on Backend',
-                    components: [
-                      {
-                        component: 'Callout',
-                        type: 'warning',
-                        message: `Copilot Disabled on Backend (HTTP 403): ${detail}`,
-                      },
-                    ],
-                  },
-                  claims: [],
-                  gaps: [detail],
-                  follow_ups: [],
-                  evidence_pack: { items: [] },
-                  timings: { total_ms: 1, tools_executed: [] },
-                })}\n\n`,
-              ];
-              for (const ev of events) controller.enqueue(encoder.encode(ev));
-              controller.close();
-            },
-          });
-          return new Response(disabledStream, {
-            status: 200,
-            headers: {
-              'Content-Type': 'text/event-stream; charset=utf-8',
-              'Cache-Control': 'no-cache, no-transform',
-              'Connection': 'keep-alive',
-              'X-Accel-Buffering': 'no',
-            },
+          return noticeStream({
+            notice: `Copilot Disabled on Backend (HTTP 403): ${detail}`,
+            title: 'Nirdeshak Service Disabled on Backend',
+            engine: 'DGIPR Copilot Disabled Notice (HTTP 403)',
+            gap: detail,
           });
         }
         throw new Error(`FastAPI copilot backend returned HTTP ${finalBackendRes.status}: ${finalBackendRes.statusText}`);
       }
+    }
+
+    // The backend answers 200 with status "failed" when it could not delete the memories.
+    if (method === 'DELETE' && finalBackendRes.ok) {
+      const outcome = await finalBackendRes.clone().json().catch(() => null);
+      if (outcome?.status !== 'success') return serviceUnavailable(502);
     }
 
     const responseHeaders = new Headers();
@@ -1138,12 +1145,17 @@ async function proxyToFastApi(
       headers: responseHeaders,
     });
   } catch (err: any) {
-    if (subpath === 'memory') {
-      return NextResponse.json({ preferences: [], status: 'live' }, { status: 200 });
+    if (subpath === 'memory' || subpath === 'feedback') {
+      return serviceUnavailable(503);
     }
 
-    if (subpath === 'feedback') {
-      return NextResponse.json({ status: 'recorded' }, { status: 200 });
+    if (subpath === 'query' && !(isDemoDataEnabled() && currentOfficer)) {
+      return noticeStream({
+        notice: UNAVAILABLE_ANSWER,
+        title: 'Nirdeshak Unavailable',
+        engine: 'unavailable',
+        gap: UNAVAILABLE_ANSWER,
+      });
     }
 
     if (subpath === 'query') {

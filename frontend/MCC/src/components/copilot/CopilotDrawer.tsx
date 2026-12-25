@@ -168,7 +168,7 @@ const renderFormattedInlineText = (
 };
 
 export const CopilotDrawer: React.FC = () => {
-  const { authToken, userRole, currentUser, copilotOpen, setCopilotOpen } = useDashboardStore();
+  const { authToken, userRole, currentUser, copilotOpen, setCopilotOpen, setToast, language } = useDashboardStore();
   const isOpen = copilotOpen;
   const setIsOpen = setCopilotOpen;
 
@@ -213,7 +213,7 @@ export const CopilotDrawer: React.FC = () => {
       tool: `Evidence [${id}] · ${evItem?.source_table || 'Grounded DGIPR Record'}`,
       data: evItem?.data || evItem || { evidence_id: id },
       sourceUrl: evItem?.source_url,
-      sourceStatus: evItem?.source_status || msg?.sourceStatus || 'live',
+      sourceStatus: evItem?.source_status || msg?.sourceStatus || 'unavailable',
       asOf: evItem?.as_of || msg?.asOf,
     });
   };
@@ -271,11 +271,16 @@ export const CopilotDrawer: React.FC = () => {
         credentials: 'same-origin',
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
-      if (res.ok) {
-        setPreferences([]);
-      }
+      if (!res.ok) throw new Error(`Forget me failed (HTTP ${res.status})`);
+      setPreferences([]);
     } catch {
-      // Fail-open
+      setToast({
+        type: 'error',
+        message:
+          language === 'mr'
+            ? 'तुमची जतन केलेली माहिती हटवता आली नाही. कृपया पुन्हा प्रयत्न करा.'
+            : 'Your saved preferences were not deleted. Please try again.',
+      });
     }
   };
 
@@ -318,6 +323,7 @@ export const CopilotDrawer: React.FC = () => {
       const decoder = new TextDecoder();
       let buffer = '';
       let eventType = 'message';
+      let isComplete = false;
 
       const processSseLine = (rawLine: string) => {
         const line = rawLine.replace(/\r$/, '');
@@ -359,13 +365,14 @@ export const CopilotDrawer: React.FC = () => {
               )
             );
           } else if (eventType === 'done') {
+            isComplete = true;
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantMsgId
                   ? {
                       ...m,
                       runId: payload.run_id,
-                      sourceStatus: payload.source_status || 'live',
+                      sourceStatus: payload.source_status || 'unavailable',
                       asOf: payload.as_of,
                       fallback: payload.fallback,
                       engine: payload.engine,
@@ -409,43 +416,17 @@ export const CopilotDrawer: React.FC = () => {
           processSseLine(line);
         }
       }
-    } catch (err: any) {
+
+      if (!isComplete) throw new Error('Copilot answer ended early');
+    } catch {
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantMsgId
             ? {
                 ...m,
                 content:
-                  '<Callout type="warning" message="Service communication interrupted. Displaying unverified offline/demo fallback data." />\n\n<KpiCard title="Statewide Governance" value="88.4" unit="%" status="positive" caption="Composite Baseline" />\n\n<KpiCard title="Total Districts" value="36" unit="Districts" status="positive" caption="All Districts Reporting" />',
-                sourceStatus: 'demo',
-                fallback: true,
-                viewSpec: {
-                  version: '1.0',
-                  title: 'Statewide Resilience Summary',
-                  components: [
-                    {
-                      component: 'Callout',
-                      type: 'warning',
-                      message: 'Service communication interrupted. Displaying unverified offline/demo fallback data.',
-                    },
-                    {
-                      component: 'KpiCard',
-                      title: 'Statewide Governance',
-                      value: '88.4',
-                      unit: '%',
-                      status: 'positive',
-                      caption: 'Composite Baseline',
-                    },
-                    {
-                      component: 'KpiCard',
-                      title: 'Total Districts',
-                      value: '36',
-                      unit: 'Districts',
-                      status: 'positive',
-                      caption: 'All Districts Reporting',
-                    },
-                  ],
-                },
+                  'Nirdeshak could not answer because the data service is unavailable. Please try again later.\n\nडेटा सेवा उपलब्ध नसल्यामुळे निर्देशक उत्तर देऊ शकला नाही. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा.',
+                sourceStatus: 'unavailable',
               }
             : m
         )
@@ -459,10 +440,9 @@ export const CopilotDrawer: React.FC = () => {
 
   const handleFeedback = async (runId: string | undefined, rating: 'up' | 'down') => {
     if (!runId) return;
-    setFeedbackGiven((prev) => ({ ...prev, [runId]: rating }));
     try {
       const token = getEffectiveToken();
-      await fetch('/api/v1/copilot/feedback', {
+      const res = await fetch('/api/v1/copilot/feedback', {
         method: 'POST',
         credentials: 'same-origin',
         headers: {
@@ -474,8 +454,13 @@ export const CopilotDrawer: React.FC = () => {
           rating: rating === 'up' ? 'thumbs_up' : 'thumbs_down',
         }),
       });
+      if (!res.ok) throw new Error(`Feedback failed (HTTP ${res.status})`);
+      setFeedbackGiven((prev) => ({ ...prev, [runId]: rating }));
     } catch {
-      // Fail-open
+      setToast({
+        type: 'error',
+        message: language === 'mr' ? 'तुमचा अभिप्राय जतन झाला नाही.' : 'Your feedback was not saved.',
+      });
     }
   };
 
@@ -772,7 +757,7 @@ export const CopilotDrawer: React.FC = () => {
         {/* Source and Status Badges */}
         <div className="flex items-center justify-between border-b border-slate-100 pb-2">
           <div className="flex items-center gap-2">
-            <span
+            {msg.sourceStatus && <span
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
                 msg.sourceStatus === 'live'
                   ? 'bg-emerald-100 text-emerald-800'
@@ -784,8 +769,8 @@ export const CopilotDrawer: React.FC = () => {
                   msg.sourceStatus === 'live' ? 'bg-emerald-600' : 'bg-amber-600'
                 }`}
               />
-              {msg.sourceStatus || 'LIVE'} DATA
-            </span>
+              {msg.sourceStatus} DATA
+            </span>}
             {msg.fallback && (
               <span className="bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded text-[10px] font-semibold">
                 Deterministic OpenUI
