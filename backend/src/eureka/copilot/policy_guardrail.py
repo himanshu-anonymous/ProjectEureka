@@ -422,7 +422,11 @@ class NirdeshakPolicyGuardrail:
                 c_text, c_stripped = _strip_phantom_citations_from_text(c_text, verified_ids)
                 stripped_citations.extend(c_stripped)
                 claim.text = c_text
-                claim.evidence = [eid for eid in claim.evidence if eid in verified_ids]
+                known = [eid for eid in claim.evidence if eid in verified_ids]
+                if claim.evidence and not known and claim.status == "verified":
+                    claim.status = "flagged"
+                    claim.flag_reason = "Cited evidence is not available in the evidence pack."
+                claim.evidence = known
                 claim.numbers = [
                     n for n in claim.numbers if isinstance(n, dict) and n.get("evidence") in verified_ids
                 ]

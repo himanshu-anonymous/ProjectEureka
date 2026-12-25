@@ -163,3 +163,10 @@ def test_default_abstentions_stay_in_scope(language):
             verification_result=result,
         )
         assert "rbac_scope_leak_blocked" not in res.guardrail_interventions
+
+
+def test_claim_that_lost_its_evidence_is_flagged():
+    kept, lost = VerifiedClaim(text="Stable", evidence=["E1"]), VerifiedClaim(text="Worse", evidence=["E7"])
+    _enforce("Palghar is stable [E1].", claims=[kept, lost])
+    assert kept.status == "verified"
+    assert lost.status == "flagged" and lost.evidence == []
