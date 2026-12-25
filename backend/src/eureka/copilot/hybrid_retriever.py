@@ -18,8 +18,10 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from functools import lru_cache
 import logging
 import math
+from os.path import commonprefix
 import re
 import socket
 import unicodedata
@@ -69,7 +71,12 @@ _STOP_WORDS = {
     "with", "from", "about", "show", "status", "district", "districts", "between",
     "आहे", "आहेत", "काय", "आणि", "मधील", "या", "च्या", "वर", "ते", "हे", "की",
     "का", "में", "और", "क्या", "के", "को", "से", "है", "हैं", "जिल्हा", "जिला",
+    "किती", "कधी", "कसे", "कशी", "कसा", "कुठे", "कोण", "कोणते", "कोणत्या", "सांगा", "असेल",
+    "झाला", "झाली", "झाले", "केले", "मिळाले", "होणार",
+    "की", "ने", "पर", "लिए", "कब", "कैसे", "कहाँ", "कौन", "कितना", "कितने", "मेरे", "करूँ",
+    "होता", "होती", "होते", "नाही", "था", "थी", "थे", "गया", "गई", "गए", "रहा", "रही", "रहे", "हुआ", "हुई", "हुए",
 }
+_STOP_PREFIXES = ("जिल्ह्या", "महाराष्ट्र")
 
 _DIVISION_LOOKUP: Dict[str, List[str]] = {
     key.strip().lower(): list(codes) for key, codes in DIVISION_DISTRICT_MAP.items()
@@ -201,21 +208,52 @@ def fold(text: str) -> str:
     return unicodedata.normalize("NFC", text or "").translate(_FOLD_TABLE).lower()
 
 
-def _match_term(term: str) -> str:
-    """Folded term; Devanagari words keep a prefix so inflected forms (पाणी, पाण्याची) match."""
+@lru_cache(maxsize=1024)
+def _inflection_pattern(term: str) -> Optional[str]:
+    """Regex for words sharing a Devanagari term's stem, e.g. पाणी and पाण्याची."""
     folded = fold(term)
     if not re.fullmatch(r"[\u0900-\u097F]+", folded):
-        return folded
-    if len(folded) > 4:
-        return folded[:4].rstrip("\u094D")
-    return re.sub(r"(?<=..)[\u093E-\u094C]$", "", folded)
+        return None
+    stem = folded[:4].rstrip("\u094D") if len(folded) > 4 else re.sub(r"(?<=..)[\u093E-\u094C]$", "", folded)
+    return f"(^|[^\u0900-\u097F]){stem}"
+
+
+def _term_filters(column: Any, terms: Sequence[str]) -> List[Any]:
+    """SQL conditions for a term appearing verbatim or as an inflected word."""
+    filters = [column.icontains(term, autoescape=True) for term in terms]
+    patterns = filter(None, map(_inflection_pattern, terms))
+    return filters + [column.regexp_match(pattern) for pattern in patterns]
+
+
+def _differs_only_in_ending(word: str, other: str) -> bool:
+    """True for लाडक्या/लाडकी; False for महाराज/महारेरा (short stem) and परीक्षा/परीक्षण (new consonant)."""
+    stem = commonprefix([word, other])
+    return len(stem) >= max(4, 0.8 * min(len(word), len(other))) and all(
+        re.match(r"[\u093E-\u094D]|$", form[len(stem):]) for form in (word, other)
+    )
+
+
+def _is_weak_match(text_content: str, keywords: Sequence[str]) -> bool:
+    """True when the only support is one loosely similar word, which is often a coincidence."""
+    folded = fold(text_content)
+    terms = [fold(term) for term in keywords if len(term) > 1]
+    if any(term in folded for term in terms):
+        return False
+    patterns = {_inflection_pattern(term) for term in terms} - {None}
+    if sum(bool(re.search(pattern, folded)) for pattern in patterns) > 1:
+        return False
+    words = set(re.findall(r"[\u0900-\u097F]+", folded))
+    return not any(_differs_only_in_ending(term, word) for term in terms for word in words)
 
 
 def extract_query_keywords(query: str) -> List[str]:
     """Extract Marathi, Hindi, and English search terms preserving scheme/taluka nouns."""
     joined = (query or "").replace("\u200c", "").replace("\u200d", "")
     words = re.findall(r"[\w\u0900-\u097F]+", joined)
-    keywords = [w for w in words if w.lower() not in _STOP_WORDS and len(w) > 1]
+    keywords = [
+        w for w in words
+        if w.lower() not in _STOP_WORDS and not w.startswith(_STOP_PREFIXES) and len(w) > 1
+    ]
     return keywords or words
 
 
@@ -296,7 +334,8 @@ def _score_python_lexical(text_content: str, raw_query: str, keywords: Sequence[
     for term in keywords:
         if len(term) < 2:
             continue
-        cnt = lower.count(_match_term(term))
+        pattern = _inflection_pattern(term)
+        cnt = lower.count(fold(term)) or (len(re.findall(pattern, lower)) if pattern else 0)
         if cnt > 0:
             matched_terms += 1
             hits += cnt
@@ -411,7 +450,7 @@ def _retrieve_channel_lexical(
             is_postgres = dialect_name == "postgresql"
             candidates: List[Dict[str, Any]] = []
             raw_terms = [k for k in keywords if len(k) >= 2][:8]
-            kw_terms = [_match_term(k) for k in raw_terms]
+            kw_terms = [fold(k) for k in raw_terms]
 
             if is_postgres:
                 # 1. CanonicalEvent via PostgreSQL to_tsvector + plainto_tsquery + ts_rank_cd + ILIKE
@@ -426,7 +465,7 @@ def _retrieve_channel_lexical(
                 ts_query = func.plainto_tsquery("simple", query)
                 event_rank = func.ts_rank_cd(event_tsv, ts_query)
                 event_folded = func.translate(event_doc, _FOLD_FROM + _FOLD_DROP, _FOLD_TO)
-                event_ilike = [event_folded.ilike(f"%{kw}%") for kw in kw_terms]
+                event_ilike = _term_filters(event_folded, kw_terms)
                 event_match = (
                     or_(event_tsv.op("@@")(ts_query), *event_ilike)
                     if event_ilike
@@ -448,6 +487,7 @@ def _retrieve_channel_lexical(
                     if not d_code or d_code not in allowed_set:
                         continue
                     full_text = f"{event.title}\n{event.summary}".strip()
+                    matched_text = f"{full_text} {event.district_name or ''} {event.department_name or ''}"
                     py_boost = _score_python_lexical(full_text, query, keywords, event.last_updated_at)
                     score = round(float(fts_rank or 0.0) + 0.25 * py_boost, 6)
                     candidates.append(
@@ -462,6 +502,7 @@ def _retrieve_channel_lexical(
                             "as_of": _format_iso(event.last_updated_at, as_of),
                             "channel": "lexical",
                             "channel_score": score,
+                            "weak_match": _is_weak_match(matched_text, keywords),
                         }
                     )
 
@@ -476,7 +517,7 @@ def _retrieve_channel_lexical(
                 ticket_tsv = func.to_tsvector("simple", ticket_doc)
                 ticket_rank = func.ts_rank_cd(ticket_tsv, ts_query)
                 ticket_folded = func.translate(ticket_doc, _FOLD_FROM + _FOLD_DROP, _FOLD_TO)
-                ticket_ilike = [ticket_folded.ilike(f"%{kw}%") for kw in kw_terms]
+                ticket_ilike = _term_filters(ticket_folded, kw_terms)
                 ticket_match = (
                     or_(ticket_tsv.op("@@")(ts_query), *ticket_ilike)
                     if ticket_ilike
@@ -500,6 +541,7 @@ def _retrieve_channel_lexical(
                     if not d_code or d_code not in allowed_set:
                         continue
                     full_text = f"{ticket.claim_text}\n{ticket.resolution_notes or ''}".strip()
+                    matched_text = f"{full_text} {event.title} {event.district_name or ''}"
                     py_boost = _score_python_lexical(full_text, query, keywords, ticket.updated_at)
                     score = round(float(fts_rank or 0.0) + 0.25 * py_boost, 6)
                     candidates.append(
@@ -514,6 +556,7 @@ def _retrieve_channel_lexical(
                             "as_of": _format_iso(ticket.updated_at, as_of),
                             "channel": "lexical",
                             "channel_score": score,
+                            "weak_match": _is_weak_match(matched_text, keywords),
                         }
                     )
                 mode = "ok:postgresql_fts"
@@ -529,14 +572,9 @@ def _retrieve_channel_lexical(
                 if kw_terms:
                     event_stmt = event_stmt.where(
                         or_(
-                            *[
-                                or_(
-                                    CanonicalEvent.title.ilike(f"%{kw}%"),
-                                    CanonicalEvent.summary.ilike(f"%{kw}%"),
-                                    CanonicalEvent.district_name.ilike(f"%{kw}%"),
-                                )
-                                for kw in kw_terms
-                            ]
+                            *_term_filters(CanonicalEvent.title, kw_terms),
+                            *_term_filters(CanonicalEvent.summary, kw_terms),
+                            *_term_filters(CanonicalEvent.district_name, kw_terms),
                         )
                     )
                 for event in (
@@ -548,8 +586,9 @@ def _retrieve_channel_lexical(
                     if not d_code or d_code not in allowed_set:
                         continue
                     full_text = f"{event.title}\n{event.summary}".strip()
+                    matched_text = f"{full_text} {event.district_name or ''} {event.department_name or ''}"
                     score = _score_python_lexical(
-                        f"{full_text} {event.district_name or ''} {event.department_name or ''}",
+                        matched_text,
                         query,
                         keywords,
                         event.last_updated_at,
@@ -567,6 +606,7 @@ def _retrieve_channel_lexical(
                                 "as_of": _format_iso(event.last_updated_at, as_of),
                                 "channel": "lexical",
                                 "channel_score": score,
+                                "weak_match": _is_weak_match(matched_text, keywords),
                             }
                         )
 
@@ -583,14 +623,9 @@ def _retrieve_channel_lexical(
                 if kw_terms:
                     ticket_stmt = ticket_stmt.where(
                         or_(
-                            *[
-                                or_(
-                                    FactCheckTicket.claim_text.ilike(f"%{kw}%"),
-                                    FactCheckTicket.resolution_notes.ilike(f"%{kw}%"),
-                                    CanonicalEvent.title.ilike(f"%{kw}%"),
-                                )
-                                for kw in kw_terms
-                            ]
+                            *_term_filters(FactCheckTicket.claim_text, kw_terms),
+                            *_term_filters(FactCheckTicket.resolution_notes, kw_terms),
+                            *_term_filters(CanonicalEvent.title, kw_terms),
                         )
                     )
                 for ticket, event in session.execute(
@@ -600,8 +635,9 @@ def _retrieve_channel_lexical(
                     if not d_code or d_code not in allowed_set:
                         continue
                     full_text = f"{ticket.claim_text}\n{ticket.resolution_notes or ''}".strip()
+                    matched_text = f"{full_text} {event.title} {event.district_name or ''}"
                     score = _score_python_lexical(
-                        f"{full_text} {event.title} {event.district_name or ''}",
+                        matched_text,
                         query,
                         keywords,
                         ticket.updated_at,
@@ -619,11 +655,12 @@ def _retrieve_channel_lexical(
                                 "as_of": _format_iso(ticket.updated_at, as_of),
                                 "channel": "lexical",
                                 "channel_score": score,
+                                "weak_match": _is_weak_match(matched_text, keywords),
                             }
                         )
                 mode = f"ok:{dialect_name or 'sqlite'}_fallback"
 
-            candidates.sort(key=lambda row: row["channel_score"], reverse=True)
+            candidates.sort(key=lambda row: (not row["weak_match"], row["channel_score"]), reverse=True)
             return candidates[:limit], mode
     except Exception as exc:
         logger.warning("Channel 2 (SQL lexical) unavailable: %s", exc)
@@ -957,6 +994,8 @@ def hybrid_retrieve(
             if rel_score < effective_min_score:
                 dropped_below_min_score += 1
                 continue
+        elif hit.get("weak_match") and hit.get("channels") == ["lexical"]:
+            continue
         item = dict(hit)
         idx = len(selected) + 1
         item["id"] = f"SNIP_{idx}"

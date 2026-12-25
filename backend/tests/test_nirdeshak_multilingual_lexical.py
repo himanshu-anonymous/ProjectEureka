@@ -70,14 +70,35 @@ def test_fold_unifies_spelling_variants():
 @pytest.mark.parametrize(
     ("query", "title"),
     [
-        ("पाण्याची स्थिती", "शहरात पाणी टंचाई"),
-        ("शेतकऱ्यांना मदत", "शेतकरी अनुदान मंजूर"),
-        ("विम्याचे पैसे", "पीक विमा वाटप"),
+        ("पाण्याच्या टंचाईची स्थिती", "शहरात पाणी टंचाई"),
+        ("शेतकऱ्यांना अनुदानाची मदत", "शेतकरी अनुदान मंजूर"),
+        ("पीक विम्याचे पैसे", "पीक विमा वाटप"),
+        ("डेंगू की जानकारी", "डेंग्यू नियंत्रण मोहीम"),
         ("हेल्पलाइन १९३०", "Cyber helpline 1930"),
     ],
 )
 def test_inflected_or_folded_query_finds_record(search, query, title):
     assert search(query, [_event(title), _event("रस्ते बांधणी")]) == [title]
+
+
+@pytest.mark.parametrize(
+    ("query", "title"),
+    [
+        ("सोन्याचा भाव किती", "मोफत ताप चिकित्सा केंद्र"),
+        ("महाराजांचा जन्म", "महारेरा ग्राहक तक्रार"),
+        ("महाराष्ट्राच्या राज्यपालांचे वय", "महारेरा ग्राहक तक्रार"),
+        ("जिल्ह्यातील सिनेमागृहे", "जिल्हा परिषद शाळा"),
+        ("दिल्लीची ट्रेन", "नागरिकांना परत मिळवून दिले"),
+        ("परीक्षा निकाल", "पुलाचे परीक्षण पूर्ण"),
+        ("a_b", "axb camp"),
+    ],
+)
+def test_single_prefix_or_wildcard_match_is_not_evidence(search, query, title):
+    assert search(query, [_event(title)]) == []
+
+
+def test_joiner_does_not_split_a_keyword():
+    assert len(hybrid_retriever.extract_query_keywords("शेतकर्\u200dयांना")) == 1
 
 
 def test_older_better_match_survives_newer_partial_matches(search):
@@ -90,12 +111,8 @@ def test_inflected_match_stays_inside_officer_scope(search):
     events = [
         _event("शहरात पाणी टंचाई", district="MH-03"),
         _event("ग्रामीण पाणी टंचाई", district="MH-05"),
-        _event("पाणी मसुदा", district="MH-03", status="pending_review"),
+        _event("पाणी टंचाई मसुदा", district="MH-03", status="pending_review"),
     ]
-    assert search("पाण्याची स्थिती", events, role="district_collector", district_code="MH-03") == [
+    assert search("पाण्याच्या टंचाईची स्थिती", events, role="district_collector", district_code="MH-03") == [
         "शहरात पाणी टंचाई"
     ]
-
-
-def test_joiner_does_not_split_a_keyword():
-    assert len(hybrid_retriever.extract_query_keywords("शेतकर्\u200dयांना")) == 1
