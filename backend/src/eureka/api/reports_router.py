@@ -4,7 +4,6 @@ import logging
 from typing import Any, Dict, List, Optional, Set
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import case, func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from eureka.api.auth import (
@@ -15,14 +14,12 @@ from eureka.api.auth import (
 )
 from eureka.core.database import sync_db_context
 from eureka.core.reference_data import DISTRICT_ALIASES, DISTRICTS
-from eureka.db.models import MediaEvent
 from eureka.models.enums import UserRole
+from eureka.scoring.media_totals import DistrictMediaTotals, district_media_totals
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/reports", tags=["System Reports"])
-
-REPORT_STATEMENT_TIMEOUT_MS = 15_000
 
 
 def _allowed_district_codes(user: TokenData) -> Optional[Set[str]]:
@@ -43,34 +40,17 @@ def _stored_district_names(codes: Set[str]) -> List[str]:
     return sorted(names)
 
 
-def _district_totals(session, codes: Optional[Set[str]]) -> List[Any]:
-    is_release = MediaEvent.event_type == "Press Release"
-    is_crisis = MediaEvent.event_type == "Fact-Check Ticket"
-    stmt = select(
-        MediaEvent.district,
-        func.count().label("records"),
-        func.sum(case((is_release, 1), else_=0)).label("releases"),
-        func.avg(MediaEvent.sentiment_score).label("sentiment"),
-        func.sum(case((is_crisis, 1), else_=0)).label("crises"),
-        func.sum(case((is_crisis & MediaEvent.crisis_resolved.is_(True), 1), else_=0)).label("resolved"),
-    ).where(MediaEvent.district.is_not(None)).group_by(MediaEvent.district)
-    if codes is not None:
-        stmt = stmt.where(MediaEvent.district.in_(_stored_district_names(codes)))
-    if session.get_bind().dialect.name == "postgresql":
-        session.execute(text(f"SET LOCAL statement_timeout = {REPORT_STATEMENT_TIMEOUT_MS}"))
-    return session.execute(stmt).all()
-
-
-def _score_row(row: Any) -> Dict[str, Any]:
-    resolved_ratio = row.resolved / row.crises if row.crises else 1.0
-    volume = min(35.0, row.releases / 300.0 * 35.0)
+def _score_row(district: str, totals: DistrictMediaTotals) -> Dict[str, Any]:
+    resolved_ratio = totals.resolved_crises / totals.crises if totals.crises else 1.0
+    net_sentiment = totals.average_sentiment
+    volume = min(35.0, totals.releases / 300.0 * 35.0)
     crisis = resolved_ratio * 30.0
-    sentiment = None if row.sentiment is None else (float(row.sentiment) + 1.0) / 2.0 * 35.0
+    sentiment = None if net_sentiment is None else (net_sentiment + 1.0) / 2.0 * 35.0
     return {
-        "district": row.district,
+        "district": district,
         "raw_metrics": {
-            "total_releases": row.releases,
-            "net_sentiment": None if row.sentiment is None else round(float(row.sentiment), 3),
+            "total_releases": totals.releases,
+            "net_sentiment": None if net_sentiment is None else round(net_sentiment, 3),
             "crisis_resolution_rate": f"{round(resolved_ratio * 100, 1)}%",
         },
         "pillar_scores": {
@@ -94,19 +74,19 @@ def get_district_performance_report(
     try:
         with sync_db_context() as session:
             datastore = "PostgreSQL" if session.get_bind().dialect.name == "postgresql" else "SQLite embedded"
-            rows = _district_totals(session, codes)
+            totals = district_media_totals(session, None if codes is None else _stored_district_names(codes))
     except SQLAlchemyError as exc:
         logger.warning("District performance report query failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="District performance data is temporarily unavailable.") from exc
 
-    if not rows:
+    if not totals:
         raise HTTPException(status_code=404, detail="No district performance data is available.")
 
-    leaderboard = [_score_row(row) for row in rows]
+    leaderboard = [_score_row(district, entry) for district, entry in totals.items()]
     leaderboard.sort(key=lambda item: (item["total_index"] is None, -(item["total_index"] or 0.0)))
     return {
         "status": "success",
         "datastore": datastore,
-        "evaluated_rows": sum(row.records for row in rows),
+        "evaluated_rows": sum(entry.records for entry in totals.values()),
         "leaderboard": leaderboard,
     }

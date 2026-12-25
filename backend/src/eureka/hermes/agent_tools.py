@@ -406,29 +406,17 @@ def tool_query_all_36_districts(
             # Metric aggregation across media_events
             metrics_by_name = {}
             if include_metrics:
-                from sqlalchemy import text
+                from eureka.scoring.media_totals import district_media_totals
+
                 try:
-                    agg_query = text("""
-                        SELECT 
-                            LOWER(district) AS dist_name,
-                            COUNT(*) FILTER (WHERE event_type = 'Press Release') AS releases,
-                            COUNT(*) FILTER (WHERE event_type = 'Press Release' AND turnaround_time_mins <= 60.0) AS fast_releases,
-                            AVG(sentiment_score) AS avg_sentiment,
-                            COUNT(*) FILTER (WHERE event_type = 'Fact-Check Ticket') AS total_crisis,
-                            COUNT(*) FILTER (WHERE event_type = 'Fact-Check Ticket' AND crisis_resolved = true) AS resolved_crisis,
-                            COUNT(*) AS total_records
-                        FROM media_events
-                        GROUP BY LOWER(district)
-                    """)
-                    rows = session.execute(agg_query).fetchall()
-                    for r in rows:
-                        metrics_by_name[r[0]] = {
-                            "releases": int(r[1] or 0),
-                            "fast_releases": int(r[2] or 0),
-                            "avg_sentiment": float(r[3]) if r[3] is not None else None,
-                            "total_crisis": int(r[4] or 0),
-                            "resolved_crisis": int(r[5] or 0),
-                            "total_records": int(r[6] or 0),
+                    for name, entry in district_media_totals(session, fold_case=True).items():
+                        metrics_by_name[name] = {
+                            "releases": entry.releases,
+                            "fast_releases": entry.fast_releases,
+                            "avg_sentiment": entry.average_sentiment,
+                            "total_crisis": entry.crises,
+                            "resolved_crisis": entry.resolved_crises,
+                            "total_records": entry.records,
                         }
                 except Exception as e:
                     raise RuntimeError(f"Could not aggregate media_events: {e}") from e

@@ -11,6 +11,7 @@ from eureka.copilot.evidence import build_evidence_pack_from_tool_data
 from eureka.copilot.tools import CopilotPrincipal, TrendArgs, tool_district_profile, tool_trend
 from eureka.copilot.viewspec import ViewSpecBuilder
 from eureka.hermes import agent_tools
+from eureka.scoring import media_totals
 
 ADMIN = CopilotPrincipal(username="dg", role="DG State Admin")
 PILLARS = {
@@ -128,15 +129,11 @@ def test_failed_aggregation_is_not_scored_and_open_tickets_are_counted(monkeypat
             return self.rows
 
     class Session:
-        failing = True
-
         def query(self, *columns):
             return Query([district] if len(columns) == 1 else [])
 
-        def execute(self, _):
-            if self.failing:
-                raise RuntimeError("statement timeout")
-            return SimpleNamespace(fetchall=lambda: [], all=lambda: [])
+    def timed_out(*_, **__):
+        raise RuntimeError("statement timeout")
 
     @contextmanager
     def session():
@@ -145,8 +142,9 @@ def test_failed_aggregation_is_not_scored_and_open_tickets_are_counted(monkeypat
     monkeypatch.setattr(agent_tools, "sync_db_context", session)
     monkeypatch.setattr(agent_tools, "_query_36_districts_from_csv", lambda **_: {"source_status": "demo"})
 
+    monkeypatch.setattr(media_totals, "district_media_totals", timed_out)
     assert agent_tools.tool_query_all_36_districts() == {"source_status": "demo"}
-    Session.failing = False
+    monkeypatch.setattr(media_totals, "district_media_totals", lambda *_, **__: {})
     result = agent_tools.tool_query_all_36_districts()
     assert result["source_status"] == "live"
     assert result["districts"][0]["raw_metrics"]["active_crisis_tickets"] == 1

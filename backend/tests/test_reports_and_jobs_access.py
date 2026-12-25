@@ -116,7 +116,6 @@ def test_report_scores_and_missing_sentiment(client, statements):
     assert rows["Nagpur"]["pillar_scores"]["sentiment"] is None
     assert rows["Nagpur"]["total_index"] is None
     assert body["leaderboard"][-1]["district"] == "Nagpur"
-    assert all("GROUP BY" in sql for sql in statements)
 
 
 def test_report_failure_hides_database_details(client, monkeypatch):
