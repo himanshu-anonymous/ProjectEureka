@@ -1,4 +1,4 @@
-"""Bounded reranker dispatch and cached Qdrant collection check."""
+"""Bounded reranker dispatch, cached Qdrant collection check and concurrent retrieval channels."""
 
 import threading
 import time
@@ -6,8 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from eureka.copilot import evidence_index
+from eureka.copilot import evidence_index, hybrid_retriever
 from eureka.copilot.config import CopilotSettings
+from eureka.copilot.tools import CopilotPrincipal
 from eureka.processor import onnx_reranker
 
 CANDIDATES = [{"text": "पाणी पुरवठा", "score": 0.1}, {"text": "रस्ते", "score": 0.05}]
@@ -97,3 +98,26 @@ def test_collection_check_is_cached_until_reindex(monkeypatch):
     evidence_index._collection_checked_at[("http://qdrant.local/collections/eureka_verified_evidence", 3)] -= 301
     evidence_index._ensure_collection(3)
     assert len(gets) == 3
+
+
+def test_channels_run_concurrently_with_the_same_scope(monkeypatch):
+    all_started = threading.Barrier(3, timeout=5)
+    scopes = []
+
+    def channel(result):
+        def run(*args, **_kwargs):
+            scopes.append(next(arg for arg in args if isinstance(arg, set)))
+            all_started.wait()
+            return result
+
+        return run
+
+    monkeypatch.setattr(hybrid_retriever, "_retrieve_channel_dense", channel(([], "ok")))
+    monkeypatch.setattr(hybrid_retriever, "_retrieve_channel_lexical", channel(([], "ok")))
+    monkeypatch.setattr(hybrid_retriever, "_retrieve_channel_graph", channel(([], [], "ok")))
+    collector = CopilotPrincipal(username="dc", role="district_collector", district_code="MH-03")
+
+    result = hybrid_retriever.hybrid_retrieve(collector, "पाणी")
+
+    assert result["channel_status"] == {"dense": "ok", "lexical": "ok", "graph": "ok"}
+    assert scopes == [{"MH-03"}] * 3

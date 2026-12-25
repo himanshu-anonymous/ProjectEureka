@@ -16,6 +16,7 @@ graceful RRF fallback when the reranker model/runtime is absent.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import logging
 import math
@@ -854,31 +855,36 @@ def hybrid_retrieve(
     bounded_channel_limit = min(max(int(channel_limit or 15), bounded_limit), 50)
     keywords = extract_query_keywords(raw_query)
 
-    # Run all 3 RBAC-scoped channels
-    dense_hits, dense_status = _retrieve_channel_dense(
-        raw_query,
-        effective_allowed_set,
-        keywords,
-        bounded_channel_limit,
-        as_of,
-        use_dense=use_dense,
-    )
-    lexical_hits, lexical_status = _retrieve_channel_lexical(
-        raw_query,
-        effective_allowed_set,
-        keywords,
-        bounded_channel_limit,
-        as_of,
-    )
-    graph_hits, graph_neighbors, graph_status = _retrieve_channel_graph(
-        raw_query,
-        principal,
-        effective_allowed_set,
-        keywords,
-        bounded_channel_limit,
-        as_of,
-        use_graph=use_graph,
-    )
+    # Run all 3 RBAC-scoped channels concurrently; each opens its own DB session
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        dense_future = pool.submit(
+            _retrieve_channel_dense,
+            raw_query,
+            effective_allowed_set,
+            keywords,
+            bounded_channel_limit,
+            as_of,
+            use_dense=use_dense,
+        )
+        graph_future = pool.submit(
+            _retrieve_channel_graph,
+            raw_query,
+            principal,
+            effective_allowed_set,
+            keywords,
+            bounded_channel_limit,
+            as_of,
+            use_graph=use_graph,
+        )
+        lexical_hits, lexical_status = _retrieve_channel_lexical(
+            raw_query,
+            effective_allowed_set,
+            keywords,
+            bounded_channel_limit,
+            as_of,
+        )
+        dense_hits, dense_status = dense_future.result()
+        graph_hits, graph_neighbors, graph_status = graph_future.result()
 
     fused = fuse_rrf_candidates(
         {
