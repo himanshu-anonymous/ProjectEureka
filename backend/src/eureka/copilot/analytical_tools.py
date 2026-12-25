@@ -425,13 +425,17 @@ def compare_districts(
             mean_pol = round(sum(pols) / len(pols), 4) if pols else 0.0
             neg_ratio = round(neg_cnt / volume, 4)
             themes = _extract_themes(evs, top_n=4)
+        elif db_status == "live":
+            volume, mean_pol, neg_ratio, themes = 0, None, None, []
         else:
             volume = int(raw.get("total_releases", 0) or 0)
             mean_pol = round(float(raw.get("net_sentiment", 0.0) or 0.0), 4)
             neg_ratio = round(max(0.0, min(1.0, (1.0 - mean_pol) / 2.0)), 4) if volume else 0.0
             themes = []
 
-        open_rumors = open_rumors_by_code[c] or int(raw.get("active_crisis_tickets", 0) or 0)
+        open_rumors = open_rumors_by_code[c]
+        if db_status != "live":
+            open_rumors = int(raw.get("active_crisis_tickets", 0) or 0)
         refuted_rumors = refuted_rumors_by_code[c]
         alerts = alerts_by_code.get(c, [])
         stgnn_info = stgnn_map.get(c)
@@ -464,7 +468,8 @@ def compare_districts(
         })
 
     highest_vol = max(rows, key=lambda r: r["canonical_events_volume"])
-    lowest_sent = min(rows, key=lambda r: r["mean_sentiment_polarity"])
+    with_sentiment = [r for r in rows if r["mean_sentiment_polarity"] is not None]
+    lowest_sent = min(with_sentiment, key=lambda r: r["mean_sentiment_polarity"]) if with_sentiment else None
     highest_alerts = max(rows, key=lambda r: (r["active_crisis_alerts"], r["open_rumor_tickets"]))
     comp_scores = [r["composite_index"] for r in rows]
 
@@ -475,7 +480,7 @@ def compare_districts(
         "districts": rows,
         "comparison_summary": {
             "highest_volume_district": highest_vol["district_code"],
-            "lowest_sentiment_district": lowest_sent["district_code"],
+            "lowest_sentiment_district": lowest_sent["district_code"] if lowest_sent else None,
             "highest_crisis_pressure_district": highest_alerts["district_code"],
             "composite_index_spread": round(max(comp_scores) - min(comp_scores), 2) if comp_scores else 0.0,
         },
@@ -601,11 +606,15 @@ def graph_spillover_analysis(
             neg_ratio = neg_cnt / len(evs)
             mean_pol = sum(pols) / len(pols) if pols else 0.0
             vol = len(evs)
+        elif db_status == "live":
+            vol, mean_pol, neg_ratio = 0, 0.0, 0.0
         else:
             vol = int(raw.get("total_releases", 0) or 0)
             mean_pol = float(raw.get("net_sentiment", 0.0) or 0.0)
             neg_ratio = max(0.0, min(1.0, (1.0 - mean_pol) / 2.0)) if vol else 0.0
-        rumors = open_rumors_by_code.get(nc, 0) or int(raw.get("active_crisis_tickets", 0) or 0)
+        rumors = open_rumors_by_code.get(nc, 0)
+        if db_status != "live":
+            rumors = int(raw.get("active_crisis_tickets", 0) or 0)
         contagion_score = round(min(1.0, 0.55 * neg_ratio + 0.30 * min(1.0, rumors / 3.0) + 0.15 * max(0.0, -mean_pol)), 4)
         tier = "HIGH" if contagion_score >= 0.55 else ("MODERATE" if contagion_score >= 0.30 else "LOW")
         meta = _DISTRICT_META.get(nc, {})
@@ -632,8 +641,11 @@ def graph_spillover_analysis(
     spillover_index = round(
         sum(n["contagion_risk_score"] for n in neighbor_details) / len(neighbor_details),
         4,
-    ) if neighbor_details else 0.0
-    overall_tier = "HIGH" if spillover_index >= 0.55 else ("MODERATE" if spillover_index >= 0.30 else "LOW")
+    ) if neighbor_details else None
+    if spillover_index is None:
+        overall_tier = "NOT_AVAILABLE"
+    else:
+        overall_tier = "HIGH" if spillover_index >= 0.55 else ("MODERATE" if spillover_index >= 0.30 else "LOW")
     target_name = _DISTRICT_META.get(target_code, {}).get("name_en", target_code)
 
     return t_mod.build_tool_response({
@@ -703,7 +715,7 @@ def temporal_anomaly_drilldown(
     daily_buckets: Dict[str, Dict[str, Any]] = {}
     for ev in events:
         ts = _event_timestamp(ev) or datetime.now(timezone.utc)
-        day_key = ts.strftime("%Y-%m-%d")
+        day_key = ts.astimezone(t_mod.IST).strftime("%Y-%m-%d")
         bucket = daily_buckets.setdefault(
             day_key,
             {"date": day_key, "event_count": 0, "negative_count": 0, "polarities": [], "events": []},
@@ -870,9 +882,9 @@ def rebuttal_impact_audit(
     avg_24h = round(sum(deltas_24h) / len(deltas_24h), 4) if deltas_24h else None
     avg_72h = round(sum(deltas_72h) / len(deltas_72h), 4) if deltas_72h else None
     sla_denom = sla_met_count + sla_breached_count
-    sla_pct = round((sla_met_count / sla_denom) * 100.0, 2) if sla_denom > 0 else (100.0 if total_tickets == 0 else 0.0)
+    sla_pct = round((sla_met_count / sla_denom) * 100.0, 2) if sla_denom > 0 else None
 
-    scope_label = norm_req or principal.division or "Statewide"
+    scope_label = norm_req or principal.division or t_mod.normalize_district_code(principal.district_code or "") or "Statewide"
     return t_mod.build_tool_response({
         "evidence_id": f"E_rebuttal_{norm_req or 'scope'}",
         "scope": scope_label,

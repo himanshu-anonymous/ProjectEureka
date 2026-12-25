@@ -297,6 +297,10 @@ def district_scorecards(**kwargs: Any) -> Dict[str, Any]:
         d["composite_index"] = round(100 * d["composite_index"], 2)
         d["pillars"] = {name: round(PILLAR_MAX_POINTS[name] * value, 2) for name, value in d["pillars"].items()}
         d["source_status"] = res["source_status"]
+    overview = res.get("statewide_overview") or {}
+    if overview.get("statewide_avg_composite_index") is not None:
+        average = round(100 * overview["statewide_avg_composite_index"], 2)
+        res["statewide_overview"] = {**overview, "statewide_avg_composite_index": average}
     return res
 
 
@@ -445,9 +449,12 @@ class TrendArgs(BaseModel):
     days: Optional[int] = Field(default=30, ge=1, le=90, description="Window in days (1-90)")
 
 
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
 def _daily_event_series(district_code: str, days: int) -> List[Dict[str, Any]]:
-    """Verified events per day for one district; days without events are zero."""
-    today = datetime.now(timezone.utc).date()
+    """Recorded events per IST day for one district; days without events are zero."""
+    today = datetime.now(IST).date()
     start = today - timedelta(days=days - 1)
     polarities: Dict[str, List[Optional[float]]] = {
         (start + timedelta(days=i)).isoformat(): [] for i in range(days)
@@ -456,11 +463,14 @@ def _daily_event_series(district_code: str, days: int) -> List[Dict[str, Any]]:
         events = session.scalars(
             select(CanonicalEvent).where(
                 CanonicalEvent.district_code == district_code,
-                CanonicalEvent.first_detected_at >= datetime.combine(start, datetime.min.time(), timezone.utc),
+                CanonicalEvent.first_detected_at >= datetime.combine(start, datetime.min.time(), IST),
             )
         )
         for event in events:
-            day = event.first_detected_at.date().isoformat()
+            detected = event.first_detected_at
+            if detected.tzinfo is None:
+                detected = detected.replace(tzinfo=timezone.utc)
+            day = detected.astimezone(IST).date().isoformat()
             if day in polarities:
                 polarities[day].append(_polarity_value(event))
     series = []
@@ -475,7 +485,7 @@ def _daily_event_series(district_code: str, days: int) -> List[Dict[str, Any]]:
 
 
 def tool_trend(principal: CopilotPrincipal, args: TrendArgs) -> Dict[str, Any]:
-    """Daily verified events and sentiment for a district, with its current composite index."""
+    """Daily recorded events and sentiment for a district, with its current composite index."""
     code = normalize_district_code(args.district_code) or args.district_code.upper()
     err = verify_district_authorization(principal, code)
     as_of = datetime.now(timezone.utc).isoformat()
@@ -500,9 +510,9 @@ def tool_trend(principal: CopilotPrincipal, args: TrendArgs) -> Dict[str, Any]:
     points = [{"day": p["day"], "value": p[value_key]} for p in series if p[value_key] is not None]
     gaps = []
     if not has_events:
-        gaps.append(f"No verified events were recorded for this district in the last {days} days.")
+        gaps.append(f"No events were recorded for this district in the last {days} days.")
     if args.metric not in ("sentiment", "volume"):
-        gaps.append("Daily history is not recorded for the index, so daily verified events are shown instead.")
+        gaps.append("Daily history is not recorded for the index, so daily recorded events are shown instead.")
 
     card = tool_district_profile(principal, DistrictProfileArgs(district_code=code))
     profile = card.get("data") or {}

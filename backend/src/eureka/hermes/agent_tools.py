@@ -437,10 +437,11 @@ def tool_query_all_36_districts(
             active_tickets_by_code = {}
             try:
                 from eureka.models.entities import FactCheckTicket, CanonicalEvent
+                from eureka.models.enums import FactCheckTicketStatus
                 tkt_rows = (
                     session.query(CanonicalEvent.district_code, FactCheckTicket.id)
                     .join(CanonicalEvent, FactCheckTicket.canonical_event_id == CanonicalEvent.id)
-                    .filter(FactCheckTicket.status.in_(["open", "pending_review"]))
+                    .filter(FactCheckTicket.status.in_([FactCheckTicketStatus.OPEN.value, FactCheckTicketStatus.IN_PROGRESS.value]))
                     .all()
                 )
                 for d_code, _ in tkt_rows:

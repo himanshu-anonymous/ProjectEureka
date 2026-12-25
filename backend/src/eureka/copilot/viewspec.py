@@ -32,6 +32,10 @@ class CalloutSpec(BaseComponentSpec):
     message: str
 
 
+def _or_no_data(value: Any) -> Any:
+    return "No data" if value is None else value
+
+
 class KpiCardSpec(BaseComponentSpec):
     component: Literal["KpiCard"] = "KpiCard"
     title: str
@@ -444,11 +448,11 @@ class ViewSpecBuilder:
                 top_1 = districts[0]
                 top_kpis.append(
                     KpiCardSpec(
-                        title=f"Top Ranked: {top_1.get('name_en')}",
+                        title=f"Top Ranked: {top_1.get('name_en')}" if len(districts) > 1 else str(top_1.get("name_en")),
                         value=top_1.get("composite_index", 0.0),
                         unit="/100",
                         status="positive",
-                        caption="Rank #1 Maharashtra",
+                        caption=f"Rank #{top_1.get('rank', '-')}",
                     )
                 )
 
@@ -607,8 +611,8 @@ class ViewSpecBuilder:
                         "District": f"{d.get('name_en', '')} ({d.get('district_code', '')})",
                         "Composite": d.get("composite_index", 0.0),
                         "Events": d.get("canonical_events_volume", 0),
-                        "Sentiment": d.get("mean_sentiment_polarity", 0.0),
-                        "Neg Ratio": d.get("negative_ratio", 0.0),
+                        "Sentiment": _or_no_data(d.get("mean_sentiment_polarity")),
+                        "Neg Ratio": _or_no_data(d.get("negative_ratio")),
                         "Alerts": d.get("active_crisis_alerts", 0),
                         "STGNN Risk": d.get("stgnn_risk_score") if d.get("stgnn_risk_score") is not None else d.get("stgnn_risk_level", "OFFLINE"),
                         "Rumors (Open/Refuted)": f"{d.get('open_rumor_tickets', 0)}/{d.get('refuted_rumor_tickets', 0)}",
@@ -676,7 +680,7 @@ class ViewSpecBuilder:
                         continue
                     sp_rows.append({
                         "District": f"{sp_data.get('district_name', '')} ({sp_data.get('district_code', '')})",
-                        "Spillover Risk": sp_data.get("spillover_risk_index", 0.0),
+                        "Spillover Risk": _or_no_data(sp_data.get("spillover_risk_index")),
                         "Tier": sp_data.get("risk_tier", "LOW"),
                         "Authorized Neighbors": sp_data.get("authorized_neighbor_count", 0),
                         "Top Corridors": "; ".join(sp_data.get("top_contagion_corridors", [])[:2]),
@@ -741,9 +745,13 @@ class ViewSpecBuilder:
                 {"id": n.get("district_code"), "label": n.get("district_name"), "type": "neighbor_1"}
                 for n in neighbors
             ]
-            risk_idx = data.get("spillover_risk_index", 0.0)
+            risk_idx = _or_no_data(data.get("spillover_risk_index"))
             tier = data.get("risk_tier", "LOW")
-            summary_txt = f"{d_name} ({d_code}) spillover risk index is {risk_idx} ({tier}) across {len(neighbors)} authorized border neighbor(s)."
+            summary_txt = (
+                f"{d_name} ({d_code}) spillover risk index is {risk_idx} ({tier}) across {len(neighbors)} authorized border neighbor(s)."
+                if neighbors
+                else f"Spillover risk for {d_name} ({d_code}) cannot be assessed: no neighbouring district is within your authorized scope."
+            )
             comps = [
                 HeadingSpec(level=2, text=f"Cross-Border Graph Spillover — {d_name} ({d_code})"),
                 CardSpec(
@@ -894,8 +902,9 @@ class ViewSpecBuilder:
                 rows=tbl_rows,
                 caption="Post-Rebuttal Sentiment Impact & 90-Minute SLA Audit",
             )
+            sla_pct = sla.get("sla_adherence_pct")
             summary_txt = (
-                f"Rebuttal audit for {scope_lbl}: {sla.get('sla_adherence_pct', 0.0)}% 90m SLA adherence across "
+                f"Rebuttal audit for {scope_lbl}: {f'{sla_pct}%' if sla_pct is not None else 'no measurable'} 90m SLA adherence across "
                 f"{sla.get('total_tickets', 0)} ticket(s), avg 24h delta={data.get('avg_delta_24h')}, avg 72h delta={data.get('avg_delta_72h')}."
             )
             chart_items = [{"outcome": k.title(), "count": int(v or 0)} for k, v in fb.items()]
@@ -908,7 +917,12 @@ class ViewSpecBuilder:
                         StackSpec(
                             direction="horizontal",
                             children=[
-                                KpiCardSpec(title="90m SLA Adherence", value=sla.get("sla_adherence_pct", 0.0), unit="%", status="positive" if float(sla.get("sla_adherence_pct", 0) or 0) >= 80 else "critical"),
+                                KpiCardSpec(
+                                    title="90m SLA Adherence",
+                                    value=_or_no_data(sla_pct),
+                                    unit="%" if sla_pct is not None else None,
+                                    status="neutral" if sla_pct is None else ("positive" if sla_pct >= 80 else "critical"),
+                                ),
                                 KpiCardSpec(title="Refuted Tickets", value=sla.get("refuted_tickets", 0), status="neutral"),
                                 KpiCardSpec(title="Improved Outcomes", value=fb.get("improved", 0), status="positive"),
                             ],
