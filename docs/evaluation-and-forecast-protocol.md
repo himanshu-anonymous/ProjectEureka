@@ -6,7 +6,7 @@
 |---|---|---|
 | `nirdeshak_questionnaire_100.json` | Regression gate | 79 of 96 distinct questions were in the last fine-tuning data, so it does not measure a tuned model |
 | `nirdeshak_heldout_45.json` | English, Hindi and Marathi versions of 15 questions | Used to fix the off-topic gate on 2026-12-26. Now a regression set |
-| `nirdeshak_boundary_24.json` | Off-topic questions and near misses | Still unseen. Do not add its subjects to the gate, or replace it first |
+| `nirdeshak_boundary_24.json` | Off-topic questions and near misses. 12/24 on 2026-12-26 | Not used for tuning. Do not add its subjects to the gate, or replace it first |
 
 Run `evals/score_answer_integrity.py` on every report. The questionnaire scorer passes an answer whose figures have all been changed.
 

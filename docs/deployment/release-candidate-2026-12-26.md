@@ -20,9 +20,10 @@ PR #35 needs an approving review first. After it, merge in this order, each on t
 ## 3. Database impact
 
 - `007_media_event_totals` creates one empty table and one trigger function. It does not read or change `media_events`. Its downgrade drops both.
+- `008_passkey_trust` adds one column to `webauthn_credentials`. Run it before the new API starts, because the API reads the column. Existing passkeys start untrusted and stop working. No row is deleted.
 - `scripts/backfill_media_totals.py --apply` reads all of `media_events` once and blocks writes to it until it commits. This is the one deliberate exception to the no-full-scan rule. **Approval** and a quiet period are required. Without `--apply` it only prints an estimate.
 - Until the backfill runs, reports use the old query with a 15 second limit.
-- After the backfill, every write to `media_events` also updates the totals.
+- After the backfill, every write to `media_events` also updates the totals. Two writers that touch the same districts in opposite order can deadlock, and PostgreSQL then cancels one. Keep write transactions short and retry.
 
 ## 4. Configuration (approval)
 
@@ -44,17 +45,17 @@ Changing the keys signs everyone out.
 ## 5. Before deployment
 
 1. Confirm that the exposed SSH key is removed and the exposed password is rotated.
-2. Treat rows in `webauthn_credentials` as untrusted. The old registration route let anyone attach a passkey to any user. Decide whether to clear the table and have officers register again. **Approval**
+2. Tell officers that existing passkeys stop working. Each officer signs in another way and registers again.
 3. Back up PostgreSQL and confirm that the dump lists `media_events` and `webauthn_credentials`. Restore it into a scratch database at least once.
 4. Copy the protected host files to `~/mahaconnect_env_backups/` with a timestamp.
 5. Record the current image of each stateless service for rollback.
-6. Run `npx next build --webpack` for MCC and click through it with the backend up and down.
+6. Click through MCC in a browser with the backend up and down. The build and sign-in were tested by request only.
 
 ## 6. Deployment sequence (approval)
 
 1. Fast-forward the host checkout to the approved `main`. Stop if the host-only files show changes.
 2. Build the images. Do not start them yet.
-3. Run `alembic upgrade head` from the new API image. Expect revision `007_media_event_totals`.
+3. Run `alembic upgrade head` from the new API image. Expect revision `008_passkey_trust`.
 4. Recreate `api`, `celery_worker`, `celery_beat` and `ml_worker` with `--no-deps`. Never add `--profile ml`, and never touch volumes.
 5. Run the smoke tests in section 8.
 6. In a quiet period, run the backfill.
@@ -76,7 +77,9 @@ These stay off: new connectors, crawling, and requeueing outbox rows that have a
 | `/api/v1/ops/pipelines` as state admin | 200, `scores` fresh after 15 minutes |
 | Copilot: own district, another district, "Nagpurat score" | Answer, refusal, refusal for a Palghar collector |
 | Copilot: forecast question | Says no forecast is available |
-| MCC sign-in with an old shared PIN | Refused |
+| MCC sign-in with an old shared PIN | Refused, and refused for 15 minutes after five wrong tries |
+| MCC page without a session | Goes to sign-in |
+| Passkey registered before the release | Refused |
 | Neo4j districts and borders | 36 and 146 |
 
 ## 9. Roll back when
@@ -86,7 +89,7 @@ These stay off: new connectors, crawling, and requeueing outbox rows that have a
 - API error rate above 2% for 5 minutes, or copilot p95 above 5 seconds for 10 minutes
 - resident memory of `ml_worker` and `llm` together above 14 GB
 
-To roll back, recreate the four stateless services from the recorded images. The new table can stay, because the old code ignores it. If writes to `media_events` slow down after the backfill, drop the four `media_event_totals_*` triggers. The table must then be emptied, so that reports return to the live query.
+To roll back, recreate the four stateless services from the recorded images. The new table and column can stay, because the old code ignores them. The old images also bring back the sign-in holes, so block the passkey routes while they run. If writes to `media_events` slow down after the backfill, drop the four `media_event_totals_*` triggers. The table must then be emptied, so that reports return to the live query.
 
 ## 10. Monitoring for the first 48 hours
 
@@ -94,8 +97,9 @@ Watch `/api/v1/ops/pipelines` every 5 minutes, outbox pending and failed counts,
 
 ## 11. Known limits
 
-- Off-topic questions: a subject list refuses the common ones. On 15 unseen off-topic questions it caught 5. The rest get a district summary instead of a refusal.
+- Off-topic questions: the gate refuses only questions that ask for a fact the platform does not record. On 15 unseen off-topic questions it caught 3. The rest get a district summary. It was narrowed because a wider list refused real questions about protests and security.
 - Forecast questions are refused until a valid forecast exists.
 - Many MCC pages still show sample data, marked as such.
 - `/api/v1/scoring/leaderboard` reads bundled CSV files and is labelled `demo`.
-- Tokens cannot be revoked before they expire and there is no limit on login attempts.
+- Tokens cannot be revoked before they expire. The API's own `/auth/token` has no limit on attempts, and the MCC limit is per process and resets on restart.
+- Dossiers are fixed samples, labelled `demo`.
