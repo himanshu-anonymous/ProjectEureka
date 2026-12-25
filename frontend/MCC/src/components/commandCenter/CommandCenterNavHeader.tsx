@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { MaterialIcon, MaterialIconName } from '@/components/shared/MaterialIcon';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
 import { useDashboardStore } from '@/stores/dashboardStore';
 
 interface NavTabItem {
@@ -17,16 +18,7 @@ interface NavTabItem {
 
 export const CommandCenterNavHeader: React.FC = React.memo(() => {
   const pathname = usePathname();
-  const { language, setToast } = useDashboardStore();
-
-  const handleExport = () => {
-    setToast({
-      type: 'success',
-      message: language === 'mr'
-        ? 'माहिती अहवाल यशस्वीरित्या निर्यात केला.'
-        : 'Telemetry operations report exported successfully (CSV/PDF).',
-    });
-  };
+  const { language } = useDashboardStore();
 
   const tabs: NavTabItem[] = [
     {
@@ -104,15 +96,10 @@ export const CommandCenterNavHeader: React.FC = React.memo(() => {
           </div>
 
           {/* Export Telemetry Report Button */}
-          <button
-            type="button"
-            onClick={handleExport}
-            className="h-8 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs active:scale-[0.98]"
-            title={language === 'mr' ? 'माहिती अहवाल निर्यात करा' : 'Export Telemetry Report'}
-          >
+          <NotConnectedButton className="h-8 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium flex items-center gap-1.5 transition-colors shadow-2xs active:scale-[0.98]">
             <MaterialIcon name="download" size="xs" className="text-white" />
             <span>{language === 'mr' ? 'अहवाल निर्यात' : 'Export Telemetry Report'}</span>
-          </button>
+          </NotConnectedButton>
         </div>
       </div>
 

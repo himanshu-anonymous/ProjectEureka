@@ -3,12 +3,13 @@
 import React, { useState, useEffect, useMemo, memo, useRef } from 'react';
 import { ArrowTopRightOnSquareIcon } from '@heroicons/react/20/solid';
 import { MaterialIcon, MaterialIconName } from '@/components/shared/MaterialIcon';
+import { EmptyFeed } from '@/components/shared/EmptyFeed';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
+import { isDemoDataEnabled } from '@/lib/demoMode';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import {
   generate100Logs,
-  generateNextLiveLog,
   generate100Audits,
-  generateNextLiveAudit,
   LogItem,
   AuditItem,
 } from '@/data/telemetryLogsAndAuditData';
@@ -344,23 +345,9 @@ StyledModuleDropdown.displayName = 'StyledModuleDropdown';
 
 // --- STEP 2: ISOLATED LOGS MODULE ---
 const LogsTabModule = memo<{ language: string }>(({ language }) => {
-  const [logs, setLogs] = useState<LogItem[]>(generate100Logs);
-  const [liveLogsActive, setLiveLogsActive] = useState<boolean>(true);
-  const [lastNewLogId, setLastNewLogId] = useState<string | null>(null);
+  const [logs] = useState<LogItem[]>(() => (isDemoDataEnabled() ? generate100Logs() : []));
   const [logFilter, setLogFilter] = useState<'ALL' | 'INFO' | 'WARN' | 'ERROR'>('ALL');
   const [logSearch, setLogSearch] = useState<string>('');
-
-  useEffect(() => {
-    if (!liveLogsActive) return;
-    let counter = 101;
-    const interval = setInterval(() => {
-      const newLog = generateNextLiveLog(counter++);
-      setLastNewLogId(newLog.id);
-      setLogs((prev) => [newLog, ...prev.slice(0, 99)]);
-    }, 3000);
-
-    return () => clearInterval(interval);
-  }, [liveLogsActive]);
 
   const filteredLogs = useMemo(() => {
     return logs.filter((log) => {
@@ -381,27 +368,10 @@ const LogsTabModule = memo<{ language: string }>(({ language }) => {
             <h2 className="text-base font-bold text-gov-primary">
               {language === 'mr' ? '६. ॲप्लिकेशन नोंदी, त्रुटी आणि प्रक्रिया इतिहास' : '6. Application Logs, Errors & Processing History'}
             </h2>
-            <button
-              onClick={() => setLiveLogsActive(!liveLogsActive)}
-              className={`px-2 py-0.5 rounded text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer border transition-colors ${
-                liveLogsActive
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                  : 'bg-slate-100 text-slate-600 border-slate-300'
-              }`}
-            >
-              {liveLogsActive ? (
-                <span className="relative flex h-2 w-2 shrink-0 will-change-transform transform-gpu">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                </span>
-              ) : (
-                <span className="w-2 h-2 rounded-full bg-slate-400 shrink-0" />
-              )}
-              <span>Live Feed: {liveLogsActive ? 'ACTIVE' : 'PAUSED'}</span>
-            </button>
+            {logs.length > 0 && <SampleDataBadge />}
           </div>
           <p className="text-xs text-content-secondary mt-0.5">
-            Real-time server log stream ({logs.length} records in memory, live auto-feeding)
+            {language === 'mr' ? `${logs.length} नोंदी` : `${logs.length} records`}
           </p>
         </div>
 
@@ -422,7 +392,7 @@ const LogsTabModule = memo<{ language: string }>(({ language }) => {
           </div>
           <input
             type="text"
-            placeholder="Search 100+ logs..."
+            placeholder="Search logs..."
             value={logSearch}
             onChange={(e) => setLogSearch(e.target.value)}
             className="px-2.5 py-1 bg-surface border border-slate-300 rounded text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-gov-blue/20"
@@ -433,7 +403,6 @@ const LogsTabModule = memo<{ language: string }>(({ language }) => {
       {/* Terminal-Style Log Viewer */}
       <div className="bg-slate-950 text-slate-200 rounded-lg p-3.5 font-mono text-xs overflow-x-auto max-h-[440px] overflow-y-auto space-y-1.5 border border-slate-800">
         {filteredLogs.map((log) => {
-          const isNew = log.id === lastNewLogId;
           const levelColor =
             log.level === 'ERROR'
               ? 'text-rose-400 bg-rose-950/40 border-rose-800'
@@ -444,11 +413,7 @@ const LogsTabModule = memo<{ language: string }>(({ language }) => {
           return (
             <div
               key={log.id}
-              className={`flex items-start gap-2.5 py-1 px-1.5 rounded transition-colors duration-200 border-b border-slate-900/80 ${
-                isNew
-                  ? 'bg-emerald-950/70 border border-emerald-500'
-                  : 'hover:bg-slate-900/70'
-              }`}
+              className="flex items-start gap-2.5 py-1 px-1.5 rounded transition-colors duration-200 border-b border-slate-900/80 hover:bg-slate-900/70"
             >
               <span className="text-slate-500 shrink-0 text-[11px]">{log.timestamp}</span>
               <span className={`px-1.5 py-0.2 rounded border text-[10px] font-bold shrink-0 ${levelColor}`}>
@@ -460,7 +425,8 @@ const LogsTabModule = memo<{ language: string }>(({ language }) => {
             </div>
           );
         })}
-        {filteredLogs.length === 0 && (
+        {logs.length === 0 && <EmptyFeed source="unavailable" />}
+        {logs.length > 0 && filteredLogs.length === 0 && (
           <div className="text-center py-6 text-slate-500">
             No log records found matching query criteria.
           </div>
@@ -473,21 +439,7 @@ LogsTabModule.displayName = 'LogsTabModule';
 
 // --- STEP 3: ISOLATED AUDIT MODULE (With Clean Header, Contained Height, Clickable Endpoints, Single Status) ---
 const AuditTabModule = memo<{ language: string }>(({ language }) => {
-  const [audits, setAudits] = useState<AuditItem[]>(generate100Audits);
-  const [liveAuditsActive, setLiveAuditsActive] = useState<boolean>(true);
-  const [lastNewAuditId, setLastNewAuditId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!liveAuditsActive) return;
-    let counter = 101;
-    const interval = setInterval(() => {
-      const newAudit = generateNextLiveAudit(counter++);
-      setLastNewAuditId(newAudit.id);
-      setAudits((prev) => [newAudit, ...prev.slice(0, 99)]);
-    }, 4000);
-
-    return () => clearInterval(interval);
-  }, [liveAuditsActive]);
+  const [audits] = useState<AuditItem[]>(() => (isDemoDataEnabled() ? generate100Audits() : []));
 
   return (
     <div className="space-y-4 animate-in fade-in duration-200">
@@ -499,35 +451,12 @@ const AuditTabModule = memo<{ language: string }>(({ language }) => {
                 ? '७. रचना बदल आणि सुरक्षा ऑडिट इतिहास'
                 : '7. Configuration Changes & Audit History'}
             </h2>
-            {/* Live Audit Badge without polling interval suffix */}
-            <button
-              type="button"
-              onClick={() => setLiveAuditsActive(!liveAuditsActive)}
-              className={`px-2 py-0.5 rounded text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer border transition-colors ${
-                liveAuditsActive
-                  ? 'bg-amber-50 text-amber-800 border-amber-300'
-                  : 'bg-slate-100 text-slate-600 border-slate-300'
-              }`}
-            >
-              {liveAuditsActive ? (
-                <span className="relative flex h-2 w-2 shrink-0 will-change-transform transform-gpu">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500" />
-                </span>
-              ) : (
-                <span className="w-2 h-2 rounded-full bg-slate-400 shrink-0" />
-              )}
-              <span>Live Audit: {liveAuditsActive ? 'FEEDING' : 'PAUSED'}</span>
-            </button>
+            {audits.length > 0 && <SampleDataBadge />}
           </div>
           <p className="text-xs text-content-secondary mt-0.5">
-            Cryptographically verified administrative trail ({audits.length} records in memory, live auto-feeding)
+            {language === 'mr' ? `${audits.length} नोंदी` : `${audits.length} records`}
           </p>
         </div>
-        <span className="inline-flex items-center gap-1.5 text-xs font-mono font-medium text-emerald-700 whitespace-nowrap">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 shrink-0" />
-          <span>Log Integrity: VERIFIED</span>
-        </span>
       </div>
 
       {/* Contained Table Height: max-h-[480px] overflow-y-auto with sticky table header */}
@@ -547,16 +476,13 @@ const AuditTabModule = memo<{ language: string }>(({ language }) => {
           </thead>
           <tbody className="divide-y divide-slate-200 bg-white">
             {audits.map((aud) => {
-              const isNew = aud.id === lastNewAuditId;
               const moduleSlug = aud.module.toLowerCase().replace(/[^a-z0-9]/g, '');
               const gatewayEndpoint = `https://${moduleSlug}.gateway.maharashtra.gov.in/v1/audit`;
 
               return (
                 <tr
                   key={aud.id}
-                  className={`transition-colors duration-200 ${
-                    isNew ? 'bg-amber-100/80' : 'hover:bg-slate-50'
-                  }`}
+                  className="transition-colors duration-200 hover:bg-slate-50"
                 >
                   <td className="py-2.5 px-3 font-mono font-bold text-gov-primary">{aud.id}</td>
                   <td className="py-2.5 px-3 font-mono text-slate-500">{aud.timestamp}</td>
@@ -582,6 +508,7 @@ const AuditTabModule = memo<{ language: string }>(({ language }) => {
             })}
           </tbody>
         </table>
+        {audits.length === 0 && <EmptyFeed source="unavailable" />}
       </div>
     </div>
   );
@@ -603,18 +530,15 @@ export const TelemetryOperationsView: React.FC = () => {
         {/* Step 1: Sleek Header Row with Dropdown Module Selector */}
         <div className="bg-slate-50/90 border-b border-slate-200/90 px-5 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="relative flex h-2.5 w-2.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-            </span>
+            <SampleDataBadge />
             <div>
               <h2 className="text-sm font-bold text-slate-900">
-                {language === 'mr' ? 'थेट प्रणाली ऑपरेशन्स डेक' : 'Live Telemetry Operations Deck'}
+                {language === 'mr' ? 'प्रणाली ऑपरेशन्स डेक' : 'Telemetry Operations Deck'}
               </h2>
               <p className="text-[11px] text-slate-500">
                 {language === 'mr'
-                  ? '७ मुख्य मॉड्यूल व रिअल-टाइम पाइपलाइन'
-                  : '7 Core Infrastructure Modules & Real-time Stream Analytics'}
+                  ? '७ मुख्य मॉड्यूल'
+                  : '7 Core Infrastructure Modules'}
               </p>
             </div>
           </div>

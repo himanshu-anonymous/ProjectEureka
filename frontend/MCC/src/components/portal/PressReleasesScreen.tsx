@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { DEPARTMENTS_DATA } from '@/data/dashboardData';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import {
   getLocalizedDepartment,
@@ -54,17 +55,9 @@ export const PressReleasesScreen: React.FC = () => {
 
   const [filter, setFilter] = useState<ReleaseFilter>('All');
   const [search, setSearch] = useState('');
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [isDraftModalOpen, setIsDraftModalOpen] = useState(false);
 
   // 1 Year of Lokrajya issues for the chosen language (12 issues)
   const currentLokrajyaIssues = getLokrajyaIssuesForLanguage(selectedLokrajyaLang);
-
-  // Draft form state
-  const [draftTitle, setDraftTitle] = useState('');
-  const [draftDept, setDraftDept] = useState('Agriculture Department');
-  const [draftContent, setDraftContent] = useState('');
-  const [draftSubmitted, setDraftSubmitted] = useState(false);
 
   const initialReleases: PressReleaseItem[] = DEPARTMENTS_DATA.flatMap((d) =>
     d.pressReleases.map((pr) => ({
@@ -75,11 +68,9 @@ export const PressReleasesScreen: React.FC = () => {
     }))
   );
 
-  const [releasesList, setReleasesList] = useState<PressReleaseItem[]>(initialReleases);
-
   const isLeadershipRole = userRole === 'dg_admin' || userRole === 'director_konkan';
 
-  const filtered = releasesList.filter((pr) => {
+  const filtered = initialReleases.filter((pr) => {
     const matchesFilter = filter === 'All' || pr.status === filter;
     const matchesSearch =
       pr.title.toLowerCase().includes(search.toLowerCase()) ||
@@ -90,46 +81,6 @@ export const PressReleasesScreen: React.FC = () => {
   });
 
   const filterTabs: ReleaseFilter[] = ['All', 'Published', 'Under Review', 'Draft'];
-
-  const handleDownload = (id: string) => {
-    setDownloadingId(id);
-    setTimeout(() => {
-      setDownloadingId(null);
-      // Increment download counter
-      setReleasesList((prev) =>
-        prev.map((r) => (r.id === id ? { ...r, downloads: r.downloads + 1 } : r))
-      );
-    }, 1200);
-  };
-
-  const handleApprove = (id: string) => {
-    setReleasesList((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, status: 'Published' as const } : r))
-    );
-  };
-
-  const handleCreateDraft = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!draftTitle.trim()) return;
-
-    const newRelease: PressReleaseItem = {
-      id: `PR-2026-${Math.floor(100 + Math.random() * 900)}`,
-      title: draftTitle,
-      department: draftDept,
-      date: language === 'mr' ? 'आज, १४:४०' : 'Today, 14:40 IST',
-      status: 'Under Review',
-      downloads: 0,
-    };
-
-    setReleasesList([newRelease, ...releasesList]);
-    setDraftSubmitted(true);
-    setTimeout(() => {
-      setDraftSubmitted(false);
-      setIsDraftModalOpen(false);
-      setDraftTitle('');
-      setDraftContent('');
-    }, 1200);
-  };
 
   return (
     <div className="p-4 sm:p-5 max-w-[1720px] w-full mx-auto space-y-5">
@@ -149,17 +100,14 @@ export const PressReleasesScreen: React.FC = () => {
           </p>
         </div>
 
-        <button
-          onClick={() => setIsDraftModalOpen(true)}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-gov-primary text-white rounded text-xs font-semibold hover:bg-gov-primary-dark transition-colors shadow-2xs self-start sm:self-auto cursor-pointer"
-        >
+        <NotConnectedButton className="flex items-center gap-1.5 px-3 py-1.5 bg-gov-primary text-white rounded text-xs font-semibold hover:bg-gov-primary-dark transition-colors shadow-2xs self-start sm:self-auto">
           <MaterialIcon name="add" size="xs" className="text-amber-400" />
           <span>
             {isLeadershipRole
               ? (language === 'mr' ? 'राज्य निर्देश / प्रसिद्धी टिपण जारी करा' : 'Issue State Directive / Press Note')
               : (language === 'mr' ? '+ नवीन स्थानिक प्रसिद्धीपत्रक मसुदा' : '+ Draft Local Press Release')}
           </span>
-        </button>
+        </NotConnectedButton>
       </div>
 
       {/* Main Section Navigation Switcher */}
@@ -184,7 +132,7 @@ export const PressReleasesScreen: React.FC = () => {
               activeSection === 'releases' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
             }`}
           >
-            {releasesList.length}
+            {initialReleases.length}
           </span>
         </button>
 
@@ -383,26 +331,10 @@ export const PressReleasesScreen: React.FC = () => {
                       <span>{language === 'mr' ? 'नमुना पहा' : 'View Sample'}</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleDownload(issue.id);
-                        // Trigger client file download simulation
-                        const element = document.createElement('a');
-                        const file = new Blob([
-                          `MAHARASHTRA STATE DGIPR - LOKRAJYA MONTHLY ARCHIVE\nIssue: ${issue.title} (${issue.month})\nLanguage: ${issue.language}\nVolume: ${issue.volume}\nPages: ${issue.pages}\nTheme: ${issue.theme}\nHighlights:\n- ${issue.highlights.join('\n- ')}\n\nThis is the official digital sample document for Lokrajya publication.`
-                        ], { type: 'text/plain' });
-                        element.href = URL.createObjectURL(file);
-                        element.download = issue.downloadFileName.replace('.pdf', '.txt');
-                        document.body.appendChild(element);
-                        element.click();
-                        document.body.removeChild(element);
-                      }}
-                      className="flex items-center justify-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded text-[11px] font-semibold transition-colors cursor-pointer"
-                    >
+                    <NotConnectedButton className="flex items-center justify-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded text-[11px] font-semibold transition-colors">
                       <MaterialIcon name="download" size="xs" className="text-slate-600" />
                       <span>{language === 'mr' ? 'डाउनलोड' : 'Download'}</span>
-                    </button>
+                    </NotConnectedButton>
                   </div>
                 </div>
               </div>
@@ -496,7 +428,6 @@ export const PressReleasesScreen: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-800">
                 {filtered.map((pr) => {
-                  const isDownloading = downloadingId === pr.id;
                   const localizedTitle = getLocalizedPressReleaseTitle(pr.id, pr.title, language);
                   const localizedDept = getLocalizedDepartment(pr.department, language);
                   const tat = pr.tatMinutes || 35;
@@ -572,14 +503,10 @@ export const PressReleasesScreen: React.FC = () => {
                       <td className="py-2.5 px-3 text-center">
                         {pr.status === 'Under Review' ? (
                           isLeadershipRole ? (
-                            <button
-                              onClick={() => handleApprove(pr.id)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] border border-amber-300 bg-amber-50 text-amber-800 rounded font-semibold hover:bg-amber-100 transition-colors shadow-2xs cursor-pointer"
-                              title="Review and approve draft dispatch"
-                            >
+                            <NotConnectedButton className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] border border-amber-300 bg-amber-50 text-amber-800 rounded font-semibold hover:bg-amber-100 transition-colors shadow-2xs">
                               <MaterialIcon name="verified_user" size="xs" className="text-amber-600" />
                               <span>{language === 'mr' ? 'पुनरावलोकन व मंजुरी' : 'Review & Approve'}</span>
-                            </button>
+                            </NotConnectedButton>
                           ) : (
                             <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-500 font-medium whitespace-nowrap">
                               <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
@@ -587,28 +514,10 @@ export const PressReleasesScreen: React.FC = () => {
                             </span>
                           )
                         ) : (
-                          <button
-                            onClick={() => handleDownload(pr.id)}
-                            disabled={isDownloading}
-                            aria-label={`Download PDF for ${localizedTitle}`}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] border rounded transition-colors shadow-2xs cursor-pointer ${
-                              isDownloading
-                                ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                                : 'border-slate-300 text-slate-700 hover:bg-slate-100'
-                            }`}
-                          >
-                            {isDownloading ? (
-                              <>
-                                <MaterialIcon name="check" size="xs" className="text-emerald-600" />
-                                <span>{language === 'mr' ? 'डाउनलोड केले' : 'Downloaded'}</span>
-                              </>
-                            ) : (
-                              <>
-                                <MaterialIcon name="download" size="xs" className="text-slate-500" />
-                                <span>{language === 'mr' ? 'पीडीएफ डाउनलोड' : 'Download PDF'}</span>
-                              </>
-                            )}
-                          </button>
+                          <NotConnectedButton className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] border rounded shadow-2xs border-slate-300 text-slate-700">
+                            <MaterialIcon name="download" size="xs" className="text-slate-500" />
+                            <span>{language === 'mr' ? 'पीडीएफ डाउनलोड' : 'Download PDF'}</span>
+                          </NotConnectedButton>
                         )}
                       </td>
                     </tr>
@@ -620,129 +529,6 @@ export const PressReleasesScreen: React.FC = () => {
         )}
       </div>
         </>
-      )}
-
-      {/* Drafting Modal */}
-      {isDraftModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={language === 'mr' ? 'अधिकृत प्रसिद्धीपत्रक मसुदा तयार करा' : 'Draft Official Press Release'}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 transition-opacity duration-150 ease-out"
-        >
-          <div className="bg-white rounded-lg border border-slate-300 max-w-lg w-full p-5 space-y-4 shadow-xl transition-all duration-150 ease-out">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-              <div className="flex items-center gap-2">
-                <MaterialIcon name="description" size="sm" className="text-gov-primary" />
-                <h3 className="text-sm font-bold text-gov-primary">
-                  {language === 'mr' ? 'अधिकृत प्रसिद्धीपत्रक मसुदा तयार करा' : 'Draft Official Press Release'}
-                </h3>
-              </div>
-              <button
-                onClick={() => setIsDraftModalOpen(false)}
-                className="p-1 rounded text-slate-400 hover:text-slate-600 cursor-pointer"
-                aria-label="Close dialog"
-              >
-                <MaterialIcon name="close" size="sm" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateDraft} className="space-y-3 text-xs">
-              <div className="space-y-1">
-                <label className="font-semibold text-slate-800">
-                  {language === 'mr' ? 'प्रसिद्धीपत्रक शीर्षक / विषय' : 'Release Headline / Subject'}
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder={
-                    language === 'mr'
-                      ? 'उदा. राज्य मंत्रिमंडळ बैठकीत महत्वपूर्ण निर्णयांना मंजुरी...'
-                      : 'e.g. State cabinet approves key infrastructure initiatives...'
-                  }
-                  value={draftTitle}
-                  onChange={(e) => setDraftTitle(e.target.value)}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs focus:outline-none focus:border-gov-blue text-slate-900"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-semibold text-slate-800">
-                  {language === 'mr' ? 'संबंधित विभाग' : 'Originating Department'}
-                </label>
-                <select
-                  value={draftDept}
-                  onChange={(e) => setDraftDept(e.target.value)}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs bg-white text-slate-900 focus:outline-none focus:border-gov-blue cursor-pointer"
-                >
-                  <option value="Agriculture Department">
-                    {language === 'mr' ? 'कृषी विभाग' : 'Agriculture Department'}
-                  </option>
-                  <option value="Public Health Department">
-                    {language === 'mr' ? 'सार्वजनिक आरोग्य विभाग' : 'Public Health Department'}
-                  </option>
-                  <option value="Home Department">
-                    {language === 'mr' ? 'गृह विभाग' : 'Home Department'}
-                  </option>
-                  <option value="Revenue & Forest Department">
-                    {language === 'mr' ? 'महसूल व वन विभाग' : 'Revenue & Forest Department'}
-                  </option>
-                  <option value="CMO Press Wing">
-                    {language === 'mr' ? 'मुख्यमंत्री कार्यालय कक्ष' : 'CMO Press Wing'}
-                  </option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-semibold text-slate-800">
-                  {language === 'mr' ? 'संक्षिप्त प्रसिद्धीपत्रक सारांश' : 'Brief Dispatch Summary'}
-                </label>
-                <textarea
-                  rows={3}
-                  placeholder={
-                    language === 'mr'
-                      ? 'तपशीलवार प्रसिद्धीपत्रक किंवा घोषणा सारांश प्रविष्ट करा...'
-                      : 'Enter detailed press notes or gazette summary...'
-                  }
-                  value={draftContent}
-                  onChange={(e) => setDraftContent(e.target.value)}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs focus:outline-none focus:border-gov-blue text-slate-900 resize-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setIsDraftModalOpen(false)}
-                  className="px-3 py-1.5 border border-slate-300 rounded text-slate-700 hover:bg-slate-100 text-xs font-medium cursor-pointer"
-                >
-                  {language === 'mr' ? 'रद्द करा' : 'Cancel'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={draftSubmitted}
-                  className={`flex items-center gap-1.5 px-4 py-1.5 rounded text-xs font-bold transition-all shadow-2xs cursor-pointer ${
-                    draftSubmitted
-                      ? 'bg-emerald-700 text-white'
-                      : 'bg-gov-primary hover:bg-gov-primary-dark text-white'
-                  }`}
-                >
-                  {draftSubmitted ? (
-                    <>
-                      <MaterialIcon name="check" size="xs" />
-                      <span>{language === 'mr' ? 'पुनरावलोकनासाठी सादर' : 'Submitted for Review'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <MaterialIcon name="send" size="xs" />
-                      <span>{language === 'mr' ? 'संपादकीय पुनरावलोकनासाठी पाठवा' : 'Submit for Editorial Review'}</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
       )}
 
       {/* Lokrajya PDF Interactive Viewer Modal */}

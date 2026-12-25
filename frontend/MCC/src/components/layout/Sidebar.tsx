@@ -188,7 +188,6 @@ export const Sidebar: React.FC = () => {
               {(!sidebarCollapsed || mobileMenuOpen) && (
                 <div className="flex items-center justify-between flex-1 truncate">
                   <span className="truncate font-bold">{language === 'mr' ? 'महा-कमांड सेंटर' : 'DGIPR Command Center'}</span>
-                  <span className="rounded bg-emerald-500/20 text-emerald-400 text-[9px] px-1.5 py-0.2 font-mono">LIVE</span>
                 </div>
               )}
             </Link>

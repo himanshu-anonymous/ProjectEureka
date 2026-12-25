@@ -252,7 +252,7 @@ export const ActivitiesScreen: React.FC = () => {
           </div>
           <span className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-emerald-700 whitespace-nowrap">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-            <span>{language === 'mr' ? 'थेट जीपीएस जोडणी' : 'Live GPS Feed Connected'}</span>
+            <span>{language === 'mr' ? 'जीपीएस अद्याप जोडलेले नाही' : 'GPS not connected yet'}</span>
           </span>
         </div>
 
@@ -308,7 +308,7 @@ export const ActivitiesScreen: React.FC = () => {
               <tr>
                 <th className="py-2 px-3">{language === 'mr' ? 'जिल्हा / तालुका' : 'District / Taluka'}</th>
                 <th className="py-2 px-3">{language === 'mr' ? 'व्हॅन क्रमांक' : 'Van Reg. No.'}</th>
-                <th className="py-2 px-3">{language === 'mr' ? 'सध्याचे स्थान / मार्ग' : 'Live Location / Route'}</th>
+                <th className="py-2 px-3">{language === 'mr' ? 'सध्याचे स्थान / मार्ग' : 'Location / Route'}</th>
                 <th className="py-2 px-3 font-mono">{language === 'mr' ? 'आजचा प्रवास' : 'KM Logged'}</th>
                 <th className="py-2 px-3">{language === 'mr' ? 'पथनाट्य ठिकाण' : 'Street Play Venue'}</th>
                 <th className="py-2 px-3">{language === 'mr' ? 'स्थिती' : 'Status'}</th>

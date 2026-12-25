@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { useTranslation } from '@/lib/translations';
 
@@ -118,6 +119,7 @@ export const SocialMediaAnalysis: React.FC<SocialMediaAnalysisProps> = ({ layout
         </div>
 
         <div className="flex items-center gap-2">
+          <SampleDataBadge />
           {/* Stream Filter Pills */}
           <div className="flex rounded-md bg-slate-100 p-0.5 text-xs font-medium">
             <button
