@@ -16,11 +16,15 @@ graceful RRF fallback when the reranker model/runtime is absent.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from functools import lru_cache
 import logging
 import math
+from os.path import commonprefix
 import re
 import socket
+import unicodedata
 from urllib.parse import urlparse
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
@@ -51,6 +55,7 @@ from eureka.processor.onnx_reranker import (
 logger = logging.getLogger("eureka.copilot.hybrid_retriever")
 
 RRF_K = 60
+LEXICAL_SCAN_CAP = 500
 DEFAULT_RRF_WEIGHTS: Dict[str, float] = {
     "dense": 1.0,
     "lexical": 1.0,
@@ -66,7 +71,12 @@ _STOP_WORDS = {
     "with", "from", "about", "show", "status", "district", "districts", "between",
     "आहे", "आहेत", "काय", "आणि", "मधील", "या", "च्या", "वर", "ते", "हे", "की",
     "का", "में", "और", "क्या", "के", "को", "से", "है", "हैं", "जिल्हा", "जिला",
+    "किती", "कधी", "कसे", "कशी", "कसा", "कुठे", "कोण", "कोणते", "कोणत्या", "सांगा", "असेल",
+    "झाला", "झाली", "झाले", "केले", "मिळाले", "होणार",
+    "की", "ने", "पर", "लिए", "कब", "कैसे", "कहाँ", "कौन", "कितना", "कितने", "मेरे", "करूँ",
+    "होता", "होती", "होते", "नाही", "था", "थी", "थे", "गया", "गई", "गए", "रहा", "रही", "रहे", "हुआ", "हुई", "हुए",
 }
+_STOP_PREFIXES = ("जिल्ह्या", "महाराष्ट्र")
 
 _DIVISION_LOOKUP: Dict[str, List[str]] = {
     key.strip().lower(): list(codes) for key, codes in DIVISION_DISTRICT_MAP.items()
@@ -186,10 +196,64 @@ def resolve_allowed_districts(
     return [], "Unrecognized role clearance."
 
 
+_NUKTA_LETTERS = [chr(cp) for cp in (0x0929, 0x0931, 0x0934, *range(0x0958, 0x0960))]
+_FOLD_FROM = "०१२३४५६७८९" + "".join(_NUKTA_LETTERS)
+_FOLD_TO = "0123456789" + "".join(unicodedata.normalize("NFD", ch)[0] for ch in _NUKTA_LETTERS)
+_FOLD_DROP = "\u200c\u200d\u093c"
+_FOLD_TABLE = str.maketrans(_FOLD_FROM, _FOLD_TO, _FOLD_DROP)
+
+
+def fold(text: str) -> str:
+    """Lowercase and drop spelling noise: nukta, joiners and Devanagari digits."""
+    return unicodedata.normalize("NFC", text or "").translate(_FOLD_TABLE).lower()
+
+
+@lru_cache(maxsize=1024)
+def _inflection_pattern(term: str) -> Optional[str]:
+    """Regex for words sharing a Devanagari term's stem, e.g. पाणी and पाण्याची."""
+    folded = fold(term)
+    if not re.fullmatch(r"[\u0900-\u097F]+", folded):
+        return None
+    stem = folded[:4].rstrip("\u094D") if len(folded) > 4 else re.sub(r"(?<=..)[\u093E-\u094C]$", "", folded)
+    return f"(^|[^\u0900-\u097F]){stem}"
+
+
+def _term_filters(column: Any, terms: Sequence[str]) -> List[Any]:
+    """SQL conditions for a term appearing verbatim or as an inflected word."""
+    filters = [column.icontains(term, autoescape=True) for term in terms]
+    patterns = filter(None, map(_inflection_pattern, terms))
+    return filters + [column.regexp_match(pattern) for pattern in patterns]
+
+
+def _differs_only_in_ending(word: str, other: str) -> bool:
+    """True for लाडक्या/लाडकी; False for महाराज/महारेरा (short stem) and परीक्षा/परीक्षण (new consonant)."""
+    stem = commonprefix([word, other])
+    return len(stem) >= max(4, 0.8 * min(len(word), len(other))) and all(
+        re.match(r"[\u093E-\u094D]|$", form[len(stem):]) for form in (word, other)
+    )
+
+
+def _is_weak_match(text_content: str, keywords: Sequence[str]) -> bool:
+    """True when the only support is one loosely similar word, which is often a coincidence."""
+    folded = fold(text_content)
+    terms = [fold(term) for term in keywords if len(term) > 1]
+    if any(term in folded for term in terms):
+        return False
+    patterns = {_inflection_pattern(term) for term in terms} - {None}
+    if sum(bool(re.search(pattern, folded)) for pattern in patterns) > 1:
+        return False
+    words = set(re.findall(r"[\u0900-\u097F]+", folded))
+    return not any(_differs_only_in_ending(term, word) for term in terms for word in words)
+
+
 def extract_query_keywords(query: str) -> List[str]:
     """Extract Marathi, Hindi, and English search terms preserving scheme/taluka nouns."""
-    words = re.findall(r"[\w\u0900-\u097F]+", (query or "").strip())
-    keywords = [w for w in words if w.lower() not in _STOP_WORDS and len(w) > 1]
+    joined = (query or "").replace("\u200c", "").replace("\u200d", "")
+    words = re.findall(r"[\w\u0900-\u097F]+", joined)
+    keywords = [
+        w for w in words
+        if w.lower() not in _STOP_WORDS and not w.startswith(_STOP_PREFIXES) and len(w) > 1
+    ]
     return keywords or words
 
 
@@ -263,21 +327,23 @@ def _score_python_lexical(text_content: str, raw_query: str, keywords: Sequence[
     """Compute token-overlap + exact phrase score with recency decay (for SQLite fallback & boosts)."""
     if not text_content:
         return 0.0
-    lower = text_content.lower()
+    lower = fold(text_content)
+    phrase = fold(raw_query).strip()
     hits = 0
     matched_terms = 0
     for term in keywords:
         if len(term) < 2:
             continue
-        cnt = lower.count(term.lower())
+        pattern = _inflection_pattern(term)
+        cnt = lower.count(fold(term)) or (len(re.findall(pattern, lower)) if pattern else 0)
         if cnt > 0:
             matched_terms += 1
             hits += cnt
 
-    if hits == 0 and raw_query.strip().lower() not in lower:
+    if hits == 0 and phrase not in lower:
         return 0.0
 
-    phrase_bonus = 0.5 if raw_query.strip().lower() in lower else 0.0
+    phrase_bonus = 0.5 if phrase in lower else 0.0
     coverage = matched_terms / max(len(keywords), 1)
     tf = 1.0 + math.log(1.0 + hits)
 
@@ -383,7 +449,8 @@ def _retrieve_channel_lexical(
             dialect_name = bind.dialect.name if bind is not None else ""
             is_postgres = dialect_name == "postgresql"
             candidates: List[Dict[str, Any]] = []
-            kw_terms = [k for k in keywords if len(k) >= 2][:8]
+            raw_terms = [k for k in keywords if len(k) >= 2][:8]
+            kw_terms = [fold(k) for k in raw_terms]
 
             if is_postgres:
                 # 1. CanonicalEvent via PostgreSQL to_tsvector + plainto_tsquery + ts_rank_cd + ILIKE
@@ -397,7 +464,8 @@ def _retrieve_channel_lexical(
                 event_tsv = func.to_tsvector("simple", event_doc)
                 ts_query = func.plainto_tsquery("simple", query)
                 event_rank = func.ts_rank_cd(event_tsv, ts_query)
-                event_ilike = [event_doc.ilike(f"%{kw}%") for kw in kw_terms]
+                event_folded = func.translate(event_doc, _FOLD_FROM + _FOLD_DROP, _FOLD_TO)
+                event_ilike = _term_filters(event_folded, kw_terms)
                 event_match = (
                     or_(event_tsv.op("@@")(ts_query), *event_ilike)
                     if event_ilike
@@ -412,13 +480,14 @@ def _retrieve_channel_lexical(
                         event_match,
                     )
                     .order_by(event_rank.desc(), CanonicalEvent.last_updated_at.desc())
-                    .limit(limit)
+                    .limit(LEXICAL_SCAN_CAP)
                 )
                 for event, fts_rank in session.execute(event_stmt).all():
                     d_code = normalize_district_code(event.district_code or "")
                     if not d_code or d_code not in allowed_set:
                         continue
                     full_text = f"{event.title}\n{event.summary}".strip()
+                    matched_text = f"{full_text} {event.district_name or ''} {event.department_name or ''}"
                     py_boost = _score_python_lexical(full_text, query, keywords, event.last_updated_at)
                     score = round(float(fts_rank or 0.0) + 0.25 * py_boost, 6)
                     candidates.append(
@@ -433,6 +502,7 @@ def _retrieve_channel_lexical(
                             "as_of": _format_iso(event.last_updated_at, as_of),
                             "channel": "lexical",
                             "channel_score": score,
+                            "weak_match": _is_weak_match(matched_text, keywords),
                         }
                     )
 
@@ -446,7 +516,8 @@ def _retrieve_channel_lexical(
                 )
                 ticket_tsv = func.to_tsvector("simple", ticket_doc)
                 ticket_rank = func.ts_rank_cd(ticket_tsv, ts_query)
-                ticket_ilike = [ticket_doc.ilike(f"%{kw}%") for kw in kw_terms]
+                ticket_folded = func.translate(ticket_doc, _FOLD_FROM + _FOLD_DROP, _FOLD_TO)
+                ticket_ilike = _term_filters(ticket_folded, kw_terms)
                 ticket_match = (
                     or_(ticket_tsv.op("@@")(ts_query), *ticket_ilike)
                     if ticket_ilike
@@ -463,13 +534,14 @@ def _retrieve_channel_lexical(
                         ticket_match,
                     )
                     .order_by(ticket_rank.desc(), FactCheckTicket.updated_at.desc())
-                    .limit(limit)
+                    .limit(LEXICAL_SCAN_CAP)
                 )
                 for ticket, event, fts_rank in session.execute(ticket_stmt).all():
                     d_code = normalize_district_code(event.district_code or "")
                     if not d_code or d_code not in allowed_set:
                         continue
                     full_text = f"{ticket.claim_text}\n{ticket.resolution_notes or ''}".strip()
+                    matched_text = f"{full_text} {event.title} {event.district_name or ''}"
                     py_boost = _score_python_lexical(full_text, query, keywords, ticket.updated_at)
                     score = round(float(fts_rank or 0.0) + 0.25 * py_boost, 6)
                     candidates.append(
@@ -484,13 +556,14 @@ def _retrieve_channel_lexical(
                             "as_of": _format_iso(ticket.updated_at, as_of),
                             "channel": "lexical",
                             "channel_score": score,
+                            "weak_match": _is_weak_match(matched_text, keywords),
                         }
                     )
                 mode = "ok:postgresql_fts"
             else:
-                # SQLite / offline dialect fallback using strict RBAC SQL filters + ILIKE + Python overlap
-                scan_cap = min(max(limit * 5, 50), 150)
-
+                # SQLite / offline dialect fallback using strict RBAC SQL filters + ILIKE + Python overlap.
+                # It has no translate(), so the raw spelling is matched as well.
+                kw_terms = list(dict.fromkeys(raw_terms + kw_terms))
                 event_stmt = select(CanonicalEvent).where(
                     CanonicalEvent.status == _APPROVED,
                     CanonicalEvent.verification_status == _VERIFIED,
@@ -499,18 +572,13 @@ def _retrieve_channel_lexical(
                 if kw_terms:
                     event_stmt = event_stmt.where(
                         or_(
-                            *[
-                                or_(
-                                    CanonicalEvent.title.ilike(f"%{kw}%"),
-                                    CanonicalEvent.summary.ilike(f"%{kw}%"),
-                                    CanonicalEvent.district_name.ilike(f"%{kw}%"),
-                                )
-                                for kw in kw_terms
-                            ]
+                            *_term_filters(CanonicalEvent.title, kw_terms),
+                            *_term_filters(CanonicalEvent.summary, kw_terms),
+                            *_term_filters(CanonicalEvent.district_name, kw_terms),
                         )
                     )
                 for event in (
-                    session.execute(event_stmt.order_by(CanonicalEvent.last_updated_at.desc()).limit(scan_cap))
+                    session.execute(event_stmt.order_by(CanonicalEvent.last_updated_at.desc()).limit(LEXICAL_SCAN_CAP))
                     .scalars()
                     .all()
                 ):
@@ -518,8 +586,9 @@ def _retrieve_channel_lexical(
                     if not d_code or d_code not in allowed_set:
                         continue
                     full_text = f"{event.title}\n{event.summary}".strip()
+                    matched_text = f"{full_text} {event.district_name or ''} {event.department_name or ''}"
                     score = _score_python_lexical(
-                        f"{full_text} {event.district_name or ''} {event.department_name or ''}",
+                        matched_text,
                         query,
                         keywords,
                         event.last_updated_at,
@@ -537,6 +606,7 @@ def _retrieve_channel_lexical(
                                 "as_of": _format_iso(event.last_updated_at, as_of),
                                 "channel": "lexical",
                                 "channel_score": score,
+                                "weak_match": _is_weak_match(matched_text, keywords),
                             }
                         )
 
@@ -553,25 +623,21 @@ def _retrieve_channel_lexical(
                 if kw_terms:
                     ticket_stmt = ticket_stmt.where(
                         or_(
-                            *[
-                                or_(
-                                    FactCheckTicket.claim_text.ilike(f"%{kw}%"),
-                                    FactCheckTicket.resolution_notes.ilike(f"%{kw}%"),
-                                    CanonicalEvent.title.ilike(f"%{kw}%"),
-                                )
-                                for kw in kw_terms
-                            ]
+                            *_term_filters(FactCheckTicket.claim_text, kw_terms),
+                            *_term_filters(FactCheckTicket.resolution_notes, kw_terms),
+                            *_term_filters(CanonicalEvent.title, kw_terms),
                         )
                     )
                 for ticket, event in session.execute(
-                    ticket_stmt.order_by(FactCheckTicket.updated_at.desc()).limit(scan_cap)
+                    ticket_stmt.order_by(FactCheckTicket.updated_at.desc()).limit(LEXICAL_SCAN_CAP)
                 ).all():
                     d_code = normalize_district_code(event.district_code or "")
                     if not d_code or d_code not in allowed_set:
                         continue
                     full_text = f"{ticket.claim_text}\n{ticket.resolution_notes or ''}".strip()
+                    matched_text = f"{full_text} {event.title} {event.district_name or ''}"
                     score = _score_python_lexical(
-                        f"{full_text} {event.title} {event.district_name or ''}",
+                        matched_text,
                         query,
                         keywords,
                         ticket.updated_at,
@@ -589,11 +655,12 @@ def _retrieve_channel_lexical(
                                 "as_of": _format_iso(ticket.updated_at, as_of),
                                 "channel": "lexical",
                                 "channel_score": score,
+                                "weak_match": _is_weak_match(matched_text, keywords),
                             }
                         )
                 mode = f"ok:{dialect_name or 'sqlite'}_fallback"
 
-            candidates.sort(key=lambda row: row["channel_score"], reverse=True)
+            candidates.sort(key=lambda row: (not row["weak_match"], row["channel_score"]), reverse=True)
             return candidates[:limit], mode
     except Exception as exc:
         logger.warning("Channel 2 (SQL lexical) unavailable: %s", exc)
@@ -854,31 +921,36 @@ def hybrid_retrieve(
     bounded_channel_limit = min(max(int(channel_limit or 15), bounded_limit), 50)
     keywords = extract_query_keywords(raw_query)
 
-    # Run all 3 RBAC-scoped channels
-    dense_hits, dense_status = _retrieve_channel_dense(
-        raw_query,
-        effective_allowed_set,
-        keywords,
-        bounded_channel_limit,
-        as_of,
-        use_dense=use_dense,
-    )
-    lexical_hits, lexical_status = _retrieve_channel_lexical(
-        raw_query,
-        effective_allowed_set,
-        keywords,
-        bounded_channel_limit,
-        as_of,
-    )
-    graph_hits, graph_neighbors, graph_status = _retrieve_channel_graph(
-        raw_query,
-        principal,
-        effective_allowed_set,
-        keywords,
-        bounded_channel_limit,
-        as_of,
-        use_graph=use_graph,
-    )
+    # Run all 3 RBAC-scoped channels concurrently; each opens its own DB session
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        dense_future = pool.submit(
+            _retrieve_channel_dense,
+            raw_query,
+            effective_allowed_set,
+            keywords,
+            bounded_channel_limit,
+            as_of,
+            use_dense=use_dense,
+        )
+        graph_future = pool.submit(
+            _retrieve_channel_graph,
+            raw_query,
+            principal,
+            effective_allowed_set,
+            keywords,
+            bounded_channel_limit,
+            as_of,
+            use_graph=use_graph,
+        )
+        lexical_hits, lexical_status = _retrieve_channel_lexical(
+            raw_query,
+            effective_allowed_set,
+            keywords,
+            bounded_channel_limit,
+            as_of,
+        )
+        dense_hits, dense_status = dense_future.result()
+        graph_hits, graph_neighbors, graph_status = graph_future.result()
 
     fused = fuse_rrf_candidates(
         {
@@ -922,6 +994,8 @@ def hybrid_retrieve(
             if rel_score < effective_min_score:
                 dropped_below_min_score += 1
                 continue
+        elif hit.get("weak_match") and hit.get("channels") == ["lexical"]:
+            continue
         item = dict(hit)
         idx = len(selected) + 1
         item["id"] = f"SNIP_{idx}"
