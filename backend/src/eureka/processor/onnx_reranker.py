@@ -15,11 +15,17 @@ import logging
 import os
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from collections import defaultdict
+from concurrent.futures import Future
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+import redis
+from celery.exceptions import TimeoutError as CeleryTimeout
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 
 from eureka.core.celery_app import celery_app
 from eureka.processor.onnx_runtime import (
@@ -36,9 +42,9 @@ DEFAULT_RERANKER_MAX_LENGTH = 512
 DEFAULT_RERANKER_TIMEOUT_SECONDS = 2.5
 MAX_RERANKER_TIMEOUT_SECONDS = 2.5
 ML_DISPATCH_COOLDOWN_SECONDS = 30.0
-
-_dispatch_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="ml-dispatch")
-_cooldown_until: Dict[str, float] = {}
+ML_DISPATCH_MAX_TIMEOUTS = 3
+ML_DISPATCH_SLOTS = 8
+ML_DISPATCH_SOCKET_SECONDS = 1.0
 
 _ORIGINAL_CREATE_CPU_SESSION = create_cpu_session
 _ORIGINAL_LOAD_HF_TOKENIZER = load_hf_tokenizer
@@ -396,29 +402,94 @@ def rerank_candidates_local_onnx_task(
 
 
 class MlDispatchCoolingDown(RuntimeError):
-    """The task failed moments ago, so the queue is not tried again yet."""
+    """The queue was unreachable or unresponsive moments ago, so it is not tried again yet."""
+
+
+class MlDispatchBusy(RuntimeError):
+    """Every dispatch slot of this task is in use."""
+
+
+@dataclass
+class _DispatchLane:
+    """Per-task state, so a stuck task cannot starve or cool down another one."""
+
+    slots: threading.BoundedSemaphore = field(
+        default_factory=lambda: threading.BoundedSemaphore(ML_DISPATCH_SLOTS)
+    )
+    timeouts: int = 0
+    cooldown_until: float = 0.0
+
+
+_dispatch_lanes: Dict[str, _DispatchLane] = defaultdict(_DispatchLane)
+
+
+def _require_redis() -> None:
+    """Fail within a second when Redis is down; Celery itself retries for about a minute."""
+    for url in {celery_app.conf.broker_url, celery_app.conf.result_backend}:
+        if not str(url).startswith("redis"):
+            continue
+        with redis.Redis.from_url(
+            url,
+            socket_timeout=ML_DISPATCH_SOCKET_SECONDS,
+            socket_connect_timeout=ML_DISPATCH_SOCKET_SECONDS,
+            retry=Retry(NoBackoff(), 0),
+        ) as client:
+            client.ping()
+
+
+def _publish(task: Any, timeout: float, options: Dict[str, Any]) -> Any:
+    if not celery_app.conf.task_always_eager:
+        _require_redis()
+    with celery_app.connection_for_write(
+        transport_options={
+            **celery_app.conf.broker_transport_options,
+            "socket_timeout": ML_DISPATCH_SOCKET_SECONDS,
+            "socket_connect_timeout": ML_DISPATCH_SOCKET_SECONDS,
+            "max_retries": 0,
+        }
+    ) as connection:
+        return task.apply_async(
+            queue="ml_inference", expires=timeout, retry=False, connection=connection, **options
+        )
 
 
 def dispatch_ml_task(task: Any, timeout: float, **options: Any) -> Any:
     """Publish to ``ml_inference`` and wait, bounding both steps together by ``timeout``.
 
-    Celery retries a dead broker for up to a minute inside ``apply_async``, so the call
-    runs on a worker thread. A failure skips the task for ``ML_DISPATCH_COOLDOWN_SECONDS``.
+    A failed publish, or ``ML_DISPATCH_MAX_TIMEOUTS`` worker timeouts in a row, skips the
+    task for ``ML_DISPATCH_COOLDOWN_SECONDS``. An exception raised by the task does not.
     """
-    if time.monotonic() < _cooldown_until.get(task.name, 0.0):
+    lane = _dispatch_lanes[task.name]
+    if time.monotonic() < lane.cooldown_until:
         raise MlDispatchCoolingDown(task.name)
+    if not lane.slots.acquire(blocking=False):
+        raise MlDispatchBusy(task.name)
 
-    def publish_and_wait() -> Any:
-        async_res = task.apply_async(queue="ml_inference", expires=timeout, retry=False, **options)
-        return async_res.get(timeout=timeout)
+    published: Future = Future()
+    outcome: Future = Future()
 
-    future = _dispatch_pool.submit(publish_and_wait)
+    def run() -> None:
+        try:
+            async_res = _publish(task, timeout, options)
+            published.set_result(True)
+            outcome.set_result(async_res.get(timeout=timeout))
+        except BaseException as exc:
+            outcome.set_exception(exc)
+        finally:
+            lane.slots.release()
+
+    threading.Thread(target=run, name=f"ml-dispatch-{task.name}", daemon=True).start()
     try:
-        return future.result(timeout=timeout)
-    except Exception:
-        future.cancel()
-        _cooldown_until[task.name] = time.monotonic() + ML_DISPATCH_COOLDOWN_SECONDS
+        result = outcome.result(timeout=timeout)
+    except Exception as exc:
+        timed_out = isinstance(exc, CeleryTimeout) or not outcome.done()
+        lane.timeouts = lane.timeouts + 1 if timed_out else 0
+        if not published.done() or lane.timeouts >= ML_DISPATCH_MAX_TIMEOUTS:
+            lane.timeouts = 0
+            lane.cooldown_until = time.monotonic() + ML_DISPATCH_COOLDOWN_SECONDS
         raise
+    lane.timeouts = 0
+    return result
 
 
 def rerank_candidates(

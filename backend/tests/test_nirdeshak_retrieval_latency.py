@@ -4,6 +4,7 @@ import threading
 import time
 from types import SimpleNamespace
 
+from celery.exceptions import TimeoutError as CeleryTimeout
 import pytest
 
 from eureka.copilot import evidence_index, hybrid_retriever
@@ -16,7 +17,6 @@ CANDIDATES = [{"text": "पाणी पुरवठा", "score": 0.1}, {"text"
 
 @pytest.fixture
 def remote_reranker(monkeypatch):
-    monkeypatch.setattr(onnx_reranker, "_cooldown_until", {})
     monkeypatch.setattr(onnx_reranker, "has_local_onnx_reranker_runtime", lambda *_: False)
     monkeypatch.delenv("RERANKER_ENABLED", raising=False)
     monkeypatch.delenv("RERANKER_CELERY_ENABLED", raising=False)
@@ -27,6 +27,56 @@ def remote_reranker(monkeypatch):
         )
 
     return install
+
+
+def _raise(exc):
+    def fail(**_kwargs):
+        raise exc
+
+    return fail
+
+
+def _reason(**kwargs):
+    return onnx_reranker.rerank_candidates("पाणी", CANDIDATES, **kwargs).get("reason")
+
+
+def test_task_exception_does_not_cool_down(remote_reranker):
+    remote_reranker(lambda **_: SimpleNamespace(get=_raise(ValueError("bad text"))))
+    assert [_reason() for _ in range(4)] == ["celery_fallback:ValueError"] * 4
+
+
+def test_cooldown_needs_consecutive_worker_timeouts(remote_reranker):
+    slow = lambda **_: SimpleNamespace(get=_raise(CeleryTimeout("slow worker")))
+    healthy = lambda **_: SimpleNamespace(get=lambda timeout: {"scores": [0.9, 0.1], "reranker_used": True})
+    remote_reranker(slow)
+    assert [_reason(), _reason()] == ["celery_fallback:TimeoutError"] * 2
+    remote_reranker(healthy)
+    assert _reason() is None
+    remote_reranker(slow)
+    assert [_reason() for _ in range(4)] == ["celery_fallback:TimeoutError"] * 3 + [
+        "celery_fallback:MlDispatchCoolingDown"
+    ]
+
+
+def test_stuck_dispatches_fail_fast_without_starving_other_tasks(monkeypatch):
+    monkeypatch.setattr(onnx_reranker, "ML_DISPATCH_COOLDOWN_SECONDS", 0.0)
+    release = threading.Event()
+    stuck = SimpleNamespace(name="stuck", apply_async=lambda **_: release.wait(10))
+    healthy = SimpleNamespace(
+        name="healthy", apply_async=lambda **_: SimpleNamespace(get=lambda timeout: "ok")
+    )
+    try:
+        for _ in range(onnx_reranker.ML_DISPATCH_SLOTS):
+            with pytest.raises(TimeoutError):
+                onnx_reranker.dispatch_ml_task(stuck, 0.05)
+        started = time.perf_counter()
+        with pytest.raises(onnx_reranker.MlDispatchBusy):
+            onnx_reranker.dispatch_ml_task(stuck, 2.0)
+        assert time.perf_counter() - started < 0.5
+        assert onnx_reranker.dispatch_ml_task(healthy, 1.0) == "ok"
+        assert all(t.daemon for t in threading.enumerate() if t.name.startswith("ml-dispatch"))
+    finally:
+        release.set()
 
 
 def test_blocked_publish_is_bounded_and_starts_cooldown(remote_reranker):
@@ -57,8 +107,10 @@ def test_blocked_publish_is_bounded_and_starts_cooldown(remote_reranker):
 
 def test_dispatch_resumes_after_cooldown(remote_reranker, monkeypatch):
     payload = {"scores": [0.1, 0.9], "reranker_used": True, "model": "stub"}
+    monkeypatch.setattr(onnx_reranker, "ML_DISPATCH_COOLDOWN_SECONDS", 0.0)
+    remote_reranker(_raise(ConnectionError("broker down")))
+    onnx_reranker.rerank_candidates("रस्ते", CANDIDATES)
     remote_reranker(lambda **_: SimpleNamespace(get=lambda timeout: payload))
-    monkeypatch.setattr(onnx_reranker, "_cooldown_until", {onnx_reranker.rerank_candidates_local_onnx_task.name: time.monotonic() - 1})
 
     result = onnx_reranker.rerank_candidates("रस्ते", CANDIDATES)
 

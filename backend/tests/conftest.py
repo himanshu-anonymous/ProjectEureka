@@ -16,9 +16,9 @@ if str(eureka_src) not in sys.path:
 
 
 @pytest.fixture(autouse=True)
-def _reset_ml_dispatch_cooldown():
-    """A failed dispatch in one test must not make the next one skip its fake worker."""
-    yield
-    reranker = sys.modules.get("eureka.processor.onnx_reranker")
-    if reranker:
-        reranker._cooldown_until.clear()
+def _isolate_ml_dispatch(monkeypatch):
+    """Tests fake the worker, not Redis, and must not inherit a cool-down from each other."""
+    from eureka.processor import onnx_reranker
+
+    monkeypatch.setattr(onnx_reranker, "_require_redis", lambda: None)
+    onnx_reranker._dispatch_lanes.clear()
