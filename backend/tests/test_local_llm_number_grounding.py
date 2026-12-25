@@ -88,6 +88,18 @@ def test_unsupported_numbers_are_reported(answer, expected):
         "Thane reported on 16 July 2026 [E6].",
         "ठाणे: १६ जुलै २०२६ [E6].",
         "Thane resolved ticket TKT-101 [E3].",
+        "Thane (61) outperforms Beed (88.4) [E1][E2].",
+        "Thane and Beed score 61 and 88.4 respectively [E1][E2].",
+        "Thane, ahead of Beed at 88.4, has 61 [E1][E2].",
+        "Thane leads Beed with 88.4 [E1][E2].",
+        "Thane laid pipe for 5 days [E6].",
+        "Thane laid 5 clinics [E6].",
+        "Thane opened thirteen clinics [E6].",
+        "Thane opened a dozen clinics [E6].",
+        "ठाण्यात पंचवीस गावे जोडली [E6].",
+        "Thane is stable [E2].",
+        "Thane risk is 0.82% [E5].",
+        "Thane risk is 28% [E5].",
     ],
 )
 def test_borrowed_or_invented_values_are_reported(answer):
@@ -106,6 +118,13 @@ def test_borrowed_or_invented_values_are_reported(answer):
         "Thane laid 5km of pipe on 15/07/2026 [E6].",
         "Thane laid five km of pipe on July 15, 2026 [E6].",
         "ठाण्यात १५ जुलै २०२६ रोजी ५ किमी काम झाले [E6].",
+        "Thane (88.4) outperforms Beed (61) [E1][E2].",
+        "88.4 in Thane compares with 61 in Beed [E1][E2].",
+        "Thane scores 88.4/100 [E1].",
+        "Thane scores 88.4 out of 100.",
+        "Thane risk is 82% [E5].",
+        "ठाणे (MH-04) में कम से कम 1,234 शिकायतें [E3].",
+        "Thane laid 5 kilometres of pipe [E6].",
         "Thane is one of the stable districts, and no one disputes this one [E1].",
     ],
 )
@@ -130,3 +149,19 @@ async def test_synthesize_brief_rejects_ungrounded_numbers(monkeypatch, score, a
 
     brief = await llc.LocalLLMClient().synthesize_brief(query="Thane score", evidence_pack=_pack())
     assert (brief is not None) is accepted
+
+
+@pytest.mark.parametrize(
+    ("shown", "claimed", "supported"),
+    [
+        (500000, "5 lakh", True),
+        (500000, "५ लाख", True),
+        ("₹2.5 crore released", "2.5 crore", True),
+        ("₹2.5 lakh released", "2.5 crore", False),
+        (600000, "5 lakh", False),
+    ],
+)
+def test_indian_scales_compare_by_value(shown, claimed, supported):
+    pack = EvidencePack()
+    pack.add_item(entity="Thane (MH-04)", metric="amount", value=shown)
+    assert (llc._ungrounded_numbers(f"Thane received {claimed} [E1].", ["E1"], pack) == []) is supported

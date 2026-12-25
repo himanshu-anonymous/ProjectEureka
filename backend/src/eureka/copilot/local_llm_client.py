@@ -11,7 +11,8 @@ from __future__ import annotations
 import json
 import logging
 import re
-from typing import Any, Dict, FrozenSet, List, NamedTuple, Optional, Tuple, Union
+import unicodedata
+from typing import Any, Dict, FrozenSet, Iterable, List, NamedTuple, Optional, Set, Tuple, Union
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -109,9 +110,18 @@ _NUMBER_WORDS = {
         9: "nine नऊ नौ",
         10: "ten दहा दस",
         11: "eleven अकरा ग्यारह",
-        12: "twelve बारा बारह",
+        1.5: "दीड डेढ़",
+        2.5: "अडीच ढाई",
+        12: "twelve dozen बारा बारह डझन दर्जन",
+        13: "thirteen तेरा तेरह",
+        14: "fourteen चौदा चौदह",
         15: "fifteen पंधरा पंद्रह",
+        16: "sixteen सोळा सोलह",
+        17: "seventeen सतरा सत्रह",
+        18: "eighteen अठरा अठारह",
+        19: "nineteen एकोणीस उन्नीस",
         20: "twenty वीस बीस",
+        25: "पंचवीस पच्चीस",
         30: "thirty तीस",
         40: "forty चाळीस चालीस",
         50: "fifty पन्नास पचास",
@@ -121,21 +131,43 @@ _NUMBER_WORDS = {
         90: "ninety नव्वद नब्बे",
         100: "hundred शंभर सौ",
         1000: "thousand हजार हज़ार",
-        100_000: "lakh लाख",
+        100_000: "lakh lakhs लाख",
         1_000_000: "million",
-        10_000_000: "crore कोटी करोड़",
+        10_000_000: "crore crores कोटी करोड़",
+    }.items()
+    for word in unicodedata.normalize("NFC", words).split()
+}
+_SCALES = {word: value for word, value in _NUMBER_WORDS.items() if value >= 100}
+_NUMBER_WORDS["one"] = 1
+_COUNTABLE = r"\s+(?:(?:open|active|new|pending)\s+)?(?:tickets?|alerts?|rumou?rs?|complaints?|grievances?|events?|cases?|incidents?)\b"
+_UNITS = {
+    word: unit
+    for unit, words in {
+        "%": r"% percent per\s?cent टक्के प्रतिशत",
+        "km": r"km kms kilomet(?:re|er)s? किमी कि\.मी\. किलोमीटर",
+        "day": r"days? दिवस दिन",
+        "hour": r"h hrs? hours? तास घंटे",
     }.items()
     for word in words.split()
 }
-_NUMBER_WORDS["one"] = 1
-_COUNTABLE = r"\s+(?:(?:open|active|new|pending)\s+)?(?:tickets?|alerts?|rumou?rs?|complaints?|grievances?|events?|cases?|incidents?)\b"
+_UNIT_RE = re.compile(
+    "|".join(rf"(?P<u{i}>{word}(?![\w\u0900-\u097F]))" for i, word in enumerate(_UNITS)), re.IGNORECASE
+)
+_UNIT_NAMES = list(_UNITS.values())
+
+
+def _any_word(words: Iterable[str]) -> str:
+    return "|".join(sorted(words, key=len, reverse=True))
+
+
 _NUMBER_RE = re.compile(
-    r"(?<!\w)(?:(?P<identifier>[^\W\d_][\w-]*\d[\w-]*)"
-    r"|(?P<sign>[-−])?(?P<digits>\d+(?:\.\d+)?)(?P<unit>[^\W\d_]*))"
-    rf"|{_NOT_IN_WORD}(?P<word>one(?={_COUNTABLE})|"
-    rf"{'|'.join(sorted(_NUMBER_WORDS.keys() - {'one'}, key=len, reverse=True))}){_WORD_END}",
+    r"(?<!\w)(?:(?P<identifier>[^\W\d_][\w-]*\d[\w-]*)|(?P<sign>[-−])?(?P<digits>\d+(?:\.\d+)?))"
+    rf"(?:\s*(?P<scale>{_any_word(_SCALES)}){_WORD_END})?"
+    rf"|{_NOT_IN_WORD}(?P<word>one(?={_COUNTABLE})|{_any_word(_NUMBER_WORDS.keys() - {'one'})}){_WORD_END}"
+    rf"(?:\s+(?P<word_scale>{_any_word(_SCALES)}){_WORD_END})?",
     re.IGNORECASE,
 )
+_OUT_OF_HUNDRED_RE = re.compile(rf"(?<=\d)\s*(?:/|out of)\s*100(?!\.?\d)(?!{_COUNTABLE})", re.IGNORECASE)
 
 _APPROXIMATE_RE = re.compile(
     r"(?:about|around|nearly|almost|approximately|roughly|सुमारे|जवळपास|अंदाजे|लगभग|करीब|~)\s*$", re.IGNORECASE
@@ -148,80 +180,147 @@ _DECREASE_BEFORE_RE = re.compile(rf"{_NOT_IN_WORD}{_DECREASE}(?:\s+(?:\S+\s+){{0
 _DECREASE_AFTER_RE = re.compile(r"\s*(?:\S+\s+){0,2}(?:घट|घस|कमी|गिर|कम(?:\s|$))")
 
 _SENTENCE_RE = re.compile(r"(?<=[.!?।])\s+(?!\[\s*E\d)|\n+", re.IGNORECASE)
+_AT_LEAST_RE = re.compile(r"(?:कम से कम|कमीत कमी)\s*$")
+_RESPECTIVE_RE = re.compile(r"respectively|अनुक्रमे|क्रमशः|\d\S*\s*(?:,|and|आणि|और|व)\s*\d", re.IGNORECASE)
 _CLAUSE_RE = re.compile(r"[,;]\s+|\s(?:and|while|whereas|but|आणि|तर|और|जबकि)\s", re.IGNORECASE)
 _CHIP_RE = re.compile(r"\[\s*E\d+(?:[\s,;]+E\d+)*\s*\]", re.IGNORECASE)
 
 
 class _Quantity(NamedTuple):
-    value: Union[float, str]  # dates and identifiers such as TKT-101 stay text
-    tolerance: float
-    unit: str
-    before: str
-    after: str
+    value: Union[float, str]  # identifiers such as TKT-101 and dates stay text
+    tolerance: float = 0
+    unit: str = ""
+    before: str = ""
+    after: str = ""
+    is_date: bool = False
 
 
 def _inline_ids(text: str) -> List[str]:
     return re.findall(r"\bE\d+\b", " ".join(_CHIP_RE.findall(text)).upper())
 
 
-def _quantities(text: str) -> List[_Quantity]:
-    """Read every date, number, number word and numbered identifier in the text."""
-    text = _MH_CODE_RE.sub("", _CHIP_RE.sub("", normalize_numerals(text)))
-    found: List[_Quantity] = []
+def _unit(text: str) -> str:
+    match = _UNIT_RE.match(text.lstrip(" -"))
+    return _UNIT_NAMES[int(match.lastgroup[1:])] if match and match.lastgroup else ""
+
+
+def _take_dates(text: str) -> Tuple[str, List[_Quantity]]:
+    """Return the text without citation chips and dates, and the dates it held."""
+    text = _CHIP_RE.sub("", unicodedata.normalize("NFC", normalize_numerals(text)))
+    dates: List[_Quantity] = []
 
     def _take_date(match: "re.Match[str]") -> str:
         month = match["month"].lower()
         year = match["year"] or "????"
-        found.append(_Quantity(f"{year}-{int(_MONTHS.get(month, month)):02d}-{int(match['day']):02d}", 0, "", "", ""))
+        dates.append(
+            _Quantity(f"{year}-{int(_MONTHS.get(month, month)):02d}-{int(match['day']):02d}", is_date=True)
+        )
         return " "
 
     for date_re in _DATE_RES:
         text = date_re.sub(_take_date, text)
+    return _OUT_OF_HUNDRED_RE.sub("", text), dates
 
+
+def _quantities(text: str) -> List[_Quantity]:
+    """Read every date, number, number word and numbered identifier in the text."""
+    text, found = _take_dates(text)
     for match in _NUMBER_RE.finditer(text):
         before, after = text[: match.start()], text[match.end() :]
         if match["identifier"]:
-            found.append(_Quantity(match["identifier"].lower(), 0, "", before, after))
+            if not _MH_CODE_RE.fullmatch(match["identifier"]):
+                found.append(_Quantity(match["identifier"].lower(), before=before, after=after))
             continue
         if match["word"]:
             value, decimals = float(_NUMBER_WORDS[match["word"].lower()]), 0
         else:
             value, decimals = float(match["digits"]), len(match["digits"].partition(".")[2])
-        if match["sign"] or _DECREASE_BEFORE_RE.search(before) or _DECREASE_AFTER_RE.match(after):
+        scale = _SCALES.get((match["scale"] or match["word_scale"] or "").lower(), 1)
+        decreased = _DECREASE_BEFORE_RE.search(before) and not _AT_LEAST_RE.search(before)
+        if match["sign"] or decreased or _DECREASE_AFTER_RE.match(after):
             value = -value
         rounded = decimals or _APPROXIMATE_RE.search(before)
         tolerance = (0.5 * 10**-decimals if rounded else 0) + 1e-9
-        found.append(_Quantity(value, tolerance, match["unit"] or "", before, after))
+        found.append(_Quantity(value * scale, tolerance * scale, _unit(after), before, after))
     return found
 
 
-def _by_district(text: str, districts: FrozenSet[str] = frozenset()) -> List[Tuple[str, FrozenSet[str], str]]:
-    """Split text into (sentence, districts, clause); unnamed parts inherit the last district."""
-    parts = []
+_Part = Tuple[str, FrozenSet[str], List[_Quantity]]
+
+
+def _pair_by_order(sentence: str, quantities: List[_Quantity]) -> Optional[List[str]]:
+    """Give each number its own district when the wording makes the order unambiguous."""
+    order, codes, start = "", [], 0
+    text, _ = _take_dates(sentence)
+    for quantity in [*quantities, None]:
+        end = len(text) - len(quantity.after) if quantity else len(text)
+        for fragment in re.split(rf"{_CLAUSE_RE.pattern}|[()/:]", text[start:end], flags=re.IGNORECASE):
+            named = _extract_district_mentions(fragment)
+            if len(named) > 1:
+                return None
+            if named and not named <= set(codes):
+                codes.extend(named)
+                order += "D"
+        if quantity is not None:
+            order += "Q"
+        start = end
+    count = len(codes)
+    listed = order == "D" * count + "Q" * count and _RESPECTIVE_RE.search(text)
+    return codes if order in ("DQ" * count, "QD" * count) or listed else None
+
+
+def _by_district(text: str, districts: FrozenSet[str] = frozenset()) -> List[_Part]:
+    """Split text into (sentence, districts, quantities); unnamed parts inherit the last district."""
+    parts: List[_Part] = []
     for sentence in _SENTENCE_RE.split(text):
+        named = frozenset(_extract_district_mentions(sentence))
+        quantities = _quantities(sentence)
+        numbers = [quantity for quantity in quantities if not quantity.is_date]
+        districts = named or districts
+        if len(named) < 2 or not numbers:
+            parts.append((sentence, districts, quantities))
+            continue
+
+        parts.append((sentence, named, [quantity for quantity in quantities if quantity.is_date]))
         clauses = _CLAUSE_RE.split(sentence)
-        named = [frozenset(_extract_district_mentions(clause)) for clause in clauses]
-        # Clauses pair numbers with districts only when each names one district and a number.
-        if len(set(filter(None, named))) > 1 and named[0] and all(
-            len(names) == 1 and _quantities(clause) for names, clause in zip(named, clauses) if names
-        ):
-            for names, clause in zip(named, clauses):
-                districts = names or districts
-                parts.append((sentence, districts, clause))
+        owners = [frozenset(_extract_district_mentions(clause)) for clause in clauses]
+        clause_numbers = [[q for q in _quantities(clause) if not q.is_date] for clause in clauses]
+        if owners[0] and all(len(names) == 1 and found for names, found in zip(owners, clause_numbers) if names):
+            owner = owners[0]
+            for names, found in zip(owners, clause_numbers):
+                owner = names or owner
+                parts.append((sentence, owner, found))
+            continue
+        codes = _pair_by_order(sentence, numbers)
+        if codes:
+            parts.extend((sentence, frozenset({code}), [number]) for code, number in zip(codes, numbers))
         else:
-            districts = frozenset().union(*named) or districts
-            parts.append((sentence, districts, sentence))
+            parts.append((sentence, named, numbers))
     return parts
 
 
-def _supports(claimed: _Quantity, shown: _Quantity) -> bool:
+def _supports(claimed: _Quantity, shown: _Quantity, metric_unit: Optional[str]) -> bool:
+    """Compare one claimed quantity with one shown; metric_unit is set only for bare numeric values."""
     if isinstance(claimed.value, str) or isinstance(shown.value, str):
         if claimed.value == shown.value:
             return True
         return str(claimed.value).startswith("????") and str(claimed.value)[4:] == str(shown.value)[4:]
-    if shown.unit and not (claimed.unit or claimed.after.lstrip(" -")).lower().startswith(shown.unit[0].lower()):
+    difference = abs(claimed.value - shown.value)
+    if metric_unit is not None:
+        if claimed.unit == "%" and metric_unit != "%" and abs(shown.value) <= 1:
+            difference = abs(claimed.value - shown.value * 100)
+        elif claimed.unit not in ("", "%", metric_unit):
+            return False
+    elif claimed.unit != shown.unit:
         return False
-    return abs(claimed.value - shown.value) <= claimed.tolerance
+    return difference <= claimed.tolerance
+
+
+def _metric_unit(item: EvidenceItem) -> Optional[str]:
+    if isinstance(item.value, bool) or not isinstance(item.value, (int, float)):
+        return None
+    words = (item.metric or "").lower().split("_")
+    return "%" if "pct" in words else next(filter(None, map(_unit, words)), "")
 
 
 def _named_metrics(claimed: _Quantity, items: List[EvidenceItem]) -> List[EvidenceItem]:
@@ -237,33 +336,57 @@ def _named_metrics(claimed: _Quantity, items: List[EvidenceItem]) -> List[Eviden
     return beside or items
 
 
+def _cited_in(sentence: str, cited: List[EvidenceItem]) -> List[EvidenceItem]:
+    inline = _inline_ids(sentence)
+    return [item for item in cited if not inline or item.id in inline]
+
+
+def _same_district(claimed: _Quantity, districts: FrozenSet[str], owners: FrozenSet[str]) -> bool:
+    if not districts or not owners:
+        return True
+    if claimed.is_date:
+        return bool(owners & districts)
+    # A number tied to several districts at once cannot be attributed to any of them.
+    return len(districts) == 1 and owners == districts
+
+
 def bind_numbers(answer: str, cited_ids: List[str], evidence_pack: EvidencePack) -> List[Dict[str, Any]]:
     """Match each quantity in the answer to a cited item for the same district.
 
     Only the entity, metric and value count, because the prompt shows the model nothing
-    else from an item. Unsupported quantities get ``evidence: None``.
+    else from an item. Unsupported quantities, and districts the cited items do not cover,
+    get ``evidence: None``.
     """
     cited = [item for item in evidence_pack.items if item.id in cited_ids]
-    shown: Dict[str, List[Tuple[FrozenSet[str], List[_Quantity]]]] = {}
+    shown: Dict[str, List[Tuple[FrozenSet[str], List[_Quantity], Optional[str]]]] = {}
+    covered: Dict[str, Set[str]] = {}
     for item in cited:
         home = frozenset(_extract_district_mentions(item.entity) or _extract_district_mentions(item.source_id))
         label = f"{item.entity} {(item.metric or '').replace('_', ' ')}"
-        shown[item.id] = [(home, _quantities(label))] + [
-            (districts, _quantities(clause)) for _, districts, clause in _by_district(str(item.value), home)
-        ]
+        parts = _by_district(str(item.value), home)
+        shown[item.id] = [(home, _quantities(label), None)]
+        shown[item.id] += [(owners, quantities, _metric_unit(item)) for _, owners, quantities in parts]
+        covered[item.id] = _extract_district_mentions(f"{item.entity} {item.source_id}").union(
+            *(owners for _, owners, _ in parts)
+        )
 
-    bound = []
-    for sentence, districts, clause in _by_district(answer):
-        inline = _inline_ids(sentence)
-        items = [item for item in cited if not inline or item.id in inline]
-        for claimed in _quantities(clause):
+    bound: List[Dict[str, Any]] = []
+    for sentence in _SENTENCE_RE.split(answer):
+        items = _cited_in(sentence, cited)
+        if all(covered[item.id] for item in items):
+            foreign = _extract_district_mentions(sentence).difference(*(covered[item.id] for item in items))
+            bound.extend({"value": code, "evidence": None} for code in sorted(foreign))
+
+    for sentence, districts, quantities in _by_district(answer):
+        items = _cited_in(sentence, cited)
+        for claimed in quantities:
             evidence_id = next(
                 (
                     item.id
                     for item in _named_metrics(claimed, items)
-                    for owners, quantities in shown[item.id]
-                    if (not districts or not owners or owners & districts)
-                    and any(_supports(claimed, quantity) for quantity in quantities)
+                    for owners, found, metric_unit in shown[item.id]
+                    if _same_district(claimed, districts, owners)
+                    and any(_supports(claimed, quantity, metric_unit) for quantity in found)
                 ),
                 None,
             )
