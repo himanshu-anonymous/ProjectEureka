@@ -1,0 +1,119 @@
+"""Router-level grounding: citations, confidence, evidence payload, scope and event-loop safety."""
+
+import json
+import re
+import uuid
+
+import httpx
+import pytest
+
+from eureka.api.auth import TokenData
+from eureka.copilot import local_llm_client as llc
+from eureka.copilot import router as copilot_router
+from eureka.copilot.config import CopilotSettings
+from eureka.copilot.evidence import EvidencePack
+from eureka.models.enums import UserRole
+
+ADMIN = TokenData(username="dg_admin", role=UserRole.DG_STATE_ADMIN)
+COLLECTOR = TokenData(username="collector", role=UserRole.DISTRICT_COLLECTOR, district_code="MH-03")
+RAG_QUERY = "What is the status of rural water pipeline augmentation?"
+ANOMALY_QUERY = "Show the sentiment drop anomaly in Palghar"
+
+
+@pytest.fixture(autouse=True)
+def offline_router(monkeypatch):
+    settings = CopilotSettings(
+        COPILOT_ENABLED=True,
+        COPILOT_UI_ENGINE="deterministic",
+        COPILOT_MEMORY_ENABLED=False,
+        COPILOT_LOCAL_LLM_URL="http://llm/v1",
+        OPENUI_COPILOT_GEMINI_API_KEY=None,
+    )
+
+    async def no_audit(**_kwargs):
+        return uuid.uuid4()
+
+    monkeypatch.setattr(copilot_router, "get_copilot_settings", lambda: settings)
+    monkeypatch.setattr(llc, "get_copilot_settings", lambda: settings)
+    monkeypatch.setattr(copilot_router, "record_agent_run", no_audit)
+    monkeypatch.setattr(copilot_router, "get_subgraph_context", lambda *_a, **_k: None)
+
+
+def _hit(source_id, district="MH-03", title="Water supply", snippet="Palghar water supply review.", **extra):
+    return {
+        "source_type": "hybrid_text_retrieval",
+        "source_id": source_id,
+        "district_code": district,
+        "title": title,
+        "snippet": snippet,
+        "text": snippet,
+        **extra,
+    }
+
+
+def _use_hits(monkeypatch, *hits):
+    monkeypatch.setattr(copilot_router, "hybrid_retrieve", lambda *_a, **_k: {"hits": list(hits)})
+
+
+def _use_brief(monkeypatch, **brief):
+    content = json.dumps({"abstained": False, **brief})
+    transport = httpx.MockTransport(
+        lambda _request: httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+    )
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(llc.httpx, "AsyncClient", lambda **_kwargs: real_client(transport=transport))
+
+
+async def _ask(query, user):
+    request = copilot_router.CopilotQueryRequest(query=query, language="en")
+    response = await copilot_router.copilot_query(request, current_user=user)
+    stream = "".join([event async for event in response.body_iterator])
+    return stream, json.loads(re.findall(r"event: done\ndata: (\{.*\})", stream)[-1])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("answer", "cited_ids", "accepted"),
+    [
+        ("Palghar is stable [E1].", ["E1"], True),
+        ("Palghar is stable.", ["E1"], True),
+        ("Palghar is stable [E1, E2].", ["E1", "E2"], True),
+        ("Palghar is stable [E1].", ["E1", "E99"], False),
+        ("Palghar is stable [E2].", ["E1"], False),
+        ("Palghar is stable [E1].", ["E1", "E2"], False),
+        ("Palghar is stable [E1].", [], False),
+    ],
+)
+async def test_brief_citations_must_exist_and_agree(monkeypatch, answer, cited_ids, accepted):
+    pack = EvidencePack()
+    pack.add_item(entity="Palghar (MH-03)", metric="status", value="stable")
+    pack.add_item(entity="Palghar (MH-03)", metric="level", value="low")
+    _use_brief(monkeypatch, answer=answer, cited_ids=cited_ids)
+
+    brief = await llc.LocalLLMClient().synthesize_brief(query="status", evidence_pack=pack)
+    assert (brief is not None) is accepted
+
+
+@pytest.mark.asyncio
+async def test_brief_without_evidence_is_rejected(monkeypatch):
+    _use_brief(monkeypatch, answer="Palghar is stable.", cited_ids=[])
+    assert await llc.LocalLLMClient().synthesize_brief(query="status", evidence_pack=EvidencePack()) is None
+
+
+def test_extending_a_pack_keeps_ids_unique():
+    pack, other = EvidencePack(), EvidencePack()
+    pack.add_item(entity="Palghar (MH-03)")
+    other.add_item(entity="Thane (MH-04)")
+    pack.extend(other.items)
+    assert [(it.id, it.entity) for it in pack.items] == [("E1", "Palghar (MH-03)"), ("E2", "Thane (MH-04)")]
+    assert other.items[0].id == "E1"
+
+
+@pytest.mark.asyncio
+async def test_abstained_brief_text_never_reaches_the_officer(monkeypatch):
+    _use_hits(monkeypatch, _hit("a"))
+    _use_brief(monkeypatch, answer="Palghar scores 95.2 [E9].", cited_ids=[], abstained=True)
+    stream, done = await _ask(RAG_QUERY, ADMIN)
+    assert done["abstained"] is True
+    assert done["what_is_missing"]
+    assert "95.2" not in stream

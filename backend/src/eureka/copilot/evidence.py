@@ -8,7 +8,7 @@ MANDATORY RULES:
 3. Every claim and every number generated in response must cite valid evidence IDs from this pack.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 from pydantic import BaseModel, Field
 
 
@@ -58,6 +58,11 @@ class EvidencePack(BaseModel):
         )
         self.items.append(item)
         return ev_id
+
+    def extend(self, items: Iterable[EvidenceItem]) -> None:
+        """Append items from another pack under this pack's own sequential IDs."""
+        for item in items:
+            self.items.append(item.model_copy(update={"id": f"E{len(self.items) + 1}"}))
 
     def get(self, evidence_id: str) -> Optional[EvidenceItem]:
         for it in self.items:

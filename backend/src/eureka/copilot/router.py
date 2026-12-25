@@ -578,18 +578,7 @@ async def copilot_query(
                     evidence_pack = build_evidence_pack_from_tool_data(primary_tool, primary_res, scope=principal.role)
                     for sp in spillover_results:
                         sp_pack = build_evidence_pack_from_tool_data("graph_spillover_analysis", sp, scope=principal.role)
-                        for it in sp_pack.items:
-                            evidence_pack.add_item(
-                                entity=it.entity,
-                                metric=it.metric,
-                                value=it.value,
-                                source_table=it.source_table,
-                                source_id=it.source_id,
-                                as_of=it.as_of,
-                                source_status=it.source_status,
-                                source_url=it.source_url,
-                                raw_data=it.raw_data,
-                            )
+                        evidence_pack.extend(sp_pack.items)
                     if isinstance(hybrid_res, dict):
                         merge_hybrid_hits_into_evidence_pack(evidence_pack, hybrid_res, max_items=10)
 
@@ -992,8 +981,7 @@ async def copilot_query(
                         merge_hybrid_hits_into_evidence_pack(evidence_pack, t_data, max_items=10)
                     else:
                         sub_pack = build_evidence_pack_from_tool_data(t_name, t_data, scope=principal.role)
-                        for it in sub_pack.items:
-                            evidence_pack.items.append(it)
+                        evidence_pack.extend(sub_pack.items)
 
                 # Phase 2: Merge Subgraph Context into EvidencePack under token budget
                 try:
@@ -1071,8 +1059,6 @@ async def copilot_query(
                         local_llm_used = True
                         if local_brief.abstained:
                             ver_result = _claim_verifier._build_empty_pack_abstention(lang, user_query)
-                            if local_brief.answer:
-                                ver_result.what_is_missing = [local_brief.answer]
                             fallback_used = True
                         else:
                             ver_result = VerificationResult(

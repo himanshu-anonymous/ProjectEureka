@@ -372,14 +372,12 @@ class LocalLLMClient:
             parsed = _extract_json_payload(content)
             brief = NirdeshakBrief.model_validate(parsed)
 
-            valid_ids = {it.id.upper(): it.id for it in evidence_pack.items}
-            brief.cited_ids = [valid_ids[cid] for cid in brief.cited_ids if cid in valid_ids]
-            if not brief.abstained and evidence_pack.items and not brief.cited_ids:
-                logger.warning(
-                    "Local LLM NirdeshakBrief lacked any valid EvidencePack citations; falling back."
-                )
-                return None
             if not brief.abstained:
+                declared, inline = set(brief.cited_ids), set(_inline_ids(brief.answer))
+                known = {it.id for it in evidence_pack.items}
+                if not declared or not declared <= known or (inline and inline != declared):
+                    logger.warning("Local LLM brief citations were missing, unknown or inconsistent; falling back.")
+                    return None
                 ungrounded = _ungrounded_numbers(brief.answer, brief.cited_ids, evidence_pack)
                 if ungrounded:
                     logger.warning(
