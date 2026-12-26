@@ -19,9 +19,6 @@ from eureka.core.database import sync_db_context
 from eureka.core.reference_data import DISTRICTS
 from eureka.copilot.tools import (
     CopilotPrincipal,
-    DIVISION_DISTRICT_MAP,
-    normalize_district_code,
-    verify_district_authorization,
     get_source_status,
     build_tool_response,
 )
@@ -112,11 +109,18 @@ def tool_search_media_and_text(
     now_utc = datetime.now(timezone.utc)
     as_of = now_utc.isoformat()
     status = get_source_status()
-    role = principal.role.lower()
+    from eureka.copilot.hybrid_retriever import resolve_allowed_districts
 
-    # 1. Mandatory Scope Filtering (District, Division, Date)
-    target_district: Optional[str] = None
-    target_districts: Optional[List[str]] = None
+    target_districts, scope_error = resolve_allowed_districts(
+        principal, district_code=args.district_code, division=args.division
+    )
+    if scope_error:
+        return {
+            "error": "PERMISSION_DENIED",
+            "message": scope_error,
+            "as_of": as_of,
+            "source_status": "unavailable",
+        }
 
     # (a) Date scoping: detect time-phrase or lookback window
     time_window = parse_time_phrase(args.query, reference_date=now_utc)
@@ -127,60 +131,6 @@ def tool_search_media_and_text(
         days = min(max(args.days or 30, 1), 365)
         start_date = now_utc - timedelta(days=days)
         end_date = now_utc
-
-    # (b) Role-based scope enforcement
-    if any(k in role for k in ["collector", "dio_desk", "dio"]):
-        # Must only see their assigned district
-        target_district = principal.district_code
-        if not target_district:
-            return {
-                "error": "PERMISSION_DENIED",
-                "message": "District-scoped officer is missing an assigned district.",
-                "as_of": as_of,
-                "source_status": "unavailable",
-            }
-        target_district = normalize_district_code(target_district)
-        if args.district_code:
-            norm_req = normalize_district_code(args.district_code)
-            if norm_req != target_district:
-                return {
-                    "error": "PERMISSION_DENIED",
-                    "message": f"Officer in district '{target_district}' cannot search content in '{norm_req}'.",
-                    "as_of": as_of,
-                    "source_status": "unavailable",
-                }
-        target_districts = [target_district] if target_district else []
-
-    elif "division" in role or principal.division or "director_konkan" in role:
-        user_div = principal.division or "Konkan"
-        allowed = DIVISION_DISTRICT_MAP.get(user_div, [])
-        if args.district_code:
-            norm_req = normalize_district_code(args.district_code)
-            if norm_req not in allowed:
-                return {
-                    "error": "PERMISSION_DENIED",
-                    "message": f"Division Head for '{user_div}' cannot search district '{norm_req}'.",
-                    "as_of": as_of,
-                    "source_status": "unavailable",
-                }
-            target_districts = [norm_req]
-        else:
-            target_districts = allowed
-
-    elif any(k in role for k in ["admin", "observer", "dg_admin", "director general", "state_director"]):
-        # State Admin / Statewide observer
-        if args.district_code:
-            norm_code = normalize_district_code(args.district_code)
-            target_districts = [norm_code] if norm_code else None
-        elif args.division:
-            target_districts = DIVISION_DISTRICT_MAP.get(args.division)
-    else:
-        return {
-            "error": "PERMISSION_DENIED",
-            "message": "Unrecognized role clearance.",
-            "as_of": as_of,
-            "source_status": "unavailable",
-        }
 
     # 2. Extract Query Keywords (stripping punctuation and stop words)
     raw_query = args.query.strip()
@@ -220,8 +170,11 @@ def tool_search_media_and_text(
                     "district_code": hit["district_code"],
                     "score": float(hit.get("score", 0.0)),
                 })
-            status = "live"
+            if candidate_snippets:
+                status = "live"
         except Exception:
+            candidate_snippets.clear()
+            seen_keys.clear()
             logger.exception("Patched verified evidence search failed; continuing with hybrid_retrieve.")
 
     if not db_patched or dense_patched:
@@ -238,6 +191,8 @@ def tool_search_media_and_text(
                 use_celery_reranker=False,
             )
             if isinstance(hyb, dict) and not hyb.get("error"):
+                # Keep completed verified results separate until the whole batch is valid.
+                hybrid_snippets = []
                 for hit in hyb.get("hits", []):
                     src_tbl = str(hit.get("source_type") or hit.get("source_table") or "canonical_events")
                     src_id = str(hit.get("source_id") or "")
@@ -245,7 +200,7 @@ def tool_search_media_and_text(
                     if key in seen_keys:
                         continue
                     seen_keys.add(key)
-                    candidate_snippets.append({
+                    hybrid_snippets.append({
                         "source_table": src_tbl,
                         "source_id": src_id,
                         "date": hit.get("as_of") or as_of,
@@ -257,7 +212,8 @@ def tool_search_media_and_text(
                         "channels": hit.get("channels", []),
                         "rrf_score": hit.get("rrf_score"),
                     })
-                if candidate_snippets:
+                if hybrid_snippets:
+                    candidate_snippets.extend(hybrid_snippets)
                     status = "live"
         except Exception:
             logger.debug("3-way hybrid_retrieve unavailable; falling back to bounded PostgreSQL lexical search.")
@@ -323,6 +279,8 @@ def tool_search_media_and_text(
             status = "live"
         except Exception:
             logger.exception("Bounded PostgreSQL lexical search failed.")
+            # Rows from a failed database search are not demo evidence.
+            candidate_snippets.clear()
             status = "demo"
 
     # Sort candidates by score descending

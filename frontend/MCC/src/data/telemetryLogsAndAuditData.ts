@@ -88,32 +88,6 @@ export function generate100Logs(): LogItem[] {
   return logs;
 }
 
-let lastLogIndex = -1;
-
-export function generateNextLiveLog(counter: number): LogItem {
-  const now = new Date();
-  let nextIdx = Math.floor(Math.random() * LOG_TEMPLATES.length);
-  if (nextIdx === lastLogIndex) {
-    nextIdx = (nextIdx + 1) % LOG_TEMPLATES.length;
-  }
-  lastLogIndex = nextIdx;
-  const tmpl = LOG_TEMPLATES[nextIdx];
-  const ms = String(now.getMilliseconds()).padStart(3, '0');
-  const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(
-    2,
-    '0'
-  )}:${String(now.getSeconds()).padStart(2, '0')}.${ms}`;
-
-  return {
-    id: `LOG-${9000 + counter}`,
-    timestamp: timeStr,
-    level: tmpl.level,
-    module: tmpl.module,
-    thread: `worker-0${Math.floor(Math.random() * 8) + 1}`,
-    message: tmpl.msg,
-  };
-}
-
 const ACTORS = [
   { name: 'Dr. Arvind M. Gokhale', role: 'State DG, DGIPR Maharashtra', clearance: 'Level 1 - State DG', ip: '10.24.1.4' },
   { name: 'Rudresh Kumar Sawant', role: 'Divisional Deputy Director', clearance: 'Level 2 - Divisional Director', ip: '10.24.8.12' },
@@ -176,32 +150,4 @@ export function generate100Audits(): AuditItem[] {
   }
 
   return audits;
-}
-
-export function generateNextLiveAudit(counter: number): AuditItem {
-  const now = new Date();
-  const act = AUDIT_ACTIONS[Math.floor(Math.random() * AUDIT_ACTIONS.length)];
-  let actor = ACTORS[Math.floor(Math.random() * ACTORS.length)];
-  if (act.action.includes('Emergency Rebuttal') || act.action.includes('SLA Authorization')) {
-    const authorizedOfficers = ACTORS.filter(
-      (a) => a.clearance.startsWith('Level 1') || a.clearance.startsWith('Level 2') || a.clearance.startsWith('Level 3')
-    );
-    actor = authorizedOfficers[Math.floor(Math.random() * authorizedOfficers.length)];
-  }
-  const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(
-    2,
-    '0'
-  )}:${String(now.getSeconds()).padStart(2, '0')}`;
-
-  return {
-    id: `AUD-${900 + counter}`,
-    timestamp: timeStr,
-    actor: actor.name,
-    role: actor.role,
-    action: act.action,
-    module: act.module,
-    ip: actor.ip,
-    clearance: actor.clearance,
-    status: act.status,
-  };
 }

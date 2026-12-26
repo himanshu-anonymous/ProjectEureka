@@ -11,6 +11,7 @@ import {
   type DistrictGeometry,
 } from '@/data/maharashtraGeo.generated';
 import { useDashboardStore } from '@/stores/dashboardStore';
+import { displayValue } from '@/lib/displayValue';
 import { Language } from '@/types/dashboard';
 import { getDistrictName } from '@/lib/dataLocalization';
 
@@ -56,12 +57,12 @@ export const MaharashtraMapTopology: React.FC<MaharashtraMapTopologyProps> = ({
   const [activeDivisionFilter, setActiveDivisionFilter] = useState<string>('all');
 
   // Find CPI for a given district
-  const getDistrictCPI = (districtId: string): number => {
+  const getDistrictCPI = (districtId: string) => {
     const normalized = districtId === 'aurangabad' ? 'chhatrapati-sambhajinagar' : districtId;
     const found = districts.find(
       (d) => d.id === normalized || d.id === districtId || d.name.toLowerCase() === districtId.toLowerCase()
     );
-    return found ? found.cpi : 75;
+    return found?.cpi ?? null;
   };
 
   const activeDivNames = DIVISION_NAMES[language] || DIVISION_NAMES.en;
@@ -272,7 +273,7 @@ export const MaharashtraMapTopology: React.FC<MaharashtraMapTopologyProps> = ({
             <div className="font-bold text-gov-primary flex items-center justify-between gap-2">
               <span className="truncate">{activeDistrictName}</span>
               <span className="text-[11px] font-mono font-bold text-gov-accent shrink-0">
-                {activeDistrictCPI} CPI
+                CPI {displayValue(activeDistrictCPI, language)}
               </span>
             </div>
             <div className="text-[10px] text-slate-500 font-medium flex items-center gap-1.5">
@@ -281,10 +282,6 @@ export const MaharashtraMapTopology: React.FC<MaharashtraMapTopologyProps> = ({
             </div>
             <div className="text-[10px] text-slate-400 font-mono pt-1.5 border-t border-slate-100 flex items-center justify-between gap-3">
               <span className="truncate">{language === 'mr' ? 'डीआयओ पाहण्यासाठी क्लिक करा' : 'Click to inspect DIO'}</span>
-              <div className="flex items-center gap-1 shrink-0 text-emerald-600 font-semibold">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                <span>{language === 'mr' ? 'सक्रिय' : 'Active'}</span>
-              </div>
             </div>
           </div>
         )}

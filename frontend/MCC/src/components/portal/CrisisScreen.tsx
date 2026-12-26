@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { CoreOperationalSwitchDeck } from '@/components/commandCenter/CoreOperationalSwitchDeck';
 import { EmergencyAlert } from '@/components/zones/EmergencyAlert/EmergencyAlert';
 import { ActiveAlertsPanel } from '@/components/crisis/ActiveAlertsPanel';
@@ -8,6 +8,8 @@ import { RebuttalFeedbackWidget } from '@/components/crisis/RebuttalFeedbackWidg
 import { StgnnRiskForecastPanel } from '@/components/predictive/StgnnRiskForecastPanel';
 import { EnhancedMaharashtraGISMap } from '@/components/dashboard/EnhancedMaharashtraGISMap';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { getDistrictName } from '@/lib/dataLocalization';
 import {
@@ -38,7 +40,7 @@ interface RumorStepper {
   }[];
 }
 
-const INITIAL_RUMOR_STEPPERS: RumorStepper[] = [
+const SAMPLE_RUMOR_STEPPERS: RumorStepper[] = [
   {
     id: 'INC-2026-PALGHAR-01',
     district: 'Palghar',
@@ -87,10 +89,8 @@ const INITIAL_RUMOR_STEPPERS: RumorStepper[] = [
 ];
 
 export const CrisisScreen: React.FC = () => {
-  const { incidents, userRole, currentUser, language, setToast } = useDashboardStore();
-  const [rumorSteppers, setRumorSteppers] = useState<RumorStepper[]>(INITIAL_RUMOR_STEPPERS);
+  const { userRole, currentUser, language } = useDashboardStore();
   const [activeIncidentId, setActiveIncidentId] = useState('INC-2026-PALGHAR-01');
-  const [isSubmittingAction, setIsSubmittingAction] = useState(false);
 
   const isCollector = userRole === 'collector';
   const isOperator = userRole === 'dio_desk';
@@ -98,85 +98,6 @@ export const CrisisScreen: React.FC = () => {
   const canAuthorize = isCollector || isAdmin;
 
   const localizedDistrict = getDistrictName(currentUser?.district || 'Palghar', language);
-
-  // Live countdown timer ticking every second
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setRumorSteppers((prev) =>
-        prev.map((r) => ({
-          ...r,
-          timeRemainingSec: Math.max(0, r.timeRemainingSec - 1),
-        }))
-      );
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const formatHHMMSS = (totalSeconds: number) => {
-    const h = Math.floor(totalSeconds / 3600);
-    const m = Math.floor((totalSeconds % 3600) / 60);
-    const s = totalSeconds % 60;
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  };
-
-  const handleCollectorAction = async (action: 'authorize' | 'issue_advisory' | 'request_edits') => {
-    if (!canAuthorize) {
-      setToast({
-        type: 'error',
-        message:
-          language === 'mr'
-            ? 'परवानगी नाकारली: खंडन अधिकृत करण्यासाठी जिल्हाधिकारी किंवा राज्य प्रशासक आवश्यक.'
-            : 'Permission Denied: District Collector or State DG Admin clearance required.',
-      });
-      return;
-    }
-
-    setIsSubmittingAction(true);
-    try {
-      const res = await fetch(`/api/crisis/incidents/${activeIncidentId}/action`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action,
-          username: currentUser?.username || 'collector_palghar',
-        }),
-      });
-      const data = await res.json();
-
-      if (data.success) {
-        setToast({
-          type: 'success',
-          message: data.message,
-        });
-
-        // Update active stepper to Completed
-        setRumorSteppers((prev) =>
-          prev.map((r) => {
-            if (r.id === activeIncidentId) {
-              return {
-                ...r,
-                steps: r.steps.map((s) => ({ ...s, status: 'DONE' })),
-                urgency: 'ON TRACK',
-              };
-            }
-            return r;
-          })
-        );
-      } else {
-        setToast({
-          type: 'error',
-          message: data.message || 'Action failed.',
-        });
-      }
-    } catch {
-      setToast({
-        type: 'error',
-        message: 'Network error communicating with crisis API.',
-      });
-    } finally {
-      setIsSubmittingAction(false);
-    }
-  };
 
   const containmentDistricts = [
     { name: 'Thane', nameMr: 'ठाणे', rate: 100, count: '14 / 14', status: 'Optimal' },
@@ -217,7 +138,9 @@ export const CrisisScreen: React.FC = () => {
         </div>
 
         <span className="text-[11px] font-mono text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-md border border-emerald-200 font-bold">
-          {canAuthorize ? '● 1-Click Signing Ready' : '○ Draft Mode'}
+          {canAuthorize
+            ? (language === 'mr' ? 'मंजुरी अधिकार' : 'Can authorize')
+            : (language === 'mr' ? 'केवळ मसुदा' : 'Draft only')}
         </span>
       </div>
 
@@ -231,20 +154,17 @@ export const CrisisScreen: React.FC = () => {
                 <ShieldExclamationIcon className="w-4 h-4 text-rose-600 shrink-0" />
                 <span>
                   {language === 'mr'
-                    ? 'प्रलंबित अफवा • थेट ९०-मिनिट एसएलए'
-                    : 'Pending Rumors · Live 90-Minute SLA'}
+                    ? 'प्रलंबित अफवा • ९०-मिनिट एसएलए'
+                    : 'Pending Rumors · 90-Minute SLA'}
                 </span>
               </h3>
             </div>
-            <span className="text-xs font-mono px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-semibold">
-              3 Open Tickets
-            </span>
+            <SampleDataBadge />
           </div>
 
           <div className="space-y-4">
-            {rumorSteppers.map((rumor) => {
+            {SAMPLE_RUMOR_STEPPERS.map((rumor) => {
               const isSelected = activeIncidentId === rumor.id;
-              const formattedTime = formatHHMMSS(rumor.timeRemainingSec);
 
               return (
                 <div
@@ -279,7 +199,7 @@ export const CrisisScreen: React.FC = () => {
                         }`}
                       >
                         <ClockIcon className="w-3.5 h-3.5 shrink-0" />
-                        {formattedTime}
+                        {Math.round(rumor.timeRemainingSec / 60)} {language === 'mr' ? 'मि.' : 'min'}
                       </span>
                     </div>
                   </div>
@@ -336,7 +256,7 @@ export const CrisisScreen: React.FC = () => {
                 {language === 'mr' ? 'एकूण विभाग यश: ९३.२%' : 'Overall Division Rate: 93.2%'}
               </p>
             </div>
-            <span className="text-2xl font-black font-mono text-emerald-600">93.2%</span>
+            <SampleDataBadge />
           </div>
 
           <div className="space-y-3">
@@ -390,7 +310,7 @@ export const CrisisScreen: React.FC = () => {
             <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
               {language === 'mr' ? 'दैनंदिन माध्यम कृती प्रवाह (१३ ऑक्टो)' : 'Daily Activity Stream (13 Oct 2026)'}
             </h3>
-            <span className="text-[11px] font-mono text-slate-500">5 Key Sectors</span>
+            <SampleDataBadge />
           </div>
 
           <div className="overflow-x-auto">
@@ -469,9 +389,7 @@ export const CrisisScreen: React.FC = () => {
               </p>
             </div>
             {canAuthorize ? (
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
-                Clearance Verified
-              </span>
+              <SampleDataBadge />
             ) : (
               <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-semibold flex items-center gap-1">
                 <LockClosedIcon className="w-3 h-3" />
@@ -495,50 +413,22 @@ export const CrisisScreen: React.FC = () => {
             {/* 3 Decision Action Buttons */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
               {/* Button 1: Authorize Rebuttal */}
-              <button
-                type="button"
-                disabled={!canAuthorize || isSubmittingAction}
-                onClick={() => handleCollectorAction('authorize')}
-                className={`px-3 py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 shadow-2xs transition-all cursor-pointer ${
-                  canAuthorize
-                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                    : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
-                }`}
-                title={canAuthorize ? 'Sign and dispatch rebuttal' : 'Collector clearance required'}
-              >
+              <NotConnectedButton className="px-3 py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 bg-emerald-600 text-white">
                 <CheckCircleIcon className="w-4 h-4 shrink-0" />
                 <span>{language === 'mr' ? 'खंडन मंजूर करा' : 'Authorize Rebuttal'}</span>
-              </button>
+              </NotConnectedButton>
 
               {/* Button 2: Issue Press Advisory */}
-              <button
-                type="button"
-                disabled={!canAuthorize || isSubmittingAction}
-                onClick={() => handleCollectorAction('issue_advisory')}
-                className={`px-3 py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 shadow-2xs transition-all cursor-pointer ${
-                  canAuthorize
-                    ? 'bg-blue-600 hover:bg-blue-700 text-white'
-                    : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
-                }`}
-              >
+              <NotConnectedButton className="px-3 py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 bg-blue-600 text-white">
                 <MegaphoneIcon className="w-4 h-4 shrink-0" />
                 <span>{language === 'mr' ? 'माध्यम सूचना' : 'Issue Advisory'}</span>
-              </button>
+              </NotConnectedButton>
 
               {/* Button 3: Return to DIO for edits */}
-              <button
-                type="button"
-                disabled={!canAuthorize || isSubmittingAction}
-                onClick={() => handleCollectorAction('request_edits')}
-                className={`px-3 py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 shadow-2xs transition-all cursor-pointer ${
-                  canAuthorize
-                    ? 'bg-amber-600 hover:bg-amber-700 text-white'
-                    : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
-                }`}
-              >
+              <NotConnectedButton className="px-3 py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 bg-amber-600 text-white">
                 <ArrowUturnLeftIcon className="w-4 h-4 shrink-0" />
                 <span>{language === 'mr' ? 'सुधारणा पाठवा' : 'Request Edits'}</span>
-              </button>
+              </NotConnectedButton>
             </div>
 
             {!canAuthorize && (
@@ -556,7 +446,7 @@ export const CrisisScreen: React.FC = () => {
             <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
               {language === 'mr' ? 'मुख्य एसएलए निकष' : 'Core Benchmarks'}
             </h3>
-            <span className="text-[11px] font-mono text-emerald-600 font-bold">State SLA</span>
+            <SampleDataBadge />
           </div>
 
           <div className="space-y-2 text-xs">

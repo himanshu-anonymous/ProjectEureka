@@ -83,7 +83,7 @@ class PrintClippingRequest(BaseModel):
     district_code: Optional[str] = Field(default=None, max_length=16)
     source_url: Optional[str] = Field(default=None, max_length=1024)
     clipping_image_url: Optional[str] = Field(default=None, max_length=1024)
-    image_base64: Optional[str] = Field(default=None)
+    image_base64: Optional[str] = Field(default=None, max_length=MAX_OCR_IMAGE_BYTES * 4 // 3 + 128)
     mime_type: str = Field(default="image/png", max_length=64)
     languages: str = Field(default=DEFAULT_OCR_LANGS, max_length=40)
     published_at: Optional[datetime] = Field(default=None)

@@ -132,6 +132,17 @@ class Settings(BaseSettings):
     OUTBOX_POLL_INTERVAL_SECONDS: int = Field(default=5)
     OUTBOX_BATCH_SIZE: int = Field(default=100)
     OUTBOX_MAX_RETRIES: int = Field(default=5)
+    OUTBOX_OUTAGE_MAX_BACKOFF_SECONDS: int = Field(default=60, ge=1)
+
+    # Raw events whose binding task was lost
+    RAW_EVENT_SWEEP_INTERVAL_SECONDS: int = Field(default=600, ge=60)
+    RAW_EVENT_SWEEP_BATCH_SIZE: int = Field(default=100, ge=1, le=1000)
+    RAW_EVENT_SWEEP_MIN_AGE_MINUTES: int = Field(default=10, ge=1)
+    RAW_EVENT_SWEEP_MAX_AGE_HOURS: int = Field(default=168, ge=1)
+
+    # Verified evidence index refresh
+    EVIDENCE_INDEX_INTERVAL_SECONDS: int = Field(default=900, ge=60)
+    EVIDENCE_INDEX_MAX_PAGES: int = Field(default=5, ge=1)
 
     # ML, NLP & Triton Inference
     MURIL_MODEL_ID: str = Field(default="google/muril-base-cased")
@@ -170,6 +181,11 @@ class Settings(BaseSettings):
     RSS_POLL_INTERVAL_SECONDS: int = Field(
         default=600,
         description="Interval in seconds for scheduled RSS feed polling.",
+    )
+    MAHASAMVAD_POLL_INTERVAL_SECONDS: int = Field(
+        default=0,
+        ge=0,
+        description="Seconds between imports of new official releases (86400 is daily). 0 turns the import off.",
     )
     ML_CONFIDENCE_THRESHOLD: float = Field(
         default=0.55,

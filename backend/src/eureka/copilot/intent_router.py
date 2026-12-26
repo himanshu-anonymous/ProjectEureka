@@ -156,10 +156,22 @@ _SPILLOVER_TRIGGERS = [
     "spillover", "contagion", "cross-border", "cross border", "spread risk",
     "neighbor risk", "border sentiment", "सीमावर्ती प्रसार", "संसर्ग",
 ]
+_EXPLICIT_FORECAST_TRIGGERS = (
+    "stgnn", "forecast", "predict", "पूर्वानुमान", "अंदाज", "भविष्यवाणी",
+)
+_EXPLICIT_BORDER_SPILLOVER_TERMS = (
+    "spillover", "contagion", "cross-border", "cross border",
+    "neighbor", "neighbour", "border", "borders",
+    "सीमावर्ती", "संसर्ग", "शेजारी",
+)
 _ANOMALY_TRIGGERS = [
     "anomaly", "anomalies", "inflection", "sentiment drop", "sentiment spike",
     "negative spike", "drilldown", "drill-down", "surge", "अचानक वाढ", "नकारात्मक लाट",
 ]
+_SLA_QUEUE_RE = re.compile(
+    r"\b(?:pending|open|active|unresolved|overdue|breach(?:es|ed)?|tickets?|queues?|backlog|unrefuted)\b"
+    r"|लंबित|तिक[िी]ट|टिकट|मुदतबाह्य|कतार|रांग"
+)
 _REBUTTAL_AUDIT_TRIGGERS = [
     "rebuttal impact", "rebuttal audit", "rebuttal effectiveness",
     "post-rebuttal", "post rebuttal", "sla adherence", "feedback loop",
@@ -192,6 +204,7 @@ def detect_analytical_plan(query: str, principal: CopilotPrincipal) -> Optional[
 
     preferred_view = detect_chart_view(query)
     districts = extract_districts_from_query(query, principal)
+    d_code = districts[0] if districts else principal.district_code
 
     if len(districts) >= 2:
         return {
@@ -204,8 +217,12 @@ def detect_analytical_plan(query: str, principal: CopilotPrincipal) -> Optional[
             "preferred_view": preferred_view if preferred_view != "auto" else "bar",
         }
 
-    if any(t in q_lower for t in _SPILLOVER_TRIGGERS):
-        d_code = districts[0] if districts else (principal.district_code or "MH-04")
+    has_explicit_forecast = any(t in q_lower for t in _EXPLICIT_FORECAST_TRIGGERS)
+    has_explicit_border_spillover = any(t in q_lower for t in _EXPLICIT_BORDER_SPILLOVER_TERMS)
+
+    if any(t in q_lower for t in _SPILLOVER_TRIGGERS) and not (
+        has_explicit_forecast and not has_explicit_border_spillover
+    ) and d_code:
         return {
             "intent": "graph_spillover",
             "districts": [d_code],
@@ -214,8 +231,7 @@ def detect_analytical_plan(query: str, principal: CopilotPrincipal) -> Optional[
             "preferred_view": "graph",
         }
 
-    if any(t in q_lower for t in _ANOMALY_TRIGGERS):
-        d_code = districts[0] if districts else (principal.district_code or "MH-04")
+    if any(t in q_lower for t in _ANOMALY_TRIGGERS) and d_code:
         days = 7 if any(w in q_lower for w in ["7 day", "7-day", "week", "७ दिवस"]) else (
             30 if any(w in q_lower for w in ["30 day", "30-day", "month"]) else 14
         )
@@ -314,11 +330,19 @@ def match_fast_path(
             return "scheme_grievance_matrix", {"topic": plan["topic"], "district_codes": d_codes}, res_mx
 
     # 2. ACTIVE RUMORS / FACT CHECK / CRISIS (e.g. "active rumors", "अफवा", "फॅक्ट चेक")
-    rumor_triggers = [
-        "rumor", "rumour", "fact check", "fact-check", "fake news", "sla", "countdown",
-        "अफवा", "खोट्या बातम्या", "तथ्य तपासणी", "अफ़वाह"
+    explicit_rumor_triggers = [
+        "rumor", "rumour", "fact check", "fact-check", "fake news", "countdown",
+        "अफवा", "खोट्या बातम्या", "तथ्य तपासणी", "अफ़वाह",
     ]
-    if any(t in q_lower for t in rumor_triggers):
+    profile_status_terms = [
+        "profile", "status", "performance", "score", "scorecard", "dossier", "overview", "summary",
+        "सद्यस्थिती", "स्थिती", "स्थिति", "कामगिरी", "माहिती", "निर्देशांक", "प्रदर्शन", "स्कोर",
+    ]
+    is_explicit_rumor = any(t in q_lower for t in explicit_rumor_triggers)
+    is_sla_queue = re.search(r"(?<![a-z])slas?(?![a-z])", q_lower) and (
+        _SLA_QUEUE_RE.search(q_lower) or not any(t in q_lower for t in profile_status_terms)
+    )
+    if is_explicit_rumor or is_sla_queue:
         d_code = extract_district_from_query(query, principal)
         args_r = ActiveRumorsArgs(district_code=d_code)
         res_r = tool_active_rumors(principal, args_r)
@@ -329,8 +353,9 @@ def match_fast_path(
     forecast_triggers = [
         "forecast", "predict", "diffusion", "spread", "stgnn", "अंदाज", "प्रसार", "भविष्यवाणी"
     ]
-    if any(t in q_lower for t in forecast_triggers):
-        d_code = extract_district_from_query(query, principal) or principal.district_code or "MH-04"
+    named_or_own = extract_district_from_query(query, principal) or principal.district_code
+    if any(t in q_lower for t in forecast_triggers) and named_or_own:
+        d_code = named_or_own
         args_f = ForecastArgs(district_code=d_code)
         res_f = tool_forecast(principal, args_f)
         res_f["view"] = preferred_view
@@ -341,10 +366,10 @@ def match_fast_path(
         "neighbor", "neighbour", "border", "adjacent", "adjacency", "topology", "network graph",
         "शेजारी", "सीमा", "पड़ोसी", "जाळे"
     ]
-    if any(t in q_lower for t in neighbor_triggers) or (
+    if (any(t in q_lower for t in neighbor_triggers) and named_or_own) or (
         preferred_view == "graph" and extract_district_from_query(query, principal)
     ):
-        d_code = extract_district_from_query(query, principal) or principal.district_code or "MH-04"
+        d_code = named_or_own
         max_hops = 2 if any(w in q_lower for w in ["2 hop", "2-hop", "two hop", "extended"]) else 1
         args_n = NeighborsArgs(district_code=d_code, max_hops=max_hops)
         res_n = tool_neighbors(principal, args_n)
@@ -352,8 +377,8 @@ def match_fast_path(
         return "neighbors", args_n.model_dump(), res_n
 
     # 5. TREND / HISTORICAL TRAJECTORY (must run BEFORE district_profile so district trends use LineChart)
-    if preferred_view == "line":
-        d_code = extract_district_from_query(query, principal) or principal.district_code or "MH-04"
+    if preferred_view == "line" and named_or_own:
+        d_code = named_or_own
         days = 7 if any(w in q_lower for w in ["7 day", "7-day", "week", "७ दिवस"]) else 14
         metric = "sentiment" if "sentiment" in q_lower else ("volume" if "volume" in q_lower else ("crisis_sla" if "sla" in q_lower or "crisis" in q_lower else "composite_index"))
         args_t = TrendArgs(district_code=d_code, metric=metric, days=days)
@@ -389,6 +414,7 @@ def match_fast_path(
         if isinstance(res_p, dict) and "error" not in res_p and _has_topical_district_terms(query, d_code):
             res_p["topical_query"] = True
             try:
+                from eureka.copilot.policy_guardrail import drop_out_of_scope_excerpts
                 from eureka.copilot.retrieval_tool import SearchMediaAndTextArgs, tool_search_media_and_text
 
                 ret_res = tool_search_media_and_text(
@@ -396,9 +422,9 @@ def match_fast_path(
                     SearchMediaAndTextArgs(query=query, district_code=d_code, limit=10),
                 )
                 if isinstance(ret_res, dict) and "error" not in ret_res:
+                    ret_res = drop_out_of_scope_excerpts(ret_res, principal)
                     ret_data = ret_res.get("data") if isinstance(ret_res.get("data"), dict) else ret_res
-                    snippets = ret_data.get("snippets", []) if isinstance(ret_data, dict) else []
-                    res_p["topical_snippets"] = snippets
+                    res_p["topical_snippets"] = ret_data.get("snippets", [])
                     res_p["retrieval_source_status"] = ret_res.get("source_status", "live")
             except Exception:
                 res_p.setdefault("topical_snippets", [])

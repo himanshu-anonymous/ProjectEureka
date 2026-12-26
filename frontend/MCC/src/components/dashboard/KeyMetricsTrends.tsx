@@ -3,6 +3,9 @@
 import React, { useState, useMemo } from 'react';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { DISTRICT_DETAILS_BY_ID } from '@/data/maharashtraDistrictsData';
+import { displayValue, noDataLabel } from '@/lib/displayValue';
+import { EmptyFeed } from '@/components/shared/EmptyFeed';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { Skeleton } from '@/components/shared/Skeleton';
 import {
   ShieldCheck,
@@ -21,6 +24,7 @@ import {
 export const KeyMetricsTrends: React.FC = () => {
   const {
     districts,
+    districtsSource,
     selectedDistrictId,
     setSelectedDistrictId,
     language,
@@ -46,7 +50,7 @@ export const KeyMetricsTrends: React.FC = () => {
           (dId === 'chhatrapati-sambhajinagar' && (normalized === 'aurangabad' || normalized === 'chhatrapati-sambhajinagar')) ||
           (dId === 'dharashiv' && (normalized === 'osmanabad' || normalized === 'dharashiv'))
         );
-      }) || districts[0] || null
+      }) || null
     );
   }, [districts, selectedDistrictId]);
 
@@ -107,6 +111,7 @@ export const KeyMetricsTrends: React.FC = () => {
             <h3 className="text-xs sm:text-sm font-bold text-slate-900 tracking-tight leading-none truncate">
               {language === 'mr' ? 'जिल्हा KRA जबाबदारी व यादी' : 'District KRA Governance'}
             </h3>
+            <SampleDataBadge />
           </div>
         </div>
 
@@ -184,7 +189,9 @@ export const KeyMetricsTrends: React.FC = () => {
 
           {/* B. The 36 Districts KRA Segregated Roster Cards */}
           <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin space-y-2 pr-0.5 overflow-x-hidden">
-            {filteredDistricts.length === 0 ? (
+            {districts.length === 0 ? (
+              <EmptyFeed source={districtsSource} />
+            ) : filteredDistricts.length === 0 ? (
               <div className="text-center py-8 text-xs text-slate-500">
                 {language === 'mr' ? 'कोणताही जिल्हा आढळला नाही' : 'No matching districts found'}
               </div>
@@ -210,9 +217,11 @@ export const KeyMetricsTrends: React.FC = () => {
                     {/* Line 1: District Name, Rank, Division & CPI Score */}
                     <div className="flex items-center justify-between gap-1 w-full">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="w-4 h-4 rounded bg-slate-100 border border-slate-200 text-slate-700 font-mono font-bold text-[9px] flex items-center justify-center shrink-0">
-                          #{d.rank}
-                        </span>
+                        {d.rank !== null && (
+                          <span className="w-4 h-4 rounded bg-slate-100 border border-slate-200 text-slate-700 font-mono font-bold text-[9px] flex items-center justify-center shrink-0">
+                            #{d.rank}
+                          </span>
+                        )}
                         <span className="text-xs font-bold text-slate-900 truncate">
                           {language === 'mr' ? (d.nameMr || d.name) : d.name}
                         </span>
@@ -223,10 +232,7 @@ export const KeyMetricsTrends: React.FC = () => {
 
                       <div className="flex items-center gap-1 shrink-0">
                         <span className="text-[10px] font-mono font-black text-slate-900">
-                          {d.cpi}
-                        </span>
-                        <span className="text-[8px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1 py-0.2 rounded">
-                          ✓ KRA Met
+                          {displayValue(d.cpi, language)}
                         </span>
                         <button
                           type="button"
@@ -256,9 +262,6 @@ export const KeyMetricsTrends: React.FC = () => {
                           </span>
                         </div>
                       </div>
-                      <span className="text-[8.5px] font-mono font-bold text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded shrink-0">
-                        Active Lead
-                      </span>
                     </div>
                   </div>
                 );
@@ -288,7 +291,7 @@ export const KeyMetricsTrends: React.FC = () => {
             >
               {districts.map((d) => (
                 <option key={d.id} value={d.id}>
-                  #{d.rank} {language === 'mr' ? (d.nameMr || d.name) : d.name}
+                  {language === 'mr' ? (d.nameMr || d.name) : d.name}
                 </option>
               ))}
             </select>
@@ -319,11 +322,9 @@ export const KeyMetricsTrends: React.FC = () => {
 
                 <div className="text-right shrink-0">
                   <div className="text-sm font-black font-mono text-amber-900 leading-none">
-                    {currentDistrict.cpi}
+                    {displayValue(currentDistrict.cpi, language)}
                   </div>
-                  <span className="text-[8px] font-bold text-emerald-700 bg-emerald-100/80 px-1 py-0.2 rounded inline-block mt-0.5">
-                    ✓ Compliant
-                  </span>
+                  <span className="text-[8px] font-bold text-slate-500">CPI</span>
                 </div>
               </div>
 
@@ -390,7 +391,7 @@ export const KeyMetricsTrends: React.FC = () => {
                   </div>
                   <div className="flex items-baseline justify-between">
                     <span className="text-xs font-black font-mono text-emerald-900">
-                      {currentDistrict.crisisSLA || 100}%
+                      {displayValue(currentDistrict.crisisSLA, language, '%')}
                     </span>
                     <span className="text-[8.5px] text-slate-600 font-medium">
                       ≥ 95% in &lt;4h
@@ -399,7 +400,7 @@ export const KeyMetricsTrends: React.FC = () => {
                   <div className="w-full bg-emerald-200/70 h-1.5 rounded-full overflow-hidden mt-1">
                     <div
                       className="bg-emerald-600 h-full rounded-full"
-                      style={{ width: `${Math.min(100, currentDistrict.crisisSLA || 100)}%` }}
+                      style={{ width: `${Math.min(100, currentDistrict.crisisSLA ?? 0)}%` }}
                     />
                   </div>
                 </div>
@@ -417,14 +418,11 @@ export const KeyMetricsTrends: React.FC = () => {
                   </div>
                   <div className="flex items-baseline justify-between">
                     <span className="text-xs font-black font-mono text-sky-900">
-                      {currentDistrict.avgTAT || 38} {language === 'mr' ? 'मि.' : 'min'}
+                      {displayValue(currentDistrict.avgTAT, language, language === 'mr' ? ' मि.' : ' min')}
                     </span>
                     <span className="text-[8.5px] text-slate-600 font-medium">
                       Mandate &lt; 48h
                     </span>
-                  </div>
-                  <div className="w-full bg-sky-200/70 h-1.5 rounded-full overflow-hidden mt-1">
-                    <div className="bg-sky-600 h-full rounded-full" style={{ width: '96%' }} />
                   </div>
                 </div>
 
@@ -441,7 +439,7 @@ export const KeyMetricsTrends: React.FC = () => {
                   </div>
                   <div className="flex items-baseline justify-between">
                     <span className="text-xs font-black font-mono text-amber-900">
-                      {currentDistrict.releases}
+                      {displayValue(currentDistrict.releases, language)}
                     </span>
                     <span className="text-[8.5px] text-slate-600 font-medium">
                       Benchmark 300+
@@ -450,7 +448,7 @@ export const KeyMetricsTrends: React.FC = () => {
                   <div className="w-full bg-amber-200/70 h-1.5 rounded-full overflow-hidden mt-1">
                     <div
                       className="bg-amber-600 h-full rounded-full"
-                      style={{ width: `${Math.min(100, ((currentDistrict.releases || 300) / 450) * 100)}%` }}
+                      style={{ width: `${Math.min(100, ((currentDistrict.releases ?? 0) / 450) * 100)}%` }}
                     />
                   </div>
                 </div>
@@ -468,42 +466,12 @@ export const KeyMetricsTrends: React.FC = () => {
                   </div>
                   <div className="flex items-baseline justify-between">
                     <span className="text-xs font-black font-mono text-purple-900">
-                      100% {language === 'mr' ? 'पूर्ण' : 'Verified'}
+                      {noDataLabel(language)}
                     </span>
-                    <span className="text-[8.5px] text-slate-600 font-medium">
-                      Geotagged Active
-                    </span>
-                  </div>
-                  <div className="w-full bg-purple-200/70 h-1.5 rounded-full overflow-hidden mt-1">
-                    <div className="bg-purple-600 h-full rounded-full" style={{ width: '100%' }} />
                   </div>
                 </div>
               </div>
 
-              {/* Responsibilities Checklist */}
-              <div className="bg-slate-50/80 rounded-lg p-2 border border-slate-200">
-                <span className="text-[9px] font-bold text-slate-700 uppercase tracking-wide block mb-1">
-                  {language === 'mr' ? 'विभागीय केआरए पडताळणी' : 'Mandated KRA Checklist'}
-                </span>
-                <div className="grid grid-cols-2 gap-1 text-[9px] text-slate-700">
-                  <div className="flex items-center gap-1">
-                    <span className="text-emerald-600 font-bold">✓</span>
-                    <span className="truncate">SLA &ge;95% (&lt;4h)</span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <span className="text-emerald-600 font-bold">✓</span>
-                    <span className="truncate">Rumor Debunk &lt;2h</span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <span className="text-emerald-600 font-bold">✓</span>
-                    <span className="truncate">Grievance &ge;98%</span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <span className="text-emerald-600 font-bold">✓</span>
-                    <span className="truncate">Outdoor Audit 100%</span>
-                  </div>
-                </div>
-              </div>
             </div>
           )}
         </div>

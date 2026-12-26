@@ -8,8 +8,11 @@ MANDATORY RULES:
 3. Every claim and every number generated in response must cite valid evidence IDs from this pack.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 from pydantic import BaseModel, Field
+
+
+_SCORE_METRICS = ("composite_index", "average_composite_index", "division_avg_composite_index", "pillar_", "net_sentiment")
 
 
 class EvidenceItem(BaseModel):
@@ -41,7 +44,10 @@ class EvidencePack(BaseModel):
         source_status: str = "live",
         source_url: Optional[str] = None,
         raw_data: Optional[Dict[str, Any]] = None,
-    ) -> str:
+    ) -> Optional[str]:
+        # A score that was never measured is not evidence of anything.
+        if value is None and metric and metric.startswith(_SCORE_METRICS):
+            return None
         idx = len(self.items) + 1
         ev_id = f"E{idx}"
         item = EvidenceItem(
@@ -58,6 +64,11 @@ class EvidencePack(BaseModel):
         )
         self.items.append(item)
         return ev_id
+
+    def extend(self, items: Iterable[EvidenceItem]) -> None:
+        """Append items from another pack under this pack's own sequential IDs."""
+        for item in items:
+            self.items.append(item.model_copy(update={"id": f"E{len(self.items) + 1}"}))
 
     def get(self, evidence_id: str) -> Optional[EvidenceItem]:
         for it in self.items:
@@ -117,12 +128,15 @@ def build_evidence_pack_from_tool_data(
     if not isinstance(data, dict) and not isinstance(data, list):
         return pack
 
-    # Check for error or refusal
-    if isinstance(data, dict) and data.get("error"):
+    # Outages and execution errors are not access-control evidence.
+    error = tool_data.get("error") or (data.get("error") if isinstance(data, dict) else None)
+    if error:
+        if error != "PERMISSION_DENIED":
+            return pack
         pack.add_item(
             entity="Authorization",
             metric="error",
-            value=data.get("error"),
+            value=error,
             source_table="access_control",
             source_id="refusal",
             as_of=as_of,
@@ -139,19 +153,20 @@ def build_evidence_pack_from_tool_data(
             for d in districts:
                 div_code = d.get("division_code", "UNKNOWN")
                 div_name = _DIV_CODE_NAMES.get(div_code, div_code)
-                div_buckets.setdefault(div_name, []).append(float(d.get("composite_index", 0.0) or 0.0))
-            for div_name, scores in div_buckets.items():
-                avg_sc = round(sum(scores) / len(scores), 2) if scores else 0.0
+                div_buckets.setdefault(div_name, []).append(d.get("composite_index"))
+            for div_name, members in div_buckets.items():
+                scores = [score for score in members if score is not None]
+                avg_sc = round(sum(scores) / len(scores), 2) if scores else None
                 pack.add_item(
                     entity=f"{div_name} Division",
                     metric="division_district_count",
-                    value=len(scores),
+                    value=len(members),
                     source_table="division_rollups",
                     source_id=div_name,
                     as_of=as_of,
                     source_status=source_status,
                     source_url="/districts",
-                    raw_data={"division": div_name, "district_count": len(scores), "avg_composite_index": avg_sc},
+                    raw_data={"division": div_name, "district_count": len(members), "avg_composite_index": avg_sc},
                 )
                 pack.add_item(
                     entity=f"{div_name} Division",
@@ -162,12 +177,12 @@ def build_evidence_pack_from_tool_data(
                     as_of=as_of,
                     source_status=source_status,
                     source_url="/districts",
-                    raw_data={"division": div_name, "district_count": len(scores), "avg_composite_index": avg_sc},
+                    raw_data={"division": div_name, "district_count": len(members), "avg_composite_index": avg_sc},
                 )
         for d in districts:
             d_code = d.get("district_code", "MH-XX")
             d_name = d.get("name_en", d_code)
-            if "rank" in d:
+            if d.get("rank") is not None:
                 pack.add_item(
                     entity=f"{d_name} ({d_code})",
                     metric="rank",
@@ -268,12 +283,13 @@ def build_evidence_pack_from_tool_data(
     elif tool_name == "active_rumors":
         tickets = data.get("tickets", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
         if not tickets:
-            target_entity = data.get("district_code") or "Statewide"
+            metadata = data if isinstance(data, dict) else {}
+            target_entity = metadata.get("district_code") or metadata.get("scope") or "Authorized Scope"
             pack.add_item(
                 entity=target_entity,
                 metric="active_tickets_count",
                 value=0,
-                source_table="incident_tickets",
+                source_table="fact_check_tickets",
                 source_id="zero_pending",
                 as_of=as_of,
                 source_status=source_status,
@@ -360,18 +376,21 @@ def build_evidence_pack_from_tool_data(
     elif tool_name == "graph_spillover_analysis":
         d_code = data.get("district_code", "MH-XX")
         d_name = data.get("district_name", d_code)
-        pack.add_item(
-            entity=f"{d_name} ({d_code})",
-            metric="spillover_risk_index",
-            value=data.get("spillover_risk_index"),
-            source_table="district_boundaries",
-            source_id=d_code,
-            as_of=as_of,
-            source_status=source_status,
-            source_url=f"/district/{d_code}/neighbors",
-            raw_data=data,
-        )
+        if data.get("spillover_risk_index") is not None:
+            pack.add_item(
+                entity=f"{d_name} ({d_code})",
+                metric="spillover_risk_index",
+                value=data.get("spillover_risk_index"),
+                source_table="district_boundaries",
+                source_id=d_code,
+                as_of=as_of,
+                source_status=source_status,
+                source_url=f"/district/{d_code}/neighbors",
+                raw_data=data,
+            )
         for nbr in data.get("neighbors", [])[:8]:
+            if nbr.get("contagion_risk_score") is None:
+                continue
             nc = nbr.get("district_code", "MH-XX")
             n_name = nbr.get("district_name", nc)
             pack.add_item(
@@ -428,10 +447,11 @@ def build_evidence_pack_from_tool_data(
     elif tool_name == "rebuttal_impact_audit":
         scope_lbl = data.get("district_code") or data.get("scope") or "Authorized Scope"
         sla = data.get("sla_adherence", {})
+        measured = sla.get("sla_adherence_pct") is not None
         pack.add_item(
             entity=f"Rebuttal SLA ({scope_lbl})",
-            metric="sla_adherence_pct",
-            value=sla.get("sla_adherence_pct"),
+            metric="sla_adherence_pct" if measured else "total_tickets",
+            value=sla.get("sla_adherence_pct") if measured else sla.get("total_tickets"),
             source_table="fact_check_tickets",
             source_id=f"{scope_lbl}:sla",
             as_of=as_of,
@@ -464,7 +484,7 @@ def build_evidence_pack_from_tool_data(
 
     elif tool_name == "scheme_grievance_matrix":
         topic_lbl = data.get("topic", "Scheme")
-        for row in data.get("matrix", [])[:12]:
+        for row in data.get("matrix", []):
             dc = row.get("district_code", "MH-XX")
             dn = row.get("district_name", dc)
             pack.add_item(
@@ -578,6 +598,27 @@ def build_evidence_pack_from_tool_data(
                 raw_data=snip,
             )
 
+    elif tool_name == "trend":
+        d_code = data.get("district_code", "MH-XX")
+        entity = f"{data.get('name_en', d_code)} ({d_code})"
+        values = {
+            "composite_index": data.get("composite_index"),
+            f"recorded_events_last_{data.get('days')}_days": data.get("event_count"),
+        }
+        for metric, value in values.items():
+            if value is not None:
+                pack.add_item(
+                    entity=entity,
+                    metric=metric,
+                    value=value,
+                    source_table="district_metrics" if metric == "composite_index" else "canonical_events",
+                    source_id=d_code,
+                    as_of=as_of,
+                    source_status=source_status,
+                    source_url=f"/district/{d_code}",
+                    raw_data=data,
+                )
+
     else:
         # Generic dict items
         if isinstance(data, dict):
@@ -661,6 +702,19 @@ def merge_snippets_into_evidence_pack(
     return added
 
 
+def _hit_key(hit: Dict[str, Any]) -> Tuple[str, str]:
+    return (
+        str(hit.get("source_type") or hit.get("source_table") or "canonical_events"),
+        str(hit.get("source_id") or "unknown"),
+    )
+
+
+def cite_hits(pack: EvidencePack, hits: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Label each hit with the ID its evidence holds in the pack, or none when it is absent."""
+    ids = {(it.source_table, it.source_id): it.id for it in pack.items}
+    return [{**hit, "evidence_id": ids.get(_hit_key(hit))} for hit in hits]
+
+
 def merge_hybrid_hits_into_evidence_pack(
     pack: EvidencePack,
     retrieval_result: Dict[str, Any],
@@ -677,8 +731,7 @@ def merge_hybrid_hits_into_evidence_pack(
     existing_keys = {(it.source_table, it.source_id) for it in pack.items}
     added = 0
     for hit in hits[:max_items]:
-        src_table = str(hit.get("source_type") or hit.get("source_table") or "canonical_events")
-        src_id = str(hit.get("source_id") or "unknown")
+        src_table, src_id = _hit_key(hit)
         if (src_table, src_id) in existing_keys:
             continue
         existing_keys.add((src_table, src_id))

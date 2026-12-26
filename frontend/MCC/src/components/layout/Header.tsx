@@ -152,13 +152,6 @@ export const Header: React.FC = () => {
           <span className="font-bold tracking-wider text-[11px] uppercase text-amber-400">
             {language === 'mr' ? 'महाराष्ट्र शासन • डीजीआयपीआर वॉर रूम' : 'GOVT OF MAHARASHTRA • DGIPR WAR ROOM'}
           </span>
-          <span className="text-slate-600 hidden sm:inline">|</span>
-          <div className="hidden sm:flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="text-[10px] font-mono font-semibold text-emerald-400 uppercase tracking-wider">
-              {language === 'mr' ? 'सर्व ३६ जिल्हे थेट संनियंत्रण' : 'STATEWIDE 36 DISTRICTS LIVE'}
-            </span>
-          </div>
         </div>
 
         <div className="flex items-center gap-3">
@@ -341,11 +334,6 @@ export const Header: React.FC = () => {
 
       {/* 4. High-Utility Command Center Controls (Right Navbar Zone) */}
       <div className="px-2 sm:px-4 flex items-center gap-1.5 sm:gap-2 shrink-0">
-        {/* LIVE Status Badge */}
-        <span className="rounded bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.2 font-bold text-emerald-400 text-[10px] shadow-2xs">
-          ● LIVE
-        </span>
-
         {/* Live IST Duty Clock */}
         <div
           className="hidden xl:flex items-center gap-1 text-[11px] font-mono text-slate-400 px-1.5 h-7 tabular-nums"

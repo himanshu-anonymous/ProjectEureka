@@ -2,6 +2,8 @@
 
 import React, { useState, useMemo, useRef, useCallback } from 'react';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
+import { displayValue } from '@/lib/displayValue';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { getDistrictName } from '@/lib/dataLocalization';
 import { LiveNewsQueueSkeleton } from '@/components/skeletons/LiveNewsQueueSkeleton';
@@ -559,11 +561,11 @@ export const LiveNewsQueue: React.FC<LiveNewsQueueProps> = () => {
       timeMr: wire.timestamp,
       textEn: wire.headline,
       textMr: wire.headlineMr || wire.headline,
-      engagement: `Real-Time Ingestion Confidence: ${wire.confidence || 96}%`,
-      engagementMr: `थेट अंतर्ग्रहण अचूकता: ${wire.confidence || 96}%`,
+      engagement: `Confidence: ${displayValue(wire.confidence, 'en', '%')}`,
+      engagementMr: `अचूकता: ${displayValue(wire.confidence, 'mr', '%')}`,
       sentiment: wire.sentiment === 'Positive' ? 'Positive' : wire.sentiment === 'Negative' ? 'Alert' : 'Neutral',
-      verified: true,
-      factChecked: wire.sentiment === 'Negative',
+      verified: false,
+      factChecked: false,
       url: 'https://x.com/MahaDGIPR',
     }));
 
@@ -691,7 +693,7 @@ export const LiveNewsQueue: React.FC<LiveNewsQueueProps> = () => {
 
   return (
     <div className="bg-white rounded-xl shadow-sm border border-slate-200/80 overflow-hidden flex flex-col shrink-0 transition-all duration-200">
-      {/* 1. Header Bar with Real-time Status */}
+      {/* 1. Header Bar */}
       <div className="px-3.5 py-2.5 bg-slate-900 text-white flex items-center justify-between gap-2 border-b border-slate-800 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <div className="w-6 h-6 rounded bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-400 text-xs shrink-0 font-bold">
@@ -702,17 +704,14 @@ export const LiveNewsQueue: React.FC<LiveNewsQueueProps> = () => {
           <div className="min-w-0">
             <h3 className="text-sm font-bold tracking-tight text-white leading-tight">
               {language === 'mr'
-                ? 'थेट माध्यम प्रवाह (सोशल मीडिया, वृत्तपत्रे, व्हॉट्सॲप)'
-                : 'Omni-Channel Media Pulse (Live Feeds)'}
+                ? 'माध्यम प्रवाह (सोशल मीडिया, वृत्तपत्रे, व्हॉट्सॲप)'
+                : 'Omni-Channel Media Pulse'}
             </h3>
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-xs">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            LIVE
-          </span>
+          <SampleDataBadge size="sm" />
 
           <button
             type="button"

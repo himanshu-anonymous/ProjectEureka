@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import Link from 'next/link';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
 import { useDashboardStore } from '@/stores/dashboardStore';
 
 interface NotificationItem {
@@ -130,7 +131,7 @@ export const NotificationsScreen: React.FC = () => {
           <p className="text-xs text-slate-500 mt-0.5">
             {language === 'mr'
               ? 'कार्यकारी बुलेटिन, एसएलए अलर्ट आणि विभागीय संदेश'
-              : 'Real-time operational bulletins, urgent SLA alerts, and divisional communications'}
+              : 'Operational bulletins, urgent SLA alerts, and divisional communications'}
           </p>
         </div>
 
@@ -321,14 +322,10 @@ export const NotificationsScreen: React.FC = () => {
                   <MaterialIcon name="arrow_forward" size="xs" />
                 </Link>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => setSelectedNotif(null)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-gov-primary hover:bg-gov-primary-dark text-white rounded text-xs font-bold transition-colors shadow-2xs cursor-pointer"
-                >
+                <NotConnectedButton className="flex items-center gap-1.5 px-3 py-1.5 bg-gov-primary hover:bg-gov-primary-dark text-white rounded text-xs font-bold transition-colors shadow-2xs">
                   <MaterialIcon name="check" size="xs" />
                   <span>{language === 'mr' ? 'सूचना मान्य करा' : 'Acknowledge Notice'}</span>
-                </button>
+                </NotConnectedButton>
               )}
 
               <button

@@ -2,15 +2,17 @@
 
 import React from 'react';
 import { MaterialIcon, MaterialIconName } from '@/components/shared/MaterialIcon';
+import { displayValue } from '@/lib/displayValue';
+import { useDashboardStore } from '@/stores/dashboardStore';
 
 interface ScoreMetricBarProps {
   icon: MaterialIconName;
   title: string;
   subtitle: string;
-  score: number;
+  score: number | null;
   maxScore?: number;
   valueLabel: string;
-  gapLabel: string;
+  gapSuffix: string;
 }
 
 export const ScoreMetricBar: React.FC<ScoreMetricBarProps> = ({
@@ -20,9 +22,10 @@ export const ScoreMetricBar: React.FC<ScoreMetricBarProps> = ({
   score,
   maxScore = 25,
   valueLabel,
-  gapLabel,
+  gapSuffix,
 }) => {
-  const percentage = Math.min(100, Math.max(0, (score / maxScore) * 100));
+  const { language } = useDashboardStore();
+  const percentage = Math.min(100, Math.max(0, ((score ?? 0) / maxScore) * 100));
 
   let barColorClass = 'bg-[#20A765]';
   if (percentage < 60) {
@@ -46,19 +49,19 @@ export const ScoreMetricBar: React.FC<ScoreMetricBarProps> = ({
 
         <div className="flex items-center gap-3">
           <span className="font-mono text-gov-primary font-bold text-sm">
-            {score} <span className="text-slate-400 font-normal text-xs">/ {maxScore}</span>
+            {displayValue(score, language)} <span className="text-slate-400 font-normal text-xs">/ {maxScore}</span>
           </span>
           <span className="font-mono text-slate-700 w-28 text-right font-semibold text-xs">
             {valueLabel}
           </span>
           <span
             className={`text-xs font-mono font-bold w-24 text-right ${
-              score >= maxScore
+              score === null || score >= maxScore
                 ? 'text-slate-400'
                 : 'text-amber-600'
             }`}
           >
-            {gapLabel}
+            {score !== null && `${Math.round((maxScore - score) * 100) / 100} ${gapSuffix}`}
           </span>
         </div>
       </div>

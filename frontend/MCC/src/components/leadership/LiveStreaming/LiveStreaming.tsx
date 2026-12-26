@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef } from 'react';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { useTranslation } from '@/lib/translations';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
@@ -38,7 +39,7 @@ export const LiveStreaming: React.FC<LiveStreamingProps> = ({ layout = 'default'
       label: 'YouTube',
       color: 'bg-red-600 hover:bg-red-700 text-white',
       badgeColor: 'border-red-500 text-red-600',
-      status: language === 'mr' ? 'थेट १०८०पी स्वच्छ प्रवाह' : 'Live 1080p Clean Feed',
+      status: language === 'mr' ? 'नमुना व्हिडिओ' : 'Sample video',
       title: language === 'mr' ? 'सोनम वांगचूक थेट पत्रकार परिषद (नवी दिल्ली): लडाख पर्यावरण व ६ वी अनुसूची' : 'Sonam Wangchuk News | Press Conference In New Delhi | LIVE',
       youtubeId: 'M-I03W15Vmco',
       videoUrl: '/videos/sonam_wangchuk_live.mp4',
@@ -53,7 +54,7 @@ export const LiveStreaming: React.FC<LiveStreamingProps> = ({ layout = 'default'
       label: 'FB',
       color: 'bg-blue-600 hover:bg-blue-700 text-white',
       badgeColor: 'border-blue-500 text-blue-600',
-      status: language === 'mr' ? 'थेट सोशल मीडिया प्रवाह' : 'Live Social Stream',
+      status: language === 'mr' ? 'नमुना व्हिडिओ' : 'Sample video',
       title: language === 'mr' ? 'उपमुख्यमंत्री संबोधन: कोस्टल रोड व कृषी अनुदान' : 'Dy. CM Address: Coastal Road & Agri Subsidies',
       videoUrl: '/videos/sonam_wangchuk_live.mp4',
       iconRender: () => (
@@ -67,7 +68,7 @@ export const LiveStreaming: React.FC<LiveStreamingProps> = ({ layout = 'default'
       label: 'Insta',
       color: 'bg-pink-600 hover:bg-pink-700 text-white',
       badgeColor: 'border-pink-500 text-pink-600',
-      status: language === 'mr' ? 'थेट संक्षिप्त व्हिडिओ' : 'Vertical Live Byte',
+      status: language === 'mr' ? 'नमुना व्हिडिओ' : 'Sample video',
       title: language === 'mr' ? 'मंत्रालय माध्यम परिषद ठळक घडामोडी' : 'Mantralaya Media Briefing Highlights',
       videoUrl: '/videos/sonam_wangchuk_live.mp4',
       iconRender: () => (
@@ -98,10 +99,7 @@ export const LiveStreaming: React.FC<LiveStreamingProps> = ({ layout = 'default'
           {t.leadership.liveTitle}
         </h3>
 
-        <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-rose-700 whitespace-nowrap">
-          <span className="w-2 h-2 rounded-full bg-rose-600 animate-pulse shrink-0 inline-block"></span>
-          <span>{t.leadership.liveOnAirBadge}</span>
-        </div>
+        <SampleDataBadge />
       </div>
 
       {/* Main Content Layout */}
@@ -112,9 +110,6 @@ export const LiveStreaming: React.FC<LiveStreamingProps> = ({ layout = 'default'
             {/* Top Video Status Overlay */}
             <div className="p-2 flex items-center justify-between text-white text-[11px] bg-gradient-to-b from-black/80 to-transparent z-10">
               <div className="flex items-center gap-1.5">
-                <span className="px-1.5 py-0.2 rounded bg-red-600 text-[10px] font-bold">
-                  {language === 'mr' ? 'थेट' : 'LIVE'}
-                </span>
                 <span className="font-semibold truncate max-w-[200px]">{currentChannel.title}</span>
               </div>
 
@@ -191,7 +186,7 @@ export const LiveStreaming: React.FC<LiveStreamingProps> = ({ layout = 'default'
           {/* 4 Relay Platform Buttons (Spacious 2x2 grid on standard desktop, 4-col only on 2xl) */}
           <div className="w-full flex flex-col gap-0.5 shrink-0">
             <span className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
-              {language === 'mr' ? 'थेट प्रसारण स्त्रोत निवडा' : 'Select Unified Relay Stream'}
+              {language === 'mr' ? 'स्त्रोत निवडा' : 'Select source'}
             </span>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-4 gap-1">

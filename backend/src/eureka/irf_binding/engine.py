@@ -9,8 +9,9 @@ import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, Dict, List, Optional, Tuple
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from eureka.core.exceptions import DataValidationError
@@ -117,6 +118,15 @@ class OpenJevEvaluation:
     reasoning: str
 
 
+def _parse_published_at(value: str) -> datetime:
+    """Parse ISO 8601 (Atom, APIs) or RFC 822 (RSS) dates."""
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        parsed = parsedate_to_datetime(value)
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
 class TextNormalizer:
     """Normalizes raw text and identifies Indic scripts and languages."""
 
@@ -157,7 +167,7 @@ class TextNormalizer:
         parsed_ts = datetime.now(timezone.utc)
         if ts_str:
             try:
-                parsed_ts = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
+                parsed_ts = _parse_published_at(ts_str)
             except Exception:
                 pass
 
@@ -266,25 +276,6 @@ class SemIfOpenJevBindingEngine:
         normalized_record: NormalizedRecord,
     ) -> Tuple[CanonicalEvent, BindingDecision]:
         """Match incoming normalized record against active canonical events."""
-        # Find active canonical events in the last 72 hours
-        stmt = (
-            select(CanonicalEvent)
-            .order_by(CanonicalEvent.last_updated_at.desc())
-            .limit(50)
-        )
-        candidates = session.execute(stmt).scalars().all()
-
-        best_match: Optional[CanonicalEvent] = None
-        best_eval: Optional[OpenJevEvaluation] = None
-        max_score = -1.0
-
-        for cand in candidates:
-            eval_res = cls.evaluate_openjev(normalized_record.cleaned_text, cand.summary)
-            if eval_res.similarity_score > max_score:
-                max_score = eval_res.similarity_score
-                best_match = cand
-                best_eval = eval_res
-
         raw_metadata = getattr(normalized_record, "raw_metadata", None)
         if raw_metadata is None:
             raw_event = getattr(normalized_record, "raw_event", None)
@@ -301,6 +292,31 @@ class SemIfOpenJevBindingEngine:
             title=getattr(normalized_record, "title", "") or "",
             cleaned_text=getattr(normalized_record, "cleaned_text", "") or "",
         )
+
+        # Separate limits, so that events without a valid district cannot crowd out the same district
+        scopes = [
+            or_(CanonicalEvent.district_code.is_(None), CanonicalEvent.district_code.not_in(VALID_DISTRICT_CODES))
+        ]
+        if resolved_district_code:
+            scopes.insert(0, CanonicalEvent.district_code == resolved_district_code)
+        candidates = [
+            event
+            for scope in scopes
+            for event in session.execute(
+                select(CanonicalEvent).where(scope).order_by(CanonicalEvent.last_updated_at.desc()).limit(50)
+            ).scalars()
+        ]
+
+        best_match: Optional[CanonicalEvent] = None
+        best_eval: Optional[OpenJevEvaluation] = None
+        max_score = -1.0
+
+        for cand in candidates:
+            eval_res = cls.evaluate_openjev(normalized_record.cleaned_text, cand.summary)
+            if eval_res.similarity_score > max_score:
+                max_score = eval_res.similarity_score
+                best_match = cand
+                best_eval = eval_res
 
         # If no candidates or best match is < 0.70, create new canonical event
         if not best_match or not best_eval or best_eval.decision == BindingDecisionType.NEW_EVENT:
@@ -338,7 +354,8 @@ class SemIfOpenJevBindingEngine:
 
         else:  # NEEDS_HUMAN_REVIEW
             canonical = best_match
-            canonical.status = CanonicalEventStatus.PENDING_REVIEW
+            if canonical.status not in (CanonicalEventStatus.APPROVED, CanonicalEventStatus.OVERRIDDEN):
+                canonical.status = CanonicalEventStatus.PENDING_REVIEW
             if canonical.district_code not in VALID_DISTRICT_CODES:
                 canonical.district_code = resolved_district_code
                 canonical.district_name = resolved_district_name
@@ -391,6 +408,6 @@ class SemIfOpenJevBindingEngine:
             created_at=datetime.now(timezone.utc),
         )
         session.add(outbox)
-        session.commit()
+        session.flush()
 
         return canonical, decision

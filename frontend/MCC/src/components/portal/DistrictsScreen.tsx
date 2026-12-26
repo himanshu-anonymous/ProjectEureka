@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { EnhancedMaharashtraGISMap } from '@/components/dashboard/EnhancedMaharashtraGISMap';
@@ -21,7 +22,6 @@ export const DistrictsScreen: React.FC = () => {
     setSelectedDistrictId,
     selectedDivision,
     setSelectedDivision,
-    setToast,
   } = useDashboardStore();
 
   const [activeInspectorTab, setActiveInspectorTab] = useState<'hoardings' | 'history' | 'office'>('hoardings');
@@ -49,7 +49,7 @@ export const DistrictsScreen: React.FC = () => {
             {language === 'mr' ? 'जिल्हा प्रशासन व फलक संनियंत्रण' : 'District Governance & Outdoor Hoardings'}
           </h1>
           <span className="font-mono text-xs font-bold text-gov-primary bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
-            #{currentDistrictDetails.rank} {language === 'mr' ? currentDistrictDetails.nameMr : currentDistrictDetails.name} · {currentDistrictDetails.cpi} CPI
+            {language === 'mr' ? currentDistrictDetails.nameMr : currentDistrictDetails.name}
           </span>
         </div>
 
@@ -138,9 +138,7 @@ export const DistrictsScreen: React.FC = () => {
                 </button>
               </div>
 
-              <span className="text-[10px] font-bold uppercase text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                {currentDistrictDetails.name}
-              </span>
+              <SampleDataBadge />
             </div>
 
             {/* TAB CONTENT 1: RESPECTIVE HOARDINGS IN THIS DISTRICT */}
@@ -153,7 +151,7 @@ export const DistrictsScreen: React.FC = () => {
                       : `Active Hoardings · ${currentDistrictDetails.name}`}
                   </h3>
                   <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                    {districtHoardings.length} Verified
+                    {districtHoardings.length}
                   </span>
                 </div>
 
@@ -193,7 +191,7 @@ export const DistrictsScreen: React.FC = () => {
                         </div>
 
                         <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between text-[10px] text-slate-500 font-mono">
-                          <span>Verified: {hrd.verifiedDate}</span>
+                          <span>{language === 'mr' ? 'तपासणी' : 'Checked'}: {hrd.verifiedDate}</span>
                           <span className="font-bold text-emerald-700">{hrd.impressionsDaily}</span>
                         </div>
 

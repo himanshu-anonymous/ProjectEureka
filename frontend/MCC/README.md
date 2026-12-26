@@ -41,7 +41,7 @@ The platform serves as the central nervous system for statewide media intelligen
 ## 2. Test Login Credentials & Personas
 
 The platform features an enterprise-grade government authentication gateway supporting **dual-mode authentication**:
-* **Security PIN Authentication**: Officer ID / Email + 4-digit Security PIN (`8842`).
+* **Security PIN Authentication**: Officer ID / Email + Security PIN. `8842` works only in local development, never in production.
 * **Official Password Authentication**: Officer ID / Email + official secure password.
 * **Evaluation Quick-Auth**: A sliding demo drawer in the bottom right corner with one-click credential pre-filling for all 5 authorized personas.
 * **Anti-Automation CAPTCHA**: Security math challenge (auto-refreshed, click-to-solve supported for authorized testing).
@@ -535,7 +535,7 @@ All internal API routes are implemented as Next.js Route Handlers (`src/app/api/
 | `POST` | **`/api/news`** | Ingests a new verified news wire item into the live operations stream. |
 | `GET` | **`/api/ocr/stream`** | Returns real-time newspaper clipping OCR records with sentiment classifications. |
 | `GET` | **`/api/departments/daily-report`** | Returns departmental SLA compliance metrics and response turnaround times. |
-| `POST` | **`/api/auth/login`** | Validates officer credentials or security PIN (`8842`) and issues a cryptographically signed 12-hour JWT cookie (`maha_auth_token`). |
+| `POST` | **`/api/auth/login`** | Validates officer credentials or security PIN and issues a cryptographically signed 12-hour JWT cookie (`maha_auth_token`). |
 | `POST` | **`/api/auth/logout`** | Clears session cookies and invalidates the officer authentication session. |
 | `GET` | **`/api/auth/me`** | Validates active JWT cookie/header and returns the authenticated officer's profile, role, and clearance scope. |
 
@@ -559,7 +559,56 @@ The Next.js frontend transparently proxies all `/api/v1/*` and `/eureka/*` reque
 
 ---
 
-## 9. License & Rights
+## 9. Frontend Refinement Architecture (`frontend-refine`)
+
+### Environment Variables (`.env.example`)
+Copy `.env.example` to `.env.local` and adjust for your environment:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `BACKEND_URL` / `FASTAPI_BACKEND_URL` | `http://127.0.0.1:8000` | Server-side FastAPI upstream used by Next.js API routes and rewrites |
+| `NEXT_PUBLIC_API_BASE_URL` | *(empty = same-origin)* | Optional browser-facing base URL override for `src/api/client.ts` |
+| `NEXT_PUBLIC_COPILOT_ENABLED` | `true` | Enables/disables the Nirdeshak AI Copilot drawer and triggers |
+| `JWT_SECRET` | *(dev default, refused in production)* | Signs MCC officer sessions |
+| `JWT_SECRET_KEY` / `FASTAPI_JWT_SECRET` | *(dev default, refused in production)* | Signs tokens sent to the backend. Must match the backend's `JWT_SECRET_KEY` |
+| `MCC_OFFICER_PIN_HASHES` | *(empty, required in production)* | Officer PIN hashes from `node scripts/hash-officer-pin.mjs <username>` |
+
+### Refined Folder Structure (`src/`)
+Routes remain under `src/app/` (Next.js 16 App Router — do **not** create `src/pages/`):
+
+```text
+src/
+  api/          # Centralized HTTP client (client.ts) and typed endpoints (endpoints.ts)
+  app/          # Next.js 16 App Router pages, loading boundaries, and BFF API routes
+  components/
+    ui/         # Shared primitives: Button, Card, Badge, Table, DataStateView, ChartContainer
+    ...         # Domain & layout components (Header, Sidebar, CopilotDrawer, Crisis, Predictive)
+  features/     # Extracted feature modules (dashboard/, konkan-index/)
+  hooks/        # Reusable hooks: useAsyncData, useDistrictScope
+  styles/       # Design tokens (tokens.css: colors, type, spacing, radius, shadows, focus ring)
+  utils/        # Shared pure helpers: cn.ts, formatters.ts (en-IN numbers, dates, %, deltas)
+  stores/       # Zustand global state (uses src/api/endpoints.ts; tracks dataErrors)
+  types/        # Domain models (dashboard.ts) and API response contracts (api.ts)
+```
+
+### Verification Commands
+```bash
+npm test            # Node strip-types test runner (114 tests across 32 suites)
+npm run typecheck   # Strict TypeScript check (tsc --noEmit)
+npm run lint        # ESLint (next/core-web-vitals + typescript)
+npm run build       # Production Next.js webpack build (41 routes)
+```
+
+Formatting configuration is provided in `.prettierrc.json` and `.prettierignore` (`npx prettier --check src` once Prettier is installed locally or in CI).
+
+### Dependency & Dead-Code Cleanup Candidates (Audit)
+No imports were found in `src/` for these packages in `package.json` (flagged for removal in a follow-up PR with a clean `npm install`):
+- `@openuidev/react-lang`, `@radix-ui/react-{dialog,dropdown-menu,popover,select,tabs,tooltip}`, `@tanstack/react-table`, `class-variance-authority`, `date-fns`, `react-virtuoso`.
+- `three` / `@types/three` are referenced only by the unreferenced `src/components/dashboard/Maharashtra3DModelMap.tsx`.
+
+---
+
+## 10. License & Rights
 
 **Government of Maharashtra — Directorate General of Information and Public Relations (DGIPR)**  
 *Developed for internal state command, district administration, and official public relations management.*

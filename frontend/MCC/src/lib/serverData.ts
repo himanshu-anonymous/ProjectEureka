@@ -1,15 +1,15 @@
 import { AuthUser, DistrictData, IncidentData, OCRRecord, NewsQueueItem } from '@/types/dashboard';
 import { INITIAL_DISTRICTS, INITIAL_INCIDENTS, INITIAL_OCR_FEED } from '@/data/dashboardData';
 import { INITIAL_QUEUE_ITEMS } from '@/data/newsQueueData';
+import { summariseDistricts, type OfficerScope } from '@/lib/backendClient';
+import { resolveDistrictCode, resolveUserDistrictScope } from '@/lib/liveEndpoints';
 
 export interface UserCredential {
   user: AuthUser;
-  pin: string;
 }
 
 export const MOCK_USERS: Record<string, UserCredential> = {
   admin: {
-    pin: '8842',
     user: {
       id: 'user-dg-admin',
       username: 'admin',
@@ -34,7 +34,6 @@ export const MOCK_USERS: Record<string, UserCredential> = {
     },
   },
   director_konkan: {
-    pin: '8842',
     user: {
       id: 'user-div-director-konkan',
       username: 'director_konkan',
@@ -51,7 +50,6 @@ export const MOCK_USERS: Record<string, UserCredential> = {
     },
   },
   collector_palghar: {
-    pin: '8842',
     user: {
       id: 'user-collector-palghar',
       username: 'collector_palghar',
@@ -68,7 +66,6 @@ export const MOCK_USERS: Record<string, UserCredential> = {
     },
   },
   collector_thane: {
-    pin: '8842',
     user: {
       id: 'user-collector-thane',
       username: 'collector_thane',
@@ -85,7 +82,6 @@ export const MOCK_USERS: Record<string, UserCredential> = {
     },
   },
   operator_konkan: {
-    pin: '8842',
     user: {
       id: 'user-dio-konkan',
       username: 'operator_konkan',
@@ -102,7 +98,6 @@ export const MOCK_USERS: Record<string, UserCredential> = {
     },
   },
   operator1: {
-    pin: '8842',
     user: {
       id: 'user-dio-konkan',
       username: 'operator1',
@@ -121,149 +116,24 @@ export const MOCK_USERS: Record<string, UserCredential> = {
 };
 
 // Mutable in-memory server state
-const serverDistricts: DistrictData[] = [...INITIAL_DISTRICTS];
 const serverIncidents: IncidentData[] = [...INITIAL_INCIDENTS];
 let serverOcrFeed: OCRRecord[] = [...INITIAL_OCR_FEED];
 let serverNewsQueue: NewsQueueItem[] = [...INITIAL_QUEUE_ITEMS];
 
-export function getServerDistricts(role?: string, district?: string, division?: string): DistrictData[] {
-  const list = [...serverDistricts];
-
-  if (role === 'dio_desk' || role === 'collector') {
-    const targetDistrict = district || 'Palghar';
-    return list.map((d) => ({
-      ...d,
-      isAuthorizedDistrict: d.name.toLowerCase() === targetDistrict.toLowerCase(),
-    }));
-  }
-
-  if (role === 'director_konkan' || division === 'Konkan') {
-    return list.filter((d) => d.division.toLowerCase() === 'konkan');
-  }
-
-  if (division && division !== 'All Maharashtra') {
-    return list.filter((d) => d.division.toLowerCase() === division.toLowerCase());
-  }
-
-  return list;
+function inOfficerScope<T>(items: T[], officer: OfficerScope, districtOf: (item: T) => string): T[] {
+  const { permittedCodes } = resolveUserDistrictScope(officer.role, officer.division, officer.district_code);
+  return permittedCodes ? items.filter((item) => permittedCodes.has(resolveDistrictCode(districtOf(item)) || '')) : items;
 }
 
-export function getServerOverviewMetrics(role?: string, district?: string, division?: string) {
-  if (role === 'dio_desk' || role === 'collector' || (district && district.toLowerCase() === 'palghar')) {
-    return {
-      scopeName: 'Palghar District Operations',
-      scopeType: 'district',
-      totalReleases: {
-        value: 310,
-        targetText: 'Target: 300 (Met)',
-        trendDirection: 'up' as const,
-        trendValue: '+14%',
-        positiveTrend: true,
-      },
-      avgTAT: {
-        value: 38,
-        unit: 'min',
-        targetText: 'Target: ≤45m (Met)',
-        trendDirection: 'down' as const,
-        trendValue: '-12%',
-        positiveTrend: true,
-      },
-      sentimentIndex: {
-        value: '76%',
-        targetText: 'Target: >65% (Above Target)',
-        trendDirection: 'up' as const,
-        trendValue: '+8%',
-        positiveTrend: true,
-      },
-      misinformationTickets: {
-        value: 1,
-        unit: 'active',
-        targetText: '10 Resolved · 1 In SLA',
-        trendDirection: 'down' as const,
-        trendValue: '-50%',
-        positiveTrend: false,
-      },
-    };
-  }
+export const getDemoDistricts = (officer: OfficerScope) => inOfficerScope(INITIAL_DISTRICTS, officer, (d) => d.name);
 
-  if (role === 'director_konkan' || (division && division.toLowerCase() === 'konkan')) {
-    return {
-      scopeName: 'State Operations Command',
-      scopeType: 'division',
-      totalReleases: {
-        value: 1482,
-        targetText: 'Thane 462 · Palghar 310 · Raigad 295 · Ratnagiri 224 · Sindhudurg 191',
-        trendDirection: 'up' as const,
-        trendValue: '+18%',
-        positiveTrend: true,
-      },
-      avgTAT: {
-        value: 46.6,
-        unit: 'min',
-        targetText: 'Near Target (≤45m)',
-        trendDirection: 'down' as const,
-        trendValue: '-9%',
-        positiveTrend: true,
-      },
-      sentimentIndex: {
-        value: '69.2%',
-        targetText: 'Above Target (>65%)',
-        trendDirection: 'up' as const,
-        trendValue: '+4.2%',
-        positiveTrend: true,
-      },
-      misinformationTickets: {
-        value: 3,
-        unit: 'open',
-        targetText: '41 Resolved · 3 Open',
-        trendDirection: 'down' as const,
-        trendValue: '-33%',
-        positiveTrend: false,
-      },
-    };
-  }
+export const getDemoIncidents = (officer: OfficerScope) => inOfficerScope(serverIncidents, officer, (i) => i.district);
 
-  // Default Konkan Division
-  return {
-    scopeName: 'State Operations Overview',
-    scopeType: 'division',
-    totalReleases: {
-      value: 1482,
-      targetText: 'Target: 1,200 (Met)',
-      trendDirection: 'up' as const,
-      trendValue: '+12%',
-      positiveTrend: true,
-    },
-    avgTAT: {
-      value: 46.6,
-      unit: 'min',
-      targetText: 'Target: ≤45m (Near Target)',
-      trendDirection: 'down' as const,
-      trendValue: '-18%',
-      positiveTrend: true,
-    },
-    sentimentIndex: {
-      value: '69.2%',
-      targetText: 'Target: ≥65% (Met)',
-      trendDirection: 'up' as const,
-      trendValue: '+6%',
-      positiveTrend: true,
-    },
-    misinformationTickets: {
-      value: 3,
-      unit: 'open',
-      targetText: '41 Resolved · 3 In SLA',
-      trendDirection: 'down' as const,
-      trendValue: '-33%',
-      positiveTrend: false,
-    },
-  };
-}
+export const getDemoOcrFeed = (officer: OfficerScope) => inOfficerScope(serverOcrFeed, officer, (r) => r.district);
 
-export function getServerIncidents(role?: string, district?: string): IncidentData[] {
-  if (role === 'dio_desk' || role === 'collector' || (district && district.toLowerCase() === 'palghar')) {
-    return serverIncidents.filter((inc) => inc.district.toLowerCase() === 'palghar');
-  }
+export const getDemoOverviewMetrics = (officer: OfficerScope) => summariseDistricts(getDemoDistricts(officer));
+
+export function getServerIncidents(): IncidentData[] {
   return serverIncidents;
 }
 
@@ -278,12 +148,12 @@ export function updateServerIncidentAction(
   const incident = serverIncidents[index];
   if (action === 'authorize') {
     incident.authorized = true;
-    incident.verificationStatus = 'Rebuttal Authorized & Published';
+    incident.verificationStatus = 'Marked authorized (sample)';
     incident.slaRemaining = '00:00';
     incident.slaMinutes = 0;
   } else if (action === 'issue_advisory') {
     incident.authorized = true;
-    incident.verificationStatus = 'Official Press Advisory Issued';
+    incident.verificationStatus = 'Marked advisory (sample)';
   } else if (action === 'request_edits') {
     incident.authorized = false;
     incident.verificationStatus = 'Returned to DIO for Verification';
@@ -291,17 +161,6 @@ export function updateServerIncidentAction(
 
   serverIncidents[index] = { ...incident };
   return serverIncidents[index];
-}
-
-export function getServerOcrFeed(sentimentFilter?: string, districtFilter?: string): OCRRecord[] {
-  let feed = serverOcrFeed;
-  if (sentimentFilter && sentimentFilter !== 'All') {
-    feed = feed.filter((item) => item.sentiment === sentimentFilter);
-  }
-  if (districtFilter && districtFilter !== 'All' && districtFilter !== '') {
-    feed = feed.filter((item) => item.district.toLowerCase() === districtFilter.toLowerCase());
-  }
-  return feed;
 }
 
 export function addServerOcrRecord(record: OCRRecord) {

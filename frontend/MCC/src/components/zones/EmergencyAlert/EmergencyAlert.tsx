@@ -18,6 +18,8 @@ import {
 } from '@/lib/dataLocalization';
 import { PrimaryIncidentCard } from './PrimaryIncidentCard';
 import { IncidentList } from './IncidentList';
+import { EmptyFeed } from '@/components/shared/EmptyFeed';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { EmergencyAlertSkeleton } from '@/components/skeletons/EmergencyAlertSkeleton';
 
 export interface EmergencyAlertProps {
@@ -28,7 +30,7 @@ export interface EmergencyAlertProps {
 export const EmergencyAlert: React.FC<EmergencyAlertProps> = () => {
   const pathname = usePathname();
   const isCrisisRoute = pathname === '/crisis';
-  const { incidents, authorizeRebuttalApi, userRole, language, isLoadingData, selectedDistrictId } =
+  const { incidents, incidentsSource, authorizeRebuttalApi, userRole, language, isLoadingData, selectedDistrictId } =
     useDashboardStore();
   const t = useTranslation(language);
 
@@ -113,6 +115,7 @@ export const EmergencyAlert: React.FC<EmergencyAlertProps> = () => {
           >
             {t.zone5.title}
           </h3>
+          {incidentsSource === 'demo' && <SampleDataBadge />}
           {isCrisisRoute && (
             <span className="hidden 2xl:inline text-xs text-slate-400 whitespace-nowrap">
               {t.zone5.subtitle}
@@ -125,7 +128,7 @@ export const EmergencyAlert: React.FC<EmergencyAlertProps> = () => {
           <div className="flex items-center gap-1 text-[11px] font-mono font-bold text-amber-400 shrink-0 whitespace-nowrap">
             <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0 inline-block" />
             <span>
-              {scopeIncidents.length} {t.zone5.pendingCount}
+              {incidentsSource === 'unavailable' ? '–' : scopeIncidents.length} {t.zone5.pendingCount}
             </span>
           </div>
 
@@ -208,23 +211,20 @@ export const EmergencyAlert: React.FC<EmergencyAlertProps> = () => {
           </div>
 
           <span className="text-xs font-mono text-slate-500 hidden sm:inline">
-            {language === 'mr' ? 'तपशीलासाठी घटकावर होव्हर करा' : 'Hover items for telemetry'}
+            {language === 'mr' ? 'तपशीलासाठी घटकावर होव्हर करा' : 'Hover items for details'}
           </span>
         </div>
       )}
 
+      {incidents.length === 0 && <EmptyFeed source={incidentsSource} />}
+
       {/* Selected district has no open incident in the queue */}
-      {scopeIncidents.length === 0 && (
+      {incidents.length > 0 && scopeIncidents.length === 0 && (
         <div className="px-4 py-5 flex flex-col items-center justify-center text-center gap-1">
           <p className="text-xs font-semibold text-slate-700">
             {language === 'mr'
-              ? `${districtLabel} साठी कोणतीही सक्रिय घटना नाही`
-              : `No active incidents for ${districtLabel}`}
-          </p>
-          <p className="text-[11px] text-slate-500 max-w-sm">
-            {language === 'mr'
-              ? 'कोकण विभागातील सक्रिय प्रकरणेच येथे दाखवली जातात.'
-              : 'Active incidents are reported by the Konkan district desks.'}
+              ? `${districtLabel || 'या प्रकारा'} साठी कोणतीही सक्रिय घटना नाही`
+              : `No active incidents for ${districtLabel || 'this category'}`}
           </p>
         </div>
       )}
@@ -266,6 +266,7 @@ export const EmergencyAlert: React.FC<EmergencyAlertProps> = () => {
             <PrimaryIncidentCard
               incident={primaryIncident}
               canAuthorize={canAuthorize}
+              isSample={incidentsSource === 'demo'}
               onAuthorize={(id) => authorizeRebuttalApi(id, 'authorize')}
             />
           )}

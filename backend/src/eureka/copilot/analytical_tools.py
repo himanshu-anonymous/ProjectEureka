@@ -24,7 +24,6 @@ from eureka.api.routers.predictive_router import build_latest_stgnn_inputs
 from eureka.core.database import sync_db_context
 from eureka.core.neo4j_driver import Neo4jGraphService
 from eureka.core.reference_data import BORDERS, DISTRICTS, VALID_DISTRICT_CODES
-from eureka.hermes.agent_tools import tool_query_all_36_districts
 from eureka.hermes.feedback_loop import _polarity_value, compute_rebuttal_feedback_loop
 from eureka.models.orm import CanonicalEvent, FactCheckTicket
 from eureka.processor.onnx_runtime import infer_stgnn_onnx_task
@@ -304,7 +303,7 @@ def _fetch_live_stgnn_risk_map(session: Optional[Any]) -> Tuple[Dict[str, Dict[s
 
 def _baseline_district_metrics_map() -> Dict[str, Dict[str, Any]]:
     try:
-        res = tool_query_all_36_districts(include_metrics=True)
+        res = _t().district_scorecards(include_metrics=True)
         return {
             d["district_code"]: d
             for d in res.get("districts", [])
@@ -423,16 +422,20 @@ def compare_districts(
 
         if evs:
             volume = len(evs)
-            mean_pol = round(sum(pols) / len(pols), 4) if pols else 0.0
-            neg_ratio = round(neg_cnt / volume, 4)
+            mean_pol = round(sum(pols) / len(pols), 4) if pols else None
+            neg_ratio = round(neg_cnt / volume, 4) if pols or neg_cnt else None
             themes = _extract_themes(evs, top_n=4)
+        elif db_status == "live":
+            volume, mean_pol, neg_ratio, themes = 0, None, None, []
         else:
             volume = int(raw.get("total_releases", 0) or 0)
             mean_pol = round(float(raw.get("net_sentiment", 0.0) or 0.0), 4)
             neg_ratio = round(max(0.0, min(1.0, (1.0 - mean_pol) / 2.0)), 4) if volume else 0.0
-            themes = ["Governance & Service Delivery", "Public Communication"]
+            themes = []
 
-        open_rumors = open_rumors_by_code[c] or int(raw.get("active_crisis_tickets", 0) or 0)
+        open_rumors = open_rumors_by_code[c]
+        if db_status != "live":
+            open_rumors = int(raw.get("active_crisis_tickets", 0) or 0)
         refuted_rumors = refuted_rumors_by_code[c]
         alerts = alerts_by_code.get(c, [])
         stgnn_info = stgnn_map.get(c)
@@ -444,7 +447,7 @@ def compare_districts(
             "name_mr": base.get("name_mr") or meta.get("name_mr", ""),
             "division_code": base.get("division_code") or meta.get("division_code", ""),
             "rank": base.get("rank"),
-            "composite_index": round(float(base.get("composite_index", 0.0) or 0.0), 2),
+            "composite_index": base.get("composite_index"),
             "pillars": pillars,
             "canonical_events_volume": volume,
             "mean_sentiment_polarity": mean_pol,
@@ -461,13 +464,14 @@ def compare_districts(
             "source_id": c,
             "source_url": f"/district/{c}",
             "as_of": as_of,
-            "source_status": db_status,
+            "source_status": "demo" if base.get("source_status") == "demo" else db_status,
         })
 
     highest_vol = max(rows, key=lambda r: r["canonical_events_volume"])
-    lowest_sent = min(rows, key=lambda r: r["mean_sentiment_polarity"])
+    with_sentiment = [r for r in rows if r["mean_sentiment_polarity"] is not None]
+    lowest_sent = min(with_sentiment, key=lambda r: r["mean_sentiment_polarity"]) if with_sentiment else None
     highest_alerts = max(rows, key=lambda r: (r["active_crisis_alerts"], r["open_rumor_tickets"]))
-    comp_scores = [r["composite_index"] for r in rows]
+    comp_scores = [r["composite_index"] for r in rows if r["composite_index"] is not None]
 
     return t_mod.build_tool_response({
         "window_days": bounded_days,
@@ -476,9 +480,9 @@ def compare_districts(
         "districts": rows,
         "comparison_summary": {
             "highest_volume_district": highest_vol["district_code"],
-            "lowest_sentiment_district": lowest_sent["district_code"],
+            "lowest_sentiment_district": lowest_sent["district_code"] if lowest_sent else None,
             "highest_crisis_pressure_district": highest_alerts["district_code"],
-            "composite_index_spread": round(max(comp_scores) - min(comp_scores), 2) if comp_scores else 0.0,
+            "composite_index_spread": round(max(comp_scores) - min(comp_scores), 2) if len(comp_scores) > 1 else None,
         },
         "source_table": "district_metrics",
         "source_id": "+".join(normalized),
@@ -598,25 +602,34 @@ def graph_spillover_analysis(
         raw = base.get("raw_metrics", {}) if isinstance(base, dict) else {}
         pols = [p for p in (_polarity_value(e) for e in evs) if p is not None]
         neg_cnt = sum(1 for e in evs if _is_negative_event(e))
+        has_sentiment = bool(pols or neg_cnt)
         if evs:
             neg_ratio = neg_cnt / len(evs)
             mean_pol = sum(pols) / len(pols) if pols else 0.0
             vol = len(evs)
+        elif db_status == "live":
+            vol, mean_pol, neg_ratio = 0, 0.0, 0.0
         else:
             vol = int(raw.get("total_releases", 0) or 0)
             mean_pol = float(raw.get("net_sentiment", 0.0) or 0.0)
             neg_ratio = max(0.0, min(1.0, (1.0 - mean_pol) / 2.0)) if vol else 0.0
-        rumors = open_rumors_by_code.get(nc, 0) or int(raw.get("active_crisis_tickets", 0) or 0)
-        contagion_score = round(min(1.0, 0.55 * neg_ratio + 0.30 * min(1.0, rumors / 3.0) + 0.15 * max(0.0, -mean_pol)), 4)
-        tier = "HIGH" if contagion_score >= 0.55 else ("MODERATE" if contagion_score >= 0.30 else "LOW")
+            has_sentiment = bool(vol)
+        rumors = open_rumors_by_code.get(nc, 0)
+        if db_status != "live":
+            rumors = int(raw.get("active_crisis_tickets", 0) or 0)
+        if has_sentiment or rumors:
+            contagion_score = round(min(1.0, 0.55 * neg_ratio + 0.30 * min(1.0, rumors / 3.0) + 0.15 * max(0.0, -mean_pol)), 4)
+            tier = "HIGH" if contagion_score >= 0.55 else ("MODERATE" if contagion_score >= 0.30 else "LOW")
+        else:
+            contagion_score, tier = None, "NOT_AVAILABLE"
         meta = _DISTRICT_META.get(nc, {})
         n_name = base.get("name_en") or meta.get("name_en", nc)
         neighbor_details.append({
             "district_code": nc,
             "district_name": n_name,
             "event_volume_14d": vol,
-            "mean_sentiment_polarity": round(mean_pol, 4),
-            "negative_ratio": round(neg_ratio, 4),
+            "mean_sentiment_polarity": round(mean_pol, 4) if has_sentiment else None,
+            "negative_ratio": round(neg_ratio, 4) if has_sentiment else None,
             "open_rumor_tickets": rumors,
             "contagion_risk_score": contagion_score,
             "risk_tier": tier,
@@ -629,12 +642,17 @@ def graph_spillover_analysis(
             "risk_tier": tier,
         })
 
-    neighbor_details.sort(key=lambda r: r["contagion_risk_score"], reverse=True)
-    spillover_index = round(
-        sum(n["contagion_risk_score"] for n in neighbor_details) / len(neighbor_details),
-        4,
-    ) if neighbor_details else 0.0
-    overall_tier = "HIGH" if spillover_index >= 0.55 else ("MODERATE" if spillover_index >= 0.30 else "LOW")
+    assessed = sorted(
+        (n for n in neighbor_details if n["contagion_risk_score"] is not None),
+        key=lambda n: n["contagion_risk_score"],
+        reverse=True,
+    )
+    neighbor_details = assessed + [n for n in neighbor_details if n["contagion_risk_score"] is None]
+    spillover_index = round(sum(n["contagion_risk_score"] for n in assessed) / len(assessed), 4) if assessed else None
+    if spillover_index is None:
+        overall_tier = "NOT_AVAILABLE"
+    else:
+        overall_tier = "HIGH" if spillover_index >= 0.55 else ("MODERATE" if spillover_index >= 0.30 else "LOW")
     target_name = _DISTRICT_META.get(target_code, {}).get("name_en", target_code)
 
     return t_mod.build_tool_response({
@@ -650,7 +668,7 @@ def graph_spillover_analysis(
         "edges": edges,
         "top_contagion_corridors": [
             f"{target_code} <-> {n['district_code']} ({n['district_name']}, risk={n['contagion_risk_score']})"
-            for n in neighbor_details[:3]
+            for n in assessed[:3]
         ],
         "source_table": "district_boundaries",
         "source_id": target_code,
@@ -704,7 +722,7 @@ def temporal_anomaly_drilldown(
     daily_buckets: Dict[str, Dict[str, Any]] = {}
     for ev in events:
         ts = _event_timestamp(ev) or datetime.now(timezone.utc)
-        day_key = ts.strftime("%Y-%m-%d")
+        day_key = ts.astimezone(t_mod.IST).strftime("%Y-%m-%d")
         bucket = daily_buckets.setdefault(
             day_key,
             {"date": day_key, "event_count": 0, "negative_count": 0, "polarities": [], "events": []},
@@ -871,9 +889,9 @@ def rebuttal_impact_audit(
     avg_24h = round(sum(deltas_24h) / len(deltas_24h), 4) if deltas_24h else None
     avg_72h = round(sum(deltas_72h) / len(deltas_72h), 4) if deltas_72h else None
     sla_denom = sla_met_count + sla_breached_count
-    sla_pct = round((sla_met_count / sla_denom) * 100.0, 2) if sla_denom > 0 else (100.0 if total_tickets == 0 else 0.0)
+    sla_pct = round((sla_met_count / sla_denom) * 100.0, 2) if sla_denom > 0 else None
 
-    scope_label = norm_req or principal.division or "Statewide"
+    scope_label = norm_req or principal.division or t_mod.normalize_district_code(principal.district_code or "") or "Statewide"
     return t_mod.build_tool_response({
         "evidence_id": f"E_rebuttal_{norm_req or 'scope'}",
         "scope": scope_label,
@@ -900,6 +918,63 @@ def rebuttal_impact_audit(
 # ==============================================================================
 # 5. scheme_grievance_matrix
 # ==============================================================================
+
+# Python's \w excludes combining marks. Keep them inside words but allow दंड (। and ॥).
+_WORD = r"[\w\u0900-\u0903\u093a-\u094f\u0951-\u0957\u0962-\u0963]"
+
+
+def _scheme_aliases(names: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<!{_WORD})(?:{names})(?!{_WORD})", re.I)
+
+
+_SCHEME_ALIASES = {
+    "Crop insurance": _scheme_aliases(
+        r"kharif[\s-]+crop[\s-]+insurance|crop[\s-]+insurance|pmfby|"
+        r"खरी[पफ]\s+(?:पीक\s+विमा|फसल\s+बीमा)|पीक\s+विमा|फसल\s+बीमा"
+    ),
+    "PM-KISAN": _scheme_aliases(r"pm[\s‐‑‒–—−-]*kisan|पी\s*एम[\s‐‑‒–—−-]*किसान|किसान\s+सम्मान\s+निधि"),
+    "Jal Jeevan Mission": _scheme_aliases(r"jal[\s‐‑‒–—−-]+jeevan(?:\s+mission)?|जल\s+जीवन(?:\s+मिशन)?|jjm"),
+}
+
+
+def _scheme_topic(topic: str) -> tuple[re.Pattern[str] | None, str]:
+    names = [name for name, pattern in _SCHEME_ALIASES.items() if pattern.search(topic)]
+    if not names:
+        return None, topic
+    if len(names) == 1:
+        return _SCHEME_ALIASES[names[0]], topic
+    # The matrix counts a record once, even when it mentions multiple schemes.
+    union = "|".join(_SCHEME_ALIASES[name].pattern for name in names)
+    return re.compile(union, re.I), "Any of " + ", ".join(names) + " (combined)"
+
+
+def scheme_topic_pattern(topic: str) -> re.Pattern[str] | None:
+    return _scheme_topic(topic)[0]
+
+
+def matching_scheme_hits(hits, pattern, allowed_codes):
+    matches = []
+    for hit in hits:
+        if _t().normalize_district_code(str(hit.get("district_code") or "")) not in allowed_codes:
+            continue
+        if pattern is None:
+            matches.append(hit)
+            continue
+        snippet = str(hit.get("snippet") or "")
+        text = str(hit.get("text") or "").strip() or snippet
+        title = str(hit.get("title") or "")
+        # A display excerpt can omit the scheme or truncate a longer word.
+        for source in (text, title):
+            source = " ".join(source.split())
+            match = pattern.search(source)
+            if match:
+                start = max(0, match.start() - 60)
+                end = start + 280
+                excerpt = ("..." if start else "") + source[start:end] + ("..." if end < len(source) else "")
+                matches.append({**hit, "snippet": excerpt})
+                break
+    return matches
+
 
 def scheme_grievance_matrix(
     topic: str,
@@ -939,6 +1014,14 @@ def scheme_grievance_matrix(
         )
 
     keywords = [kw.lower() for kw in h_mod.extract_query_keywords(clean_topic) if len(kw) > 1]
+    pattern, topic_label = _scheme_topic(clean_topic)
+
+    def matches_topic(*fields: Optional[str]) -> bool:
+        if pattern:
+            return any(pattern.search(field or "") for field in fields)
+        blob = " ".join(field or "" for field in fields).lower()
+        return not keywords or any(kw in blob for kw in keywords)
+
     single_req = target_codes[0] if len(target_codes) == 1 else None
     hybrid_res = h_mod.hybrid_retrieve(
         principal,
@@ -951,6 +1034,7 @@ def scheme_grievance_matrix(
         return _permission_denied(str(hybrid_res.get("message") or "Access denied."), as_of)
 
     hits = (hybrid_res.get("hits") or []) if isinstance(hybrid_res, dict) else []
+    hits = matching_scheme_hits(hits, pattern, target_codes)
     hits_by_code: Dict[str, List[Dict[str, Any]]] = {c: [] for c in target_codes}
     for hit in hits:
         hc = t_mod.normalize_district_code(str(hit.get("district_code") or ""))
@@ -971,8 +1055,7 @@ def scheme_grievance_matrix(
                 c = t_mod.normalize_district_code(str(ev.district_code or ""))
                 if c not in events_by_code:
                     continue
-                blob = f"{ev.title or ''} {ev.summary or ''} {ev.department_name or ''}".lower()
-                if not keywords or any(kw in blob for kw in keywords):
+                if matches_topic(ev.title, ev.summary, ev.department_name):
                     events_by_code[c].append(ev)
 
             tkt_rows = session.execute(
@@ -988,12 +1071,13 @@ def scheme_grievance_matrix(
                 c = t_mod.normalize_district_code(str(ev.district_code or ""))
                 if c not in open_rumors_by_code:
                     continue
-                blob = f"{tkt.claim_text or ''} {ev.title or ''} {ev.summary or ''}".lower()
-                if not keywords or any(kw in blob for kw in keywords):
+                if matches_topic(tkt.claim_text, ev.title, ev.summary):
                     open_rumors_by_code[c] += 1
     except Exception as exc:
         logger.warning("scheme_grievance_matrix DB fallback: %s", exc)
-        db_status = "demo"
+        events_by_code = {c: [] for c in target_codes}
+        open_rumors_by_code = {c: 0 for c in target_codes}
+        db_status = "unavailable"
 
     matrix_rows: List[Dict[str, Any]] = []
     for c in target_codes:
@@ -1002,9 +1086,9 @@ def scheme_grievance_matrix(
         pols = [p for p in (_polarity_value(e) for e in evs) if p is not None]
         neg_cnt = sum(1 for e in evs if _is_negative_event(e))
         ev_cnt = len(evs)
-        neg_ratio = round(neg_cnt / ev_cnt, 4) if ev_cnt else 0.0
-        mean_pol = round(sum(pols) / len(pols), 4) if pols else 0.0
-        if district_codes or ev_cnt > 0 or len(d_hits) > 0 or open_rumors_by_code[c] > 0:
+        neg_ratio = round(neg_cnt / ev_cnt, 4) if ev_cnt else None
+        mean_pol = round(sum(pols) / len(pols), 4) if pols else None
+        if (district_codes and pattern is None) or ev_cnt > 0 or len(d_hits) > 0 or open_rumors_by_code[c] > 0:
             matrix_rows.append({
                 "district_code": c,
                 "district_name": _DISTRICT_META.get(c, {}).get("name_en", c),
@@ -1020,7 +1104,7 @@ def scheme_grievance_matrix(
     matrix_rows.sort(key=lambda r: (r["matching_events"] + r["hybrid_hit_count"], r["negative_events"]), reverse=True)
     return t_mod.build_tool_response({
         "evidence_id": f"E_matrix_{abs(hash(clean_topic)) % 100000}",
-        "topic": clean_topic,
+        "topic": topic_label,
         "keywords": keywords,
         "district_count": len(matrix_rows),
         "total_matching_events": sum(r["matching_events"] for r in matrix_rows),

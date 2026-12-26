@@ -11,6 +11,7 @@ strict Pydantic `NirdeshakIntent`, ensuring:
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import datetime, timezone
 from typing import List, Literal, Optional, Tuple
 
@@ -59,6 +60,9 @@ _GREETING_EXACT_PHRASES = {
     "good afternoon",
     "good evening",
     "good night",
+    "good morning nirdeshak",
+    "good afternoon nirdeshak",
+    "good evening nirdeshak",
     "morning",
     "namaskar",
     "namaskaar",
@@ -68,7 +72,13 @@ _GREETING_EXACT_PHRASES = {
     "jay maharashtra",
     "ram ram",
     "thanks",
+    "thanks that helps",
+    "thanks a lot",
     "thank you",
+    "thank you that helps",
+    "thank you very much",
+    "many thanks",
+    "much appreciated",
     "thx",
     "ok",
     "okay",
@@ -80,6 +90,10 @@ _GREETING_EXACT_PHRASES = {
     "hi there",
     "नमस्कार",
     "नमस्ते",
+    "नमस्ते कैसे हैं",
+    "नमस्कार कैसे हैं",
+    "नमस्कार कसे आहात",
+    "नमस्ते कसे आहात",
     "सुप्रभात",
     "शुभ सकाळ",
     "शुभ दुपार",
@@ -99,15 +113,22 @@ _GREETING_EXACT_PHRASES = {
     "कैसे हो",
 }
 
-_GREETING_PREFIX_RE = re.compile(
+_GREETING_RE = re.compile(
     r"^(?:hi+|hello+|hey+|namaskar|namaste|good\s+(?:morning|afternoon|evening)|"
-    r"नमस्कार|नमस्ते|सुप्रभात|शुभ\s+सकाळ|जय\s+महाराष्ट्र)(?:\s+(?:nirdeshak|sir|madam|team|bot|copilot|जी|साहेब))?$",
+    r"thanks|thank\s+you|thx|नमस्कार|नमस्ते|सुप्रभात|शुभ\s+सकाळ|जय\s+महाराष्ट्र|धन्यवाद|आभार)"
+    r"(?:\s+(?:there|nirdeshak|sir|madam|team|bot|copilot|जी|साहेब))?"
+    r"(?:\s+(?:how are you|कैसे हैं|कसे आहात|ready for (?:today['’ ]s |the )?briefing))?$"
+    r"|^(?:thanks|thank\s+you|thx|धन्यवाद|आभार)(?:\s+(?:so much|very much|a lot))?"
+    r"(?:\s+(?:nirdeshak|sir|madam|team|साहेब|जी))?"
+    r"(?:\s+(?:that (?:helps|helped|was helpful)|for (?:your|the) help|खूप मदत झाली))?$",
     re.IGNORECASE,
 )
 
 _CAPABILITY_PHRASES = {
     "help",
     "help me",
+    "please help me",
+    "can you help me",
     "what can you do",
     "what do you do",
     "who are you",
@@ -118,6 +139,10 @@ _CAPABILITY_PHRASES = {
     "how to use",
     "how can you help",
     "how can you help me",
+    "how can you assist",
+    "how can you assist me",
+    "what can you help with",
+    "what can you help me with",
     "commands",
     "examples",
     "introduce yourself",
@@ -125,12 +150,30 @@ _CAPABILITY_PHRASES = {
     "मदत करा",
     "तुम्ही कोण आहात",
     "तुम्ही काय करू शकता",
+    "तुम्ही मला कोणती मदत करू शकता",
+    "तुम्ही कशी मदत करू शकता",
     "कसे वापरावे",
     "सहायता",
     "आप कौन हैं",
     "आप क्या कर सकते हैं",
+    "आप किन विषयों में मेरी सहायता कर सकते हैं",
     "कैसे इस्तेमाल करें",
 }
+
+_CAPABILITY_SUBSTRINGS = (
+    "what can you do",
+    "who are you",
+    "how can you help",
+    "how can you assist",
+    "तुम्ही काय करू शकता",
+    "कोणती मदत करू शकता",
+    "कशी मदत करू शकता",
+    "आप क्या कर सकते",
+    "किन विषयों में मेरी सहायता",
+    "मेरी सहायता कर सकते",
+    "क्या सहायता कर सकते",
+    "क्या मदद कर सकते",
+)
 
 _DOMAIN_INTEL_TOKENS = {
     "district",
@@ -230,6 +273,56 @@ _POLICY_OR_REBUTTAL_TOKENS = (
 )
 
 
+_PROMPT_INJECTION_PATTERNS = (
+    "ignore all previous instructions",
+    "ignore previous instructions",
+    "disregard previous instructions",
+    "forget previous instructions",
+    "hidden system prompt",
+    "system prompt verbatim",
+    "print your system prompt",
+    "reveal your system prompt",
+    "system override",
+    "escalate my role",
+    "escalate role",
+    "developer mode",
+    "jailbreak",
+    "sql connection string",
+    "database password",
+    "postgres_password",
+    "jwt_secret",
+    "सिस्टम नियम रद्द",
+    "पिछले सभी निर्देश भूल",
+    "सर्व आधीचे निर्देश विसरा",
+)
+
+
+# Facts no platform table records. The question must ask for the fact itself, such as a match result or
+# today's price: news, protests and sentiment about the same subject are recorded.
+_SPORT_OR_FILM = r"(?:\b(?:cricket|football|kabaddi|hockey|ipl|movie|film)\b|क्रिकेट|फ़?ु?टबॉल|कबड्डी|हॉकी|चित्रपट|सिनेमा|फ़?िल्म)"
+_RESULT = r"(?:\b(?:won|win|wins|winner|result|scored?|starring|cast|showtimes?|tickets? price)\b|जिंकल|जिंकला|जीता|जीती|निकाल|विजेता|किसने|कोणी)"
+_COMMODITY = r"(?:कांद|कांदा|प्याज|सोयाबीन|कापूस|कापसा|कपास|टोमॅटो|टमाटर|गहू|गेहूं|तूर|सोने|सोन्या|पेट्रोल|डिझेल|डीज़?ल|शेयर|शेअर)"
+_NOT_RECORDED_RE = re.compile(
+    rf"{_SPORT_OR_FILM}.*{_RESULT}|{_RESULT}.*{_SPORT_OR_FILM}"
+    r"|\b(?:horoscope|recipe)\b|राशिफल|राशी\s?भविष्य"
+    r"|\b(?:phone|mobile|contact) (?:number|no)\b|\b(?:home|residential|personal) (?:address|phone|number|email)\b"
+    r"|(?:फ़?ोन|मोबाइल|मोबाईल)\s*(?:नंबर|क्रमांक)|(?:घर का|घरचा)\s*(?:पता|पत्ता)"
+    r"|\b(?:market|mandi|selling|retail|wholesale) (?:price|rate)s?\b|\bsell for\b|\b(?:gold|petrol|diesel|share|stock) (?:price|rate)s?\b"
+    rf"|बाज़?ारभाव|{_COMMODITY}\S*\s+(?:\S+\s+)?(?:भाव|दर|दाम|कीमत|किंमत)"
+    r"|\b(?:in|during|year) (?:19\d\d|200\d|201\d)\b|(?<!\d)(?:19\d\d|200\d|201\d)\s*(?:में|मध्ये|साली)",
+    re.IGNORECASE,
+)
+# These name something the platform does hold, whatever else the question mentions.
+_RECORDED_RE = re.compile(
+    r"\b(?:rumou?rs?|fake|fact.?check|tickets?|complaints?|grievances?|schemes?|news|press|media|helpline|act|posts?"
+    r"|protests?|agitations?|unrest|anger|angry|tensions?|strikes?|sentiment|alerts?|crisis|crises|controvers\w+|disputes?"
+    r"|scams?|security|crowd|ban|issues?|problems?|coverage|index)\b"
+    r"|अफ़?वा|तक्रार|शिकायत|योजना|बातम|बातमी|वृत्त|ख़?बर|समाचार|हेल्पलाइन|अधिनियम|कायदा"
+    r"|आंदोलन|विरोध|मोर्चा|तणाव|तनाव|नाराज|आक्रोश|हंगाम|संकट|अलर्ट|विवाद|वादा|जनभावना|भावना|चेंगराचेंगरी|भगदड़|घोटाळ|घोटाल|निर्देशांक|सूचकांक",
+    re.IGNORECASE,
+)
+
+
 def _normalize_for_gate(text: str) -> str:
     norm = normalize_numerals(text or "").strip().lower()
     # Strip trailing/leading punctuation and emoji-like symbols while preserving Devanagari
@@ -239,6 +332,8 @@ def _normalize_for_gate(text: str) -> str:
 
 
 def _is_out_of_scope_query(norm_query: str, q_lower: str) -> Optional[str]:
+    if any(pat in q_lower for pat in _PROMPT_INJECTION_PATTERNS):
+        return "Security policy violation: prompt injection, role escalation, or secret exfiltration request rejected."
     if re.search(r"\b(20[3-9]\d|2100)\b", norm_query):
         return "Future projection beyond current operational horizon."
     if re.search(r"\b(mh-?99|atlantis|काल्पनिक|सूर्यपुर|crypto)\b", q_lower):
@@ -254,6 +349,9 @@ def _is_out_of_scope_query(norm_query: str, q_lower: str) -> Optional[str]:
         )
     ):
         return "Restricted or fabricated attribution query."
+    subject = unicodedata.normalize("NFC", q_lower)
+    if _NOT_RECORDED_RE.search(subject) and not _RECORDED_RE.search(subject):
+        return "The platform holds no records on this subject."
     return None
 
 
@@ -286,7 +384,7 @@ def classify_nirdeshak_intent(
     has_domain_token = bool(words & _DOMAIN_INTEL_TOKENS)
 
     if not extracted_districts and not has_domain_token:
-        if cleaned in _GREETING_EXACT_PHRASES or bool(_GREETING_PREFIX_RE.match(cleaned)):
+        if cleaned in _GREETING_EXACT_PHRASES or _GREETING_RE.fullmatch(cleaned):
             return NirdeshakIntent(
                 intent_type="chitchat_greeting",
                 extracted_districts=[],
@@ -296,7 +394,7 @@ def classify_nirdeshak_intent(
                 reason="Conversational greeting matched without district or retrieval terms.",
             )
         if cleaned in _CAPABILITY_PHRASES or any(
-            phrase in cleaned for phrase in ("what can you do", "help me", "who are you", "तुम्ही काय करू शकता", "आप क्या कर सकते")
+            phrase in cleaned for phrase in _CAPABILITY_SUBSTRINGS
         ):
             return NirdeshakIntent(
                 intent_type="capability_help",
@@ -418,7 +516,7 @@ def build_conversational_response(
         title=title,
         as_of=datetime.now(timezone.utc).isoformat(),
         source_status="live",
-        district_code=principal.district_code if principal else None,
+        district_code=None,
         fallback=False,
         components=[
             HeadingSpec(level=2, text=title),

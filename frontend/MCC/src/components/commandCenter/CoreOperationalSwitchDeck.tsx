@@ -70,10 +70,6 @@ export const CoreOperationalSwitchDeck: React.FC<CoreOperationalSwitchDeckProps>
                   ? 'महाराष्ट्र शासन — मुख्य माहिती व संप्रेषण आदेश कक्ष (DGIPR)'
                   : 'Government of Maharashtra — Central Command & Public Relations (DGIPR)'}
               </h2>
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span>{language === 'mr' ? 'थेट डेटा सक्रिय' : 'Live Operations Active'}</span>
-              </span>
             </div>
             <p className="text-xs text-slate-500 mt-1">
               {language === 'mr'
@@ -87,7 +83,6 @@ export const CoreOperationalSwitchDeck: React.FC<CoreOperationalSwitchDeckProps>
         <div className="flex items-center gap-2 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 text-xs">
           <span className="w-2 h-2 rounded-full bg-amber-500" />
           <span className="font-semibold text-slate-800">{getRoleDisplayName()}</span>
-          <span className="text-slate-400 font-mono text-[11px]">| IST Live</span>
         </div>
       </div>
 

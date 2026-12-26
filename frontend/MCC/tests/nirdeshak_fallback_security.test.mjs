@@ -43,6 +43,14 @@ describe('DGIPR Nirdeshak Fallback Reporting, Feature Flag, Auth SSE & RBAC Suit
     assert.ok(drawerSrc.includes('fixed right-0 top-1/2 -translate-y-1/2'), 'CopilotDrawer must use docked edge HUD trigger');
   });
 
+  it('keeps the 403 notice specific to a forbidden proxy response', () => {
+    const drawer = fs.readFileSync(copilotDrawerPath, 'utf8');
+    const route = fs.readFileSync(copilotRoutePath, 'utf8');
+    assert.match(drawer, /msg\.sourceStatus === 'unavailable'\s*\? 'Live data is unavailable for this request\.'/);
+    assert.doesNotMatch(drawer, /disabled or forbidden|HTTP 403/);
+    assert.match(route, /status === 403[\s\S]*Copilot Disabled on Backend \(HTTP 403\)/);
+  });
+
   it('3. Feature flag NEXT_PUBLIC_COPILOT_ENABLED gates Header, Toolbar, and DashboardLayout drawer mounts', () => {
     const headerSrc = fs.readFileSync(headerPath, 'utf8');
     const layoutSrc = fs.readFileSync(layoutPath, 'utf8');
@@ -64,11 +72,15 @@ describe('DGIPR Nirdeshak Fallback Reporting, Feature Flag, Auth SSE & RBAC Suit
 
   it('4. Authenticated SSE handling sends credentials and Bearer token, and route enforces RBAC scoping', () => {
     const drawerSrc = fs.readFileSync(copilotDrawerPath, 'utf8');
+    const apiClientSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'api', 'client.ts'), 'utf8');
+    const apiEndpointsSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'api', 'endpoints.ts'), 'utf8');
     const routeSrc = fs.readFileSync(copilotRoutePath, 'utf8');
 
     assert.ok(drawerSrc.includes('getEffectiveToken'), 'CopilotDrawer must resolve auth token consistently');
-    assert.ok(drawerSrc.includes("credentials: 'same-origin'"), 'CopilotDrawer SSE fetch must send same-origin cookies');
-    assert.ok(drawerSrc.includes("Authorization: `Bearer ${token}`"), 'CopilotDrawer SSE fetch must forward Bearer authorization header');
+    assert.ok(drawerSrc.includes('openCopilotQueryStream'), 'CopilotDrawer must use centralized openCopilotQueryStream endpoint helper');
+    assert.ok(apiEndpointsSrc.includes("'/api/v1/copilot/query'"), 'openCopilotQueryStream must target /api/v1/copilot/query');
+    assert.ok(apiClientSrc.includes("credentials: options.credentials ?? 'same-origin'"), 'API client must send same-origin cookies by default');
+    assert.ok(apiClientSrc.includes('`Bearer ${options.token}`'), 'API client must forward Bearer authorization header');
     assert.ok(routeSrc.includes('resolveOfficerAndToken'), 'Copilot proxy must resolve authenticated officer profile & backend JWT');
     assert.ok(routeSrc.includes("access_denied"), 'Copilot fallback synthesizer must enforce district/division RBAC boundaries');
     assert.ok(routeSrc.includes("isCollectorOrDio") && routeSrc.includes("isDivisionHead"), 'Copilot proxy must scope collector/DIO and division head access');

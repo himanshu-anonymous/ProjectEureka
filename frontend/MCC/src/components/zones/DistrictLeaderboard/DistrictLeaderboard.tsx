@@ -7,6 +7,8 @@ import { LeaderboardTabs, LeaderboardTab } from './LeaderboardTabs';
 import { DistrictPerformanceChart } from './DistrictPerformanceChart';
 import { DistrictSearchBar, DistrictViewScope } from './DistrictSearchBar';
 import { DistrictTable } from './DistrictTable';
+import { EmptyFeed } from '@/components/shared/EmptyFeed';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { LeaderboardSkeleton } from '@/components/skeletons/LeaderboardSkeleton';
 
 export interface DistrictLeaderboardProps {
@@ -19,6 +21,7 @@ export const DistrictLeaderboard: React.FC<DistrictLeaderboardProps> = (
   { showChart = true, highlightDistrict }: DistrictLeaderboardProps) => {
   const {
     districts,
+    districtsSource,
     selectedDistrictId,
     setSelectedDistrictId,
     selectedDivision,
@@ -46,8 +49,8 @@ export const DistrictLeaderboard: React.FC<DistrictLeaderboardProps> = (
       return divisionAndSearchFiltered;
     }
 
-    // Sort by rank / CPI (Rank 1 to N)
-    const sorted = [...divisionAndSearchFiltered].sort((a, b) => a.rank - b.rank);
+    // Highest CPI first; districts without a score go last
+    const sorted = [...divisionAndSearchFiltered].sort((a, b) => (b.cpi ?? -1) - (a.cpi ?? -1));
 
     if (viewScope === 'top5') {
       return sorted.slice(0, 5);
@@ -78,16 +81,18 @@ export const DistrictLeaderboard: React.FC<DistrictLeaderboardProps> = (
           <h3 className="text-sm font-bold text-gov-primary tracking-tight">
             {t.zone2.title}
           </h3>
-          <span className="text-[11px] text-slate-500 font-medium hidden sm:inline">
-            {t.zone2.subtitle}
-          </span>
+          {districtsSource === 'demo' ? (
+            <SampleDataBadge />
+          ) : (
+            <span className="text-[11px] text-slate-500 font-medium hidden sm:inline">{t.zone2.subtitle}</span>
+          )}
         </div>
         <LeaderboardTabs activeTab={activeTab} onTabChange={setActiveTab} />
       </div>
 
       <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
         {/* Top 5 Bar Chart */}
-        {showChart && (
+        {showChart && districts.length > 0 && (
           <DistrictPerformanceChart
             districts={districts}
             selectedDistrictId={selectedDistrictId}
@@ -113,6 +118,7 @@ export const DistrictLeaderboard: React.FC<DistrictLeaderboardProps> = (
           highlightDistrict={highlightDistrict}
           viewScope={viewScope}
         />
+        {districts.length === 0 && <EmptyFeed source={districtsSource} />}
       </div>
     </div>
   );
