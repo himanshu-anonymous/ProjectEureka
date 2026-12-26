@@ -36,32 +36,32 @@ export const StgnnRiskForecastPanel: React.FC = () => {
   const { scope, authToken, language } = useDistrictScope(false);
 
   const [tierFilter, setTierFilter] = useState<'ALL' | StgnnRiskLevel>('ALL');
-  const [probeCode, setProbeCode] = useState<string>(
-    scope.lockedDistrictCode || scope.permittedDistricts[0]?.code || 'MH-04'
-  );
-  const [probeNonce, setProbeNonce] = useState<number>(0);
+  const [selection, setSelection] = useState('');
+  const probeCode = scope.lockedDistrictCode ??
+    scope.permittedDistricts.find((d) => d.code === selection)?.code ??
+    scope.permittedDistricts[0]?.code;
+
+  const loadForecast = async (signal: AbortSignal, probe?: string) => {
+    const res = await fetchStgnnRiskForecast(
+      probe
+        ? { probe_copilot: 1, district_code: probe }
+        : scope.lockedDistrictCode
+        ? { district_code: scope.lockedDistrictCode }
+        : {},
+      authToken,
+      signal
+    );
+    if (!res.ok) {
+      throw new Error(
+        res.error || (probe ? 'STGNN Copilot probe failed.' : 'Unable to load STGNN risk forecast.')
+      );
+    }
+    return res.data ?? null;
+  };
 
   const { data: forecast, error, isLoading, refetch } = useAsyncData(
-    async (signal) => {
-      const withProbe = probeNonce > 0;
-      const res = await fetchStgnnRiskForecast(
-        withProbe
-          ? { probe_copilot: 1, district_code: probeCode }
-          : scope.lockedDistrictCode
-          ? { district_code: scope.lockedDistrictCode }
-          : {},
-        authToken,
-        signal
-      );
-      if (!res.ok) {
-        throw new Error(
-          res.error ||
-            (withProbe ? 'STGNN Copilot probe failed.' : 'Unable to load STGNN risk forecast.')
-        );
-      }
-      return res.data ?? null;
-    },
-    [authToken, scope.lockedDistrictCode, probeCode, probeNonce]
+    loadForecast,
+    [authToken, scope]
   );
 
   const scopedRows = useMemo(() => {
@@ -130,10 +130,7 @@ export const StgnnRiskForecastPanel: React.FC = () => {
               <Button
                 variant="outline"
                 size="xs"
-                onClick={() => {
-                  setProbeNonce(0);
-                  void refetch();
-                }}
+                onClick={() => void refetch()}
                 disabled={isLoading}
                 leftIcon={
                   <ArrowPathIcon
@@ -187,9 +184,9 @@ export const StgnnRiskForecastPanel: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <select
                   aria-label="Select district for live Copilot STGNN probe"
-                  value={scope.lockedDistrictCode || probeCode}
+                  value={probeCode}
                   disabled={scope.scopeType === 'district'}
-                  onChange={(e) => setProbeCode(e.target.value)}
+                  onChange={(e) => setSelection(e.target.value)}
                   className="text-xs border border-amber-300 rounded-[var(--radius-sm)] px-2 py-1 bg-white text-[var(--text-primary)] disabled:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                 >
                   {scope.permittedDistricts.map((d) => (
@@ -202,7 +199,8 @@ export const StgnnRiskForecastPanel: React.FC = () => {
                   variant="primary"
                   size="xs"
                   loading={isLoading}
-                  onClick={() => setProbeNonce((n) => n + 1)}
+                  disabled={!probeCode}
+                  onClick={() => void refetch((signal) => loadForecast(signal, probeCode))}
                   className="bg-indigo-700 hover:bg-indigo-800"
                 >
                   Probe Single-District Live Forecast (Copilot)

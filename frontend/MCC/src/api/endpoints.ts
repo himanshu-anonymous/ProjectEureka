@@ -185,7 +185,8 @@ export function postPrintClipping(
 ): Promise<ApiSafeResult<PrintClippingResponse>> {
   return apiSafe<PrintClippingResponse>(
     '/api/v1/ingestion/print-clipping',
-    { method: 'POST', body: payload, token, retries: 0 },
+    // Allow the proxy's 12s OCR deadline plus upload and response time.
+    { method: 'POST', body: payload, token, retries: 0, timeoutMs: 20_000 },
     'Print clipping submission failed'
   );
 }
@@ -197,7 +198,7 @@ export function getStgnnRiskForecast(
 ): Promise<ApiSafeResult<StgnnForecastResponse>> {
   return apiSafe<StgnnForecastResponse>(
     '/api/v1/predictive/stgnn',
-    { method: 'GET', query: params, token, signal },
+    { method: 'GET', query: params, token, signal, retries: params.probe_copilot === 1 ? 0 : undefined },
     'Failed to load STGNN risk forecast'
   );
 }
