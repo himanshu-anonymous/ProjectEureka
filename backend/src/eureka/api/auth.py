@@ -8,7 +8,7 @@ Strictly enforces DGIPR Command Center roles:
 """
 
 from datetime import datetime, timedelta, timezone
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional
 from fastapi import Depends, HTTPException, Security, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
@@ -16,12 +16,8 @@ from passlib.context import CryptContext
 from pydantic import BaseModel
 
 from eureka.core.config import get_settings
-from eureka.core.reference_data import (
-    DISTRICTS,
-    DIVISIONS,
-    REVENUE_DIVISIONS,
-    validate_district_code,
-)
+from eureka.core.division_scope import resolve_division_district_codes
+from eureka.core.reference_data import DIVISIONS, REVENUE_DIVISIONS, validate_district_code
 from eureka.models.enums import UserRole
 
 settings = get_settings()
@@ -49,17 +45,6 @@ _ROLE_ALIAS_MAP: Dict[str, UserRole] = {
     "operator_konkan": UserRole.DIO_DESK,
 }
 
-_DIVISION_DISTRICTS: Dict[str, Set[str]] = {}
-for _div_code, _div_name, _div_mr, _hq, _lbl in DIVISIONS:
-    _codes = {d[0] for d in DISTRICTS if d[1] == _div_code}
-    _DIVISION_DISTRICTS[_div_code.lower()] = set(_codes)
-    _DIVISION_DISTRICTS[_div_name.lower()] = set(_codes)
-for _rev_name, _rev_codes in REVENUE_DIVISIONS.items():
-    _DIVISION_DISTRICTS.setdefault(_rev_name.lower(), set()).update(_rev_codes)
-_DIVISION_DISTRICTS.setdefault("div-kon", set()).update({"MH-01", "MH-02", "MH-12"})
-_DIVISION_DISTRICTS.setdefault("konkan", set()).update({"MH-01", "MH-02", "MH-12"})
-_DIVISION_DISTRICTS["director_konkan"] = set(_DIVISION_DISTRICTS["konkan"])
-
 _DISTRICT_TO_REVENUE_DIVISION: Dict[str, str] = {
     code: rev_name
     for rev_name, codes in REVENUE_DIVISIONS.items()
@@ -68,22 +53,12 @@ _DISTRICT_TO_REVENUE_DIVISION: Dict[str, str] = {
 
 _DIVISION_CANONICAL_NAMES: Dict[str, str] = {}
 for _div_code, _div_name, *_rest in DIVISIONS:
-    _DIVISION_CANONICAL_NAMES[_div_code.lower()] = _div_name
+    # A DGIPR code can be narrower than the revenue division of the same name.
+    _DIVISION_CANONICAL_NAMES[_div_code.lower()] = _div_code
     _DIVISION_CANONICAL_NAMES[_div_name.lower()] = _div_name
 for _rev_name in REVENUE_DIVISIONS:
     _DIVISION_CANONICAL_NAMES[_rev_name.lower()] = _rev_name
 _DIVISION_CANONICAL_NAMES["director_konkan"] = "Konkan"
-
-
-def resolve_division_district_codes(division: Optional[str]) -> List[str]:
-    """Return ordered canonical MH-XX district codes belonging to a division claim."""
-    div_key = (division or "").strip().lower()
-    if not div_key:
-        return []
-    allowed = _DIVISION_DISTRICTS.get(div_key)
-    if not allowed:
-        return []
-    return [d[0] for d in DISTRICTS if d[0] in allowed]
 
 
 def normalize_division_claim(
@@ -238,9 +213,7 @@ def enforce_district_scope(user: TokenData, district_code: str) -> str:
         return requested
 
     if user.role == UserRole.DIVISION_HEAD:
-        div_key = (user.division or "").strip().lower()
-        allowed = _DIVISION_DISTRICTS.get(div_key)
-        if not allowed or requested not in allowed:
+        if requested not in resolve_division_district_codes(user.division):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"RBAC Scope Violation: District access is restricted to division '{user.division or 'unassigned'}'.",

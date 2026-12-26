@@ -27,6 +27,11 @@ from eureka.scoring.scoring_engine import (
     CompositeScoringEngine,
 )
 from eureka.core.database import sync_db_context
+from eureka.core.division_scope import (
+    DIVISION_DISTRICT_MAP as DIVISION_DISTRICT_MAP,
+    resolve_division_district_codes as _resolve_division_district_list,
+)
+from eureka.core.reference_data import BORDERS, DISTRICTS, DISTRICT_ALIASES, VALID_DISTRICT_CODES
 from eureka.models.orm import CanonicalEvent, FactCheckTicket
 
 
@@ -39,56 +44,10 @@ class CopilotPrincipal(BaseModel):
     division: Optional[str] = None
 
 
-# Division to district codes mapping for RBAC enforcement
-# Exact 9 DGIPR divisions mapped by both code and name
-DIVISION_DISTRICT_MAP: Dict[str, List[str]] = {
-    "DIV-MUM": ["MH-01", "MH-02"],
-    "Mumbai": ["MH-01", "MH-02"],
-    "DIV-KON": ["MH-01", "MH-02", "MH-03", "MH-04", "MH-05", "MH-06", "MH-12"],
-    "Konkan": ["MH-01", "MH-02", "MH-03", "MH-04", "MH-05", "MH-06", "MH-12"],
-    "director_konkan": ["MH-01", "MH-02", "MH-03", "MH-04", "MH-05", "MH-06", "MH-12"],
-    "DIV-PUN": ["MH-07", "MH-08", "MH-09"],
-    "Pune": ["MH-07", "MH-08", "MH-09"],
-    "DIV-KOL": ["MH-10", "MH-11", "MH-12"],
-    "Kolhapur": ["MH-10", "MH-11", "MH-12"],
-    "DIV-LAT": ["MH-13", "MH-14", "MH-15", "MH-16"],
-    "Latur": ["MH-13", "MH-14", "MH-15", "MH-16"],
-    "DIV-CSN": ["MH-17", "MH-18", "MH-19", "MH-20"],
-    "Chhatrapati Sambhajinagar": ["MH-17", "MH-18", "MH-19", "MH-20"],
-    "DIV-NSK": ["MH-21", "MH-22", "MH-23", "MH-24", "MH-25"],
-    "Nashik": ["MH-21", "MH-22", "MH-23", "MH-24", "MH-25"],
-    "DIV-AMT": ["MH-26", "MH-27", "MH-28", "MH-29", "MH-30"],
-    "Amravati": ["MH-26", "MH-27", "MH-28", "MH-29", "MH-30"],
-    "DIV-NGP": ["MH-31", "MH-32", "MH-33", "MH-34", "MH-35", "MH-36"],
-    "Nagpur": ["MH-31", "MH-32", "MH-33", "MH-34", "MH-35", "MH-36"],
-}
+def _officer_division(principal: CopilotPrincipal) -> Optional[str]:
+    """Only the explicit Director Konkan role carries an implicit assignment."""
+    return principal.division or ("Konkan" if principal.role.lower() == "director_konkan" else None)
 
-
-from eureka.core.reference_data import (
-    BORDERS,
-    DISTRICTS,
-    DISTRICT_ALIASES,
-    REVENUE_DIVISIONS,
-    VALID_DISTRICT_CODES,
-)
-
-for _rev_name, _rev_codes in REVENUE_DIVISIONS.items():
-    _merged_codes = list(DIVISION_DISTRICT_MAP.get(_rev_name, []))
-    for _rev_code in _rev_codes:
-        if _rev_code not in _merged_codes:
-            _merged_codes.append(_rev_code)
-    DIVISION_DISTRICT_MAP[_rev_name] = _merged_codes
-
-_DIVISION_DISTRICT_MAP_LOWER: Dict[str, List[str]] = {
-    _div_k.strip().lower(): list(_div_v)
-    for _div_k, _div_v in DIVISION_DISTRICT_MAP.items()
-}
-
-
-def _resolve_division_district_list(division: Optional[str]) -> List[str]:
-    """Case-insensitive lookup of authorized district codes for a division claim."""
-    key = (division or "").strip().lower()
-    return list(_DIVISION_DISTRICT_MAP_LOWER.get(key, []))
 
 logger = logging.getLogger(__name__)
 
@@ -223,7 +182,7 @@ def verify_district_authorization(principal: CopilotPrincipal, district_code: st
 
     # Division Head / Director Konkan is strictly bound to districts within their division
     if "director_konkan" in role or "division" in role or principal.division:
-        user_div = principal.division or "Konkan"
+        user_div = _officer_division(principal)
         allowed_districts = _resolve_division_district_list(user_div)
         if district_code.upper() not in [d.upper() for d in allowed_districts]:
             return (
@@ -323,8 +282,15 @@ def tool_league_table(principal: CopilotPrincipal, args: LeagueTableArgs) -> Dic
 
     # Restrict Division Head to their division
     division = args.division
-    if "director_konkan" in role or principal.division:
-        division = principal.division or "Konkan"
+    if "director_konkan" in role or "division" in role or principal.division:
+        division = _officer_division(principal)
+        if not _resolve_division_district_list(division):
+            return {
+                "error": "PERMISSION_DENIED",
+                "message": "Division-scoped officer is missing a valid division.",
+                "as_of": as_of,
+                "source_status": "unavailable",
+            }
 
     res = district_scorecards(division=division, include_metrics=True, sort_by=args.sort_by or "composite_index")
     status = res["source_status"]
@@ -585,7 +551,7 @@ def tool_active_rumors(principal: CopilotPrincipal, args: ActiveRumorsArgs) -> D
             }
         allowed_codes = [district_code]
     elif "division" in role or principal.division or "director_konkan" in role:
-        division = principal.division or "Konkan"
+        division = _officer_division(principal)
         allowed_codes = _resolve_division_district_list(division)
         if not allowed_codes:
             return {
@@ -869,9 +835,9 @@ def tool_division_rollup(principal: CopilotPrincipal, args: DivisionRollupArgs) 
     status = get_source_status()
 
     # RBAC: Only State Admin or the specific Division Head can access
-    if "director_konkan" in role or principal.division:
-        user_div = principal.division or "Konkan"
-        if div_name.lower() != user_div.lower():
+    if "director_konkan" in role or "division" in role or principal.division:
+        user_div = _officer_division(principal)
+        if not user_div or div_name.lower() != user_div.strip().lower() or not _resolve_division_district_list(user_div):
             return {
                 "error": "PERMISSION_DENIED",
                 "message": f"Officer is assigned to '{user_div}' division and cannot view '{div_name}'.",
