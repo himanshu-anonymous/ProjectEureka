@@ -111,6 +111,11 @@ class Neo4jOutboxProjector:
 
         # District edge: (:CanonicalEvent)-[:AFFECTS]->(:District)
         district_code = payload.get("district_code")
+        if payload.get("replace_district"):
+            self.driver_service.run_query(
+                "MATCH (:CanonicalEvent {id: $event_id})-[r:AFFECTS]->(d:District) WHERE d.code <> $district_code DELETE r",
+                {"event_id": event_id, "district_code": district_code or ""},
+            )
         if district_code:
             district_cypher = """
             MERGE (e:CanonicalEvent {id: $event_id})
