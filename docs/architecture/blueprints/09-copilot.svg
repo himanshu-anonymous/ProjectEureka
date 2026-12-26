@@ -1,0 +1,198 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1760 1120" width="1760" height="1120" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" role="img" aria-label="Nirdeshak copilot">
+<defs>
+<pattern id="s" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#12386C" stroke-width=".6"/></pattern>
+<pattern id="g" width="100" height="100" patternUnits="userSpaceOnUse"><rect width="100" height="100" fill="url(#s)"/><path d="M100 0H0V100" fill="none" stroke="#1B4A87" stroke-width="1"/></pattern>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#EAF4FF"/></marker>
+</defs>
+<rect width="1760" height="1120" fill="#0A2A55"/><rect width="1760" height="1120" fill="url(#g)"/>
+<rect x="18" y="18" width="1724" height="1084" fill="none" stroke="#EAF4FF" stroke-width="2.4"/>
+<rect x="26" y="26" width="1708" height="1068" fill="none" stroke="#9CC3EA" stroke-width=".8"/>
+<text x="50" y="76" font-size="30" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="2">NIRDESHAK COPILOT</text>
+<text x="50" y="106" font-size="16" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">A question becomes one checked tool call. The answer comes from records, not from a model&#x27;s memory.</text>
+<circle cx="1240" cy="70" r="6" fill="#6BF2A8"/>
+<text x="1252" y="75" font-size="13" fill="#EAF4FF" font-weight="normal" text-anchor="start" letter-spacing="0">LIVE</text>
+<circle cx="1318.4" cy="70" r="6" fill="#7FD4FF"/>
+<text x="1330" y="75" font-size="13" fill="#EAF4FF" font-weight="normal" text-anchor="start" letter-spacing="0">READY</text>
+<circle cx="1405.4" cy="70" r="6" fill="#FFC857"/>
+<text x="1417" y="75" font-size="13" fill="#EAF4FF" font-weight="normal" text-anchor="start" letter-spacing="0">SAMPLE</text>
+<circle cx="1501.0" cy="70" r="6" fill="#FF7B72"/>
+<text x="1513" y="75" font-size="13" fill="#EAF4FF" font-weight="normal" text-anchor="start" letter-spacing="0">NOT WORKING</text>
+<text x="50" y="160" font-size="14" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.5">QUESTION</text>
+<path d="M50 170H332M50 165V175M332 165V175" stroke="#9CC3EA" fill="none"/>
+<text x="394" y="160" font-size="14" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.5">UNDERSTAND</text>
+<path d="M394 170H676M394 165V175M676 165V175" stroke="#9CC3EA" fill="none"/>
+<text x="738" y="160" font-size="14" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.5">FIND</text>
+<path d="M738 170H1020M738 165V175M1020 165V175" stroke="#9CC3EA" fill="none"/>
+<text x="1082" y="160" font-size="14" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.5">ANSWER</text>
+<path d="M1082 170H1364M1082 165V175M1364 165V175" stroke="#9CC3EA" fill="none"/>
+<text x="1426" y="160" font-size="14" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.5">SCREEN</text>
+<path d="M1426 170H1708M1426 165V175M1708 165V175" stroke="#9CC3EA" fill="none"/>
+<path d="M191 397V481" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M191 545V629" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M332 670H342V284H393" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M535 316V400" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M535 464V548" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M535 612V696" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M676 580H686V342H737" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M676 723H695V374H737" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M676 749H704V530H737" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1020 530H1030V284H1081" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1020 358H1039V440H1081" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1223 324V408" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1223 472V556" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1223 636V720" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1364 576H1374V292H1425" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1364 596H1383V432H1425" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1364 616H1392V580H1425" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<rect x="50" y="317" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M55 333V322H66M316 392H327V381" fill="none" stroke="#9CC3EA"/>
+<circle cx="73" cy="342" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="73" y="346" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">1</text>
+<circle cx="317" cy="335" r="5.5" fill="#6BF2A8"/>
+<text x="93" y="347" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Copilot drawer</text>
+<text x="64" y="369" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">CopilotDrawer.tsx</text>
+<text x="64" y="385" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Marathi, Hindi, English</text>
+<rect x="50" y="481" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M55 497V486H66M316 540H327V529" fill="none" stroke="#9CC3EA"/>
+<circle cx="73" cy="506" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="73" y="510" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">2</text>
+<circle cx="317" cy="499" r="5.5" fill="#6BF2A8"/>
+<text x="93" y="511" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">MCC proxy</text>
+<text x="64" y="533" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Adds the officer&#x27;s token</text>
+<rect x="50" y="629" width="282" height="82" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M55 645V634H66M316 706H327V695" fill="none" stroke="#9CC3EA"/>
+<circle cx="73" cy="654" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="73" y="658" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">3</text>
+<circle cx="317" cy="647" r="5.5" fill="#6BF2A8"/>
+<text x="93" y="659" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">POST</text>
+<text x="93" y="677" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">/api/v1/copilot/query</text>
+<text x="64" y="699" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">copilot/router.py, streamed reply</text>
+<rect x="394" y="252" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M399 268V257H410M660 311H671V300" fill="none" stroke="#9CC3EA"/>
+<circle cx="417" cy="277" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="417" y="282" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">4</text>
+<circle cx="661" cy="270" r="5.5" fill="#6BF2A8"/>
+<text x="437" y="282" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Intent gate</text>
+<text x="408" y="304" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Greeting, unsafe or real question</text>
+<rect x="394" y="400" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M399 416V405H410M660 459H671V448" fill="none" stroke="#9CC3EA"/>
+<circle cx="417" cy="425" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="417" y="430" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">5</text>
+<circle cx="661" cy="418" r="5.5" fill="#6BF2A8"/>
+<text x="437" y="430" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Access check</text>
+<text x="408" y="452" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Asks for another district? Refused</text>
+<rect x="394" y="548" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M399 564V553H410M660 607H671V596" fill="none" stroke="#9CC3EA"/>
+<circle cx="417" cy="573" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="417" y="578" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">6</text>
+<circle cx="661" cy="566" r="5.5" fill="#6BF2A8"/>
+<text x="437" y="578" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Keyword rules</text>
+<text x="408" y="600" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">intent_router.py</text>
+<rect x="394" y="696" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M399 712V701H410M660 771H671V760" fill="none" stroke="#9CC3EA"/>
+<circle cx="417" cy="721" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="417" y="726" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">7</text>
+<circle cx="661" cy="714" r="5.5" fill="#7FD4FF"/>
+<text x="437" y="726" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Question sorter</text>
+<text x="408" y="748" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">question_sorter.py</text>
+<text x="408" y="764" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Trained. Used when no rule fits</text>
+<rect x="738" y="310" width="282" height="96" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M743 326V315H754M1004 401H1015V390" fill="none" stroke="#9CC3EA"/>
+<circle cx="761" cy="335" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="761" y="340" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">8</text>
+<circle cx="1005" cy="328" r="5.5" fill="#6BF2A8"/>
+<text x="781" y="340" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Tools</text>
+<text x="752" y="362" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Records, mood, profile, compare,</text>
+<text x="752" y="378" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">trend, ranking, neighbours, rumours,</text>
+<text x="752" y="394" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">forecast</text>
+<rect x="738" y="490" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M743 506V495H754M1004 565H1015V554" fill="none" stroke="#9CC3EA"/>
+<circle cx="761" cy="515" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="761" y="520" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">9</text>
+<circle cx="1005" cy="508" r="5.5" fill="#6BF2A8"/>
+<text x="781" y="520" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Hybrid search</text>
+<text x="752" y="542" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Words, meaning and graph, then</text>
+<text x="752" y="558" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">reranked</text>
+<rect x="738" y="654" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M743 670V659H754M1004 713H1015V702" fill="none" stroke="#9CC3EA"/>
+<circle cx="761" cy="679" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="761" y="684" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">10</text>
+<circle cx="1005" cy="672" r="5.5" fill="#6BF2A8"/>
+<text x="781" y="684" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Memory</text>
+<text x="752" y="706" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">The officer can read and delete it</text>
+<rect x="1082" y="244" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1087 260V249H1098M1348 319H1359V308" fill="none" stroke="#9CC3EA"/>
+<circle cx="1105" cy="269" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1105" y="274" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">11</text>
+<circle cx="1349" cy="262" r="5.5" fill="#6BF2A8"/>
+<text x="1125" y="274" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Local model</text>
+<text x="1096" y="296" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">local_llm_client.py</text>
+<text x="1096" y="312" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Short brief from the evidence</text>
+<rect x="1082" y="408" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1087 424V413H1098M1348 467H1359V456" fill="none" stroke="#9CC3EA"/>
+<circle cx="1105" cy="433" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1105" y="438" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">12</text>
+<circle cx="1349" cy="426" r="5.5" fill="#6BF2A8"/>
+<text x="1125" y="438" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Number check</text>
+<text x="1096" y="460" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Every figure must be in the evidence</text>
+<rect x="1082" y="556" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1087 572V561H1098M1348 631H1359V620" fill="none" stroke="#9CC3EA"/>
+<circle cx="1105" cy="581" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1105" y="586" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">13</text>
+<circle cx="1349" cy="574" r="5.5" fill="#6BF2A8"/>
+<text x="1125" y="586" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Policy guard</text>
+<text x="1096" y="608" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Hides other districts and personal</text>
+<text x="1096" y="624" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">details</text>
+<rect x="1082" y="720" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1087 736V725H1098M1348 779H1359V768" fill="none" stroke="#9CC3EA"/>
+<circle cx="1105" cy="745" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1105" y="750" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">14</text>
+<circle cx="1349" cy="738" r="5.5" fill="#6BF2A8"/>
+<text x="1125" y="750" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">agent_runs</text>
+<text x="1096" y="772" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Each run and tool call is logged</text>
+<rect x="1426" y="268" width="282" height="48" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1431 284V273H1442M1692 311H1703V300" fill="none" stroke="#9CC3EA"/>
+<circle cx="1449" cy="293" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1449" y="298" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">15</text>
+<circle cx="1693" cy="286" r="5.5" fill="#6BF2A8"/>
+<text x="1469" y="298" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Answer with sources</text>
+<rect x="1426" y="400" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1431 416V405H1442M1692 459H1703V448" fill="none" stroke="#9CC3EA"/>
+<circle cx="1449" cy="425" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1449" y="430" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">16</text>
+<circle cx="1693" cy="418" r="5.5" fill="#6BF2A8"/>
+<text x="1469" y="430" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Chart, only when useful</text>
+<text x="1440" y="452" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">ViewSpec, drawn with ECharts</text>
+<rect x="1426" y="548" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1431 564V553H1442M1692 607H1703V596" fill="none" stroke="#9CC3EA"/>
+<circle cx="1449" cy="573" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1449" y="578" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">17</text>
+<circle cx="1693" cy="566" r="5.5" fill="#6BF2A8"/>
+<text x="1469" y="578" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">&quot;I do not know&quot;</text>
+<text x="1440" y="600" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">When nothing supports an answer</text>
+<rect x="1426" y="696" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1431 712V701H1442M1692 755H1703V744" fill="none" stroke="#9CC3EA"/>
+<circle cx="1449" cy="721" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1449" y="726" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">18</text>
+<circle cx="1693" cy="714" r="5.5" fill="#6BF2A8"/>
+<text x="1469" y="726" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Feedback</text>
+<text x="1440" y="748" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">copilot_feedback</text>
+<path d="M26 868H1734M1340 868V1094" stroke="#EAF4FF" stroke-width="1.4"/>
+<text x="50" y="896" font-size="13" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.2">WHO CAN SEE IT</text>
+<text x="50" y="918" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- Every signed-in officer, inside their own area.</text>
+<text x="50" y="934" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- The sorter only picks a tool. It cannot widen access.</text>
+<text x="695" y="896" font-size="13" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.2">MEASURED</text>
+<text x="695" y="918" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- 100-question test: 96 of 100, access rules 100%.</text>
+<text x="695" y="934" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- Freely worded questions: rules alone 24 of 88, with the sorter 79 of 88.</text>
+<text x="695" y="951" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- The four misses are forecast questions.</text>
+<text x="1358" y="898" font-size="19" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="2">PROJECT EUREKA</text>
+<text x="1358" y="918" font-size="13" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">DGIPR Maha-Command Center</text>
+<path d="M1340 932H1734M1340 1012H1734M1540 1012V1094" stroke="#9CC3EA"/>
+<text x="1358" y="954" font-size="11" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">STATE</text>
+<rect x="1358" y="964" width="78" height="34" fill="none" stroke="#6BF2A8" stroke-width="2.4"/>
+<text x="1373" y="987" font-size="18" fill="#6BF2A8" font-weight="bold" text-anchor="start" letter-spacing="1.5">LIVE</text>
+<text x="1358" y="1034" font-size="11" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">SHEET</text>
+<text x="1358" y="1068" font-size="24" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">09 / 17</text>
+<text x="1554" y="1034" font-size="11" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">CHECKED</text>
+<text x="1554" y="1064" font-size="17" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">26 Dec 2026</text>
+</svg>

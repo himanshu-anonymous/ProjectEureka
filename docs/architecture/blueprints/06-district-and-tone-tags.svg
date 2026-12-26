@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1760 1120" width="1760" height="1120" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" role="img" aria-label="District and tone tags">
+<defs>
+<pattern id="s" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#12386C" stroke-width=".6"/></pattern>
+<pattern id="g" width="100" height="100" patternUnits="userSpaceOnUse"><rect width="100" height="100" fill="url(#s)"/><path d="M100 0H0V100" fill="none" stroke="#1B4A87" stroke-width="1"/></pattern>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#EAF4FF"/></marker>
+</defs>
+<rect width="1760" height="1120" fill="#0A2A55"/><rect width="1760" height="1120" fill="url(#g)"/>
+<rect x="18" y="18" width="1724" height="1084" fill="none" stroke="#EAF4FF" stroke-width="2.4"/>
+<rect x="26" y="26" width="1708" height="1068" fill="none" stroke="#9CC3EA" stroke-width=".8"/>
+<text x="50" y="76" font-size="30" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="2">DISTRICT AND TONE TAGS</text>
+<text x="50" y="106" font-size="16" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Two labels are put on each story: where it happened, and how it reads.</text>
+<circle cx="1240" cy="70" r="6" fill="#6BF2A8"/>
+<text x="1252" y="75" font-size="13" fill="#EAF4FF" font-weight="normal" text-anchor="start" letter-spacing="0">LIVE</text>
+<circle cx="1318.4" cy="70" r="6" fill="#7FD4FF"/>
+<text x="1330" y="75" font-size="13" fill="#EAF4FF" font-weight="normal" text-anchor="start" letter-spacing="0">READY</text>
+<circle cx="1405.4" cy="70" r="6" fill="#FFC857"/>
+<text x="1417" y="75" font-size="13" fill="#EAF4FF" font-weight="normal" text-anchor="start" letter-spacing="0">SAMPLE</text>
+<circle cx="1501.0" cy="70" r="6" fill="#FF7B72"/>
+<text x="1513" y="75" font-size="13" fill="#EAF4FF" font-weight="normal" text-anchor="start" letter-spacing="0">NOT WORKING</text>
+<text x="50" y="160" font-size="14" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.5">INPUT</text>
+<path d="M50 170H332M50 165V175M332 165V175" stroke="#9CC3EA" fill="none"/>
+<text x="394" y="160" font-size="14" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.5">PROCESSING</text>
+<path d="M394 170H676M394 165V175M676 165V175" stroke="#9CC3EA" fill="none"/>
+<text x="738" y="160" font-size="14" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.5">RESULT</text>
+<path d="M738 170H1020M738 165V175M1020 165V175" stroke="#9CC3EA" fill="none"/>
+<text x="1082" y="160" font-size="14" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.5">TABLE</text>
+<path d="M1082 170H1364M1082 165V175M1364 165V175" stroke="#9CC3EA" fill="none"/>
+<text x="1426" y="160" font-size="14" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.5">USED BY</text>
+<path d="M1426 170H1708M1426 165V175M1708 165V175" stroke="#9CC3EA" fill="none"/>
+<path d="M332 347H342V317H393" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M332 514H351V341H393" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M332 670H360V365H393" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M332 369H369V522H393" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M535 571V655" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M676 325H686V366H737" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M676 357H695V514H737" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M676 695H704V662H737" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1020 366H1030V568H1081" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1020 525H1039V588H1081" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1020 503H1048V432H1081" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1020 662H1057V608H1081" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1364 564H1374V316H1425" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1364 580H1383V448H1425" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1364 596H1392V580H1425" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1364 612H1401V712H1425" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<rect x="50" y="326" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M55 342V331H66M316 385H327V374" fill="none" stroke="#9CC3EA"/>
+<circle cx="73" cy="351" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="73" y="356" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">1</text>
+<circle cx="317" cy="344" r="5.5" fill="#6BF2A8"/>
+<text x="93" y="356" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Headline</text>
+<text x="64" y="378" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Strongest sign</text>
+<rect x="50" y="474" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M55 490V479H66M316 549H327V538" fill="none" stroke="#9CC3EA"/>
+<circle cx="73" cy="499" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="73" y="504" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">2</text>
+<circle cx="317" cy="492" r="5.5" fill="#6BF2A8"/>
+<text x="93" y="504" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Web address</text>
+<text x="64" y="526" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">The story&#x27;s own name, not the site</text>
+<text x="64" y="542" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">section</text>
+<rect x="50" y="638" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M55 654V643H66M316 697H327V686" fill="none" stroke="#9CC3EA"/>
+<circle cx="73" cy="663" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="73" y="668" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">3</text>
+<circle cx="317" cy="656" r="5.5" fill="#6BF2A8"/>
+<text x="93" y="668" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Place line, first lines</text>
+<text x="64" y="690" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">A place named later does not count</text>
+<rect x="394" y="293" width="282" height="96" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M399 309V298H410M660 384H671V373" fill="none" stroke="#9CC3EA"/>
+<circle cx="417" cy="318" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="417" y="322" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">4</text>
+<circle cx="661" cy="311" r="5.5" fill="#6BF2A8"/>
+<text x="437" y="323" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">locate_story</text>
+<text x="408" y="345" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">ingestion/district_tagger.py</text>
+<text x="408" y="361" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">36 districts, towns, Marathi word</text>
+<text x="408" y="377" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">endings</text>
+<rect x="394" y="473" width="282" height="98" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M399 489V478H410M660 566H671V555" fill="none" stroke="#9CC3EA"/>
+<circle cx="417" cy="498" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="417" y="502" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">5</text>
+<circle cx="661" cy="491" r="5.5" fill="#6BF2A8"/>
+<text x="437" y="503" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">process_muril_sentiment_</text>
+<text x="437" y="521" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">task</text>
+<text x="408" y="543" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">processor/muril_tasks.py</text>
+<text x="408" y="559" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">XLM-R in ONNX INT8, ml_worker</text>
+<rect x="394" y="655" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M399 671V660H410M660 730H671V719" fill="none" stroke="#9CC3EA"/>
+<circle cx="417" cy="680" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="417" y="684" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">6</text>
+<circle cx="661" cy="673" r="5.5" fill="#6BF2A8"/>
+<text x="437" y="685" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Guardrail</text>
+<text x="408" y="707" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Personal details removed. Unsure</text>
+<text x="408" y="723" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">results are flagged</text>
+<rect x="738" y="334" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M743 350V339H754M1004 393H1015V382" fill="none" stroke="#9CC3EA"/>
+<circle cx="761" cy="359" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="761" y="364" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">7</text>
+<circle cx="1005" cy="352" r="5.5" fill="#6BF2A8"/>
+<text x="781" y="364" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">One district</text>
+<text x="752" y="386" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Tagged with that district</text>
+<rect x="738" y="482" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M743 498V487H754M1004 541H1015V530" fill="none" stroke="#9CC3EA"/>
+<circle cx="761" cy="507" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="761" y="512" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">8</text>
+<circle cx="1005" cy="500" r="5.5" fill="#6BF2A8"/>
+<text x="781" y="512" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">None or several</text>
+<text x="752" y="534" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Statewide</text>
+<rect x="738" y="630" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M743 646V635H754M1004 689H1015V678" fill="none" stroke="#9CC3EA"/>
+<circle cx="761" cy="655" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="761" y="660" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">9</text>
+<circle cx="1005" cy="648" r="5.5" fill="#6BF2A8"/>
+<text x="781" y="660" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Tone</text>
+<text x="752" y="682" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Negative, neutral or positive</text>
+<rect x="1082" y="400" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1087 416V405H1098M1348 459H1359V448" fill="none" stroke="#9CC3EA"/>
+<circle cx="1105" cy="425" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1105" y="430" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">10</text>
+<circle cx="1349" cy="418" r="5.5" fill="#6BF2A8"/>
+<text x="1125" y="430" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">raw_events.raw_metadata</text>
+<text x="1096" y="452" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Every place the story mentions</text>
+<rect x="1082" y="548" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1087 564V553H1098M1348 623H1359V612" fill="none" stroke="#9CC3EA"/>
+<circle cx="1105" cy="573" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1105" y="578" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">11</text>
+<circle cx="1349" cy="566" r="5.5" fill="#6BF2A8"/>
+<text x="1125" y="578" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">canonical_events</text>
+<text x="1096" y="600" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">district_code, sentiment_label,</text>
+<text x="1096" y="616" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">sentiment_score</text>
+<rect x="1426" y="292" width="282" height="48" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1431 308V297H1442M1692 335H1703V324" fill="none" stroke="#9CC3EA"/>
+<circle cx="1449" cy="317" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1449" y="322" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">12</text>
+<circle cx="1693" cy="310" r="5.5" fill="#6BF2A8"/>
+<text x="1469" y="322" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Map and rankings</text>
+<rect x="1426" y="424" width="282" height="48" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1431 440V429H1442M1692 467H1703V456" fill="none" stroke="#9CC3EA"/>
+<circle cx="1449" cy="449" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1449" y="454" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">13</text>
+<circle cx="1693" cy="442" r="5.5" fill="#6BF2A8"/>
+<text x="1469" y="454" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Tone of the news chart</text>
+<rect x="1426" y="556" width="282" height="48" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1431 572V561H1442M1692 599H1703V588" fill="none" stroke="#9CC3EA"/>
+<circle cx="1449" cy="581" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1449" y="586" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">14</text>
+<circle cx="1693" cy="574" r="5.5" fill="#6BF2A8"/>
+<text x="1469" y="586" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Scoring, third pillar</text>
+<rect x="1426" y="688" width="282" height="48" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1431 704V693H1442M1692 731H1703V720" fill="none" stroke="#9CC3EA"/>
+<circle cx="1449" cy="713" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1449" y="718" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">15</text>
+<circle cx="1693" cy="706" r="5.5" fill="#6BF2A8"/>
+<text x="1469" y="718" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Copilot mood answers</text>
+<path d="M26 868H1734M1340 868V1094" stroke="#EAF4FF" stroke-width="1.4"/>
+<text x="50" y="896" font-size="13" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.2">MEASURED ON UNSEEN HEADLINES</text>
+<text x="50" y="918" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- District, 110 hand-labelled headlines: right when tagged 61% before, 83% after. Found</text>
+<text x="50" y="934" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">  33% before, 67% after.</text>
+<text x="50" y="951" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- Tone, 300 hand-labelled headlines: see TRAINING.md.</text>
+<text x="695" y="896" font-size="13" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.2">LIMITS</text>
+<text x="695" y="918" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- Village names that are not in the list stay statewide.</text>
+<text x="695" y="934" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- The tone of a headline is not the opinion of the public.</text>
+<text x="1358" y="898" font-size="19" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="2">PROJECT EUREKA</text>
+<text x="1358" y="918" font-size="13" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">DGIPR Maha-Command Center</text>
+<path d="M1340 932H1734M1340 1012H1734M1540 1012V1094" stroke="#9CC3EA"/>
+<text x="1358" y="954" font-size="11" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">STATE</text>
+<rect x="1358" y="964" width="78" height="34" fill="none" stroke="#6BF2A8" stroke-width="2.4"/>
+<text x="1373" y="987" font-size="18" fill="#6BF2A8" font-weight="bold" text-anchor="start" letter-spacing="1.5">LIVE</text>
+<text x="1358" y="1034" font-size="11" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">SHEET</text>
+<text x="1358" y="1068" font-size="24" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">06 / 17</text>
+<text x="1554" y="1034" font-size="11" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">CHECKED</text>
+<text x="1554" y="1064" font-size="17" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">26 Dec 2026</text>
+</svg>

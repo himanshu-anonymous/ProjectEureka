@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1760 1120" width="1760" height="1120" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" role="img" aria-label="District forecast">
+<defs>
+<pattern id="s" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#12386C" stroke-width=".6"/></pattern>
+<pattern id="g" width="100" height="100" patternUnits="userSpaceOnUse"><rect width="100" height="100" fill="url(#s)"/><path d="M100 0H0V100" fill="none" stroke="#1B4A87" stroke-width="1"/></pattern>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#EAF4FF"/></marker>
+</defs>
+<rect width="1760" height="1120" fill="#0A2A55"/><rect width="1760" height="1120" fill="url(#g)"/>
+<rect x="18" y="18" width="1724" height="1084" fill="none" stroke="#EAF4FF" stroke-width="2.4"/>
+<rect x="26" y="26" width="1708" height="1068" fill="none" stroke="#9CC3EA" stroke-width=".8"/>
+<text x="50" y="76" font-size="30" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="2">DISTRICT FORECAST</text>
+<text x="50" y="106" font-size="16" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Meant to show risk for the next 6 hours. It gives no forecast until real history exists.</text>
+<circle cx="1240" cy="70" r="6" fill="#6BF2A8"/>
+<text x="1252" y="75" font-size="13" fill="#EAF4FF" font-weight="normal" text-anchor="start" letter-spacing="0">LIVE</text>
+<circle cx="1318.4" cy="70" r="6" fill="#7FD4FF"/>
+<text x="1330" y="75" font-size="13" fill="#EAF4FF" font-weight="normal" text-anchor="start" letter-spacing="0">READY</text>
+<circle cx="1405.4" cy="70" r="6" fill="#FFC857"/>
+<text x="1417" y="75" font-size="13" fill="#EAF4FF" font-weight="normal" text-anchor="start" letter-spacing="0">SAMPLE</text>
+<circle cx="1501.0" cy="70" r="6" fill="#FF7B72"/>
+<text x="1513" y="75" font-size="13" fill="#EAF4FF" font-weight="normal" text-anchor="start" letter-spacing="0">NOT WORKING</text>
+<text x="50" y="160" font-size="14" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.5">INPUT</text>
+<path d="M50 170H332M50 165V175M332 165V175" stroke="#9CC3EA" fill="none"/>
+<text x="394" y="160" font-size="14" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.5">MODEL</text>
+<path d="M394 170H676M394 165V175M676 165V175" stroke="#9CC3EA" fill="none"/>
+<text x="738" y="160" font-size="14" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.5">CHECKS</text>
+<path d="M738 170H1020M738 165V175M1020 165V175" stroke="#9CC3EA" fill="none"/>
+<text x="1082" y="160" font-size="14" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.5">API</text>
+<path d="M1082 170H1364M1082 165V175M1364 165V175" stroke="#9CC3EA" fill="none"/>
+<text x="1426" y="160" font-size="14" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.5">SCREEN</text>
+<path d="M1426 170H1708M1426 165V175M1708 165V175" stroke="#9CC3EA" fill="none"/>
+<path d="M332 440H342V588H393" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M332 588H351V440H393" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M676 588H686V451H737" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M676 440H695V429H737" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M879 472V556" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1020 588H1030V597H1081" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1020 440H1039V440H1081" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1364 440H1374V440H1425" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1364 597H1383V588H1425" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<rect x="50" y="408" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M55 424V413H66M316 467H327V456" fill="none" stroke="#9CC3EA"/>
+<circle cx="73" cy="433" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="73" y="438" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">1</text>
+<circle cx="317" cy="426" r="5.5" fill="#FF7B72"/>
+<text x="93" y="438" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Real district history</text>
+<text x="64" y="460" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Not enough real scores</text>
+<rect x="50" y="556" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M55 572V561H66M316 615H327V604" fill="none" stroke="#9CC3EA"/>
+<circle cx="73" cy="581" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="73" y="586" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">2</text>
+<circle cx="317" cy="574" r="5.5" fill="#6BF2A8"/>
+<text x="93" y="586" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">district_adjacency</text>
+<text x="64" y="608" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">146 border links</text>
+<rect x="394" y="408" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M399 424V413H410M660 467H671V456" fill="none" stroke="#9CC3EA"/>
+<circle cx="417" cy="433" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="417" y="438" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">3</text>
+<circle cx="661" cy="426" r="5.5" fill="#7FD4FF"/>
+<text x="437" y="438" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">STGNN</text>
+<text x="408" y="460" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">models/stgnn, ONNX, ml_worker</text>
+<rect x="394" y="556" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M399 572V561H410M660 615H671V604" fill="none" stroke="#9CC3EA"/>
+<circle cx="417" cy="581" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="417" y="586" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">4</text>
+<circle cx="661" cy="574" r="5.5" fill="#FF7B72"/>
+<text x="437" y="586" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">stgnn_trainer.py</text>
+<text x="408" y="608" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Waits for real history</text>
+<rect x="738" y="408" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M743 424V413H754M1004 467H1015V456" fill="none" stroke="#9CC3EA"/>
+<circle cx="761" cy="433" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="761" y="438" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">5</text>
+<circle cx="1005" cy="426" r="5.5" fill="#6BF2A8"/>
+<text x="781" y="438" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Artifact contract</text>
+<text x="752" y="460" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">36 districts, 6 hours, live origin</text>
+<rect x="738" y="556" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M743 572V561H754M1004 615H1015V604" fill="none" stroke="#9CC3EA"/>
+<circle cx="761" cy="581" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="761" y="586" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">6</text>
+<circle cx="1005" cy="574" r="5.5" fill="#FF7B72"/>
+<text x="781" y="586" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">No valid artifact</text>
+<text x="752" y="608" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">The request is refused</text>
+<rect x="1082" y="399" width="282" height="82" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1087 415V404H1098M1348 476H1359V465" fill="none" stroke="#9CC3EA"/>
+<circle cx="1105" cy="424" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1105" y="428" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">7</text>
+<circle cx="1349" cy="417" r="5.5" fill="#FF7B72"/>
+<text x="1125" y="429" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">GET</text>
+<text x="1125" y="447" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">/api/v1/predictive/stgnn</text>
+<text x="1096" y="469" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Officers, own area</text>
+<rect x="1082" y="565" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1087 581V570H1098M1348 624H1359V613" fill="none" stroke="#9CC3EA"/>
+<circle cx="1105" cy="590" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1105" y="594" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">8</text>
+<circle cx="1349" cy="583" r="5.5" fill="#FF7B72"/>
+<text x="1125" y="595" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Copilot forecast tool</text>
+<text x="1096" y="617" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Says it has no forecast</text>
+<rect x="1426" y="408" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1431 424V413H1442M1692 467H1703V456" fill="none" stroke="#9CC3EA"/>
+<circle cx="1449" cy="433" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1449" y="438" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">9</text>
+<circle cx="1693" cy="426" r="5.5" fill="#FF7B72"/>
+<text x="1469" y="438" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Forecast panel</text>
+<text x="1440" y="460" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Unavailable</text>
+<rect x="1426" y="556" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1431 572V561H1442M1692 615H1703V604" fill="none" stroke="#9CC3EA"/>
+<circle cx="1449" cy="581" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1449" y="586" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">10</text>
+<circle cx="1693" cy="574" r="5.5" fill="#FF7B72"/>
+<text x="1469" y="586" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Copilot</text>
+<text x="1440" y="608" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Four test questions fail here</text>
+<path d="M26 868H1734M1340 868V1094" stroke="#EAF4FF" stroke-width="1.4"/>
+<text x="50" y="896" font-size="13" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.2">WHY IT STAYS OFF</text>
+<text x="50" y="918" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- A forecast made from sample data would look real and be wrong.</text>
+<text x="50" y="934" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- The copilot says that no forecast is available.</text>
+<text x="695" y="896" font-size="13" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.2">TO MAKE IT WORK</text>
+<text x="695" y="918" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- Several weeks of real scores for all 36 districts.</text>
+<text x="695" y="934" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- Then train, test on later weeks, and ask for approval.</text>
+<text x="1358" y="898" font-size="19" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="2">PROJECT EUREKA</text>
+<text x="1358" y="918" font-size="13" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">DGIPR Maha-Command Center</text>
+<path d="M1340 932H1734M1340 1012H1734M1540 1012V1094" stroke="#9CC3EA"/>
+<text x="1358" y="954" font-size="11" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">STATE</text>
+<rect x="1358" y="964" width="162" height="34" fill="none" stroke="#FF7B72" stroke-width="2.4"/>
+<text x="1373" y="987" font-size="18" fill="#FF7B72" font-weight="bold" text-anchor="start" letter-spacing="1.5">NOT WORKING</text>
+<text x="1358" y="1034" font-size="11" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">SHEET</text>
+<text x="1358" y="1068" font-size="24" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">12 / 17</text>
+<text x="1554" y="1034" font-size="11" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">CHECKED</text>
+<text x="1554" y="1064" font-size="17" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">26 Dec 2026</text>
+</svg>
