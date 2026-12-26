@@ -80,6 +80,9 @@ def test_category_map_matches_the_portal_names():
     ([233], "विभागीय आढावा", None),
     ([16], "मुंबई येथे मंत्रिमंडळ बैठक", None),
     ([16], "बीडीओ पदांची भरती", None),
+    ([16], "कबड्डी स्पर्धेत कोल्हापूर विभाग प्रथम", None),
+    ([16], "अमरावती विभागातील कार्यालये", None),
+    ([16], "मुंबई-पुणे महानगर पाणीपुरवठा", None),
 ])
 def test_district_is_known_or_left_empty(categories, title, expected):
     assert importer.release_district(categories, title) == expected

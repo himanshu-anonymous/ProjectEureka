@@ -41,9 +41,10 @@ CATEGORY_DISTRICTS = {
 }
 _NAMES = {code: name_en for code, _division, name_en, *_ in DISTRICTS}
 _MR_SUFFIX = "(?:ातील|मधील|मध्ये|च्या|साठी|येथील|येथे|ात|चे|चा|ची|ला|ने)?"
+# "कोल्हापूर विभाग" is a division and "मुंबई-पुणे" is two places, so neither names one district.
 # Mumbai in a headline usually means the state government, so it does not decide the district.
 _TITLE_PATTERNS = [
-    (code, re.compile(rf"(?<![\u0900-\u097F]){re.escape(name_mr)}{_MR_SUFFIX}(?![\u0900-\u097F])"))
+    (code, re.compile(rf"(?<![\u0900-\u097F-]){re.escape(name_mr)}{_MR_SUFFIX}(?![\u0900-\u097F-]|\s+विभाग)"))
     for code, _division, _name_en, name_mr, *_ in DISTRICTS if code not in ("MH-01", "MH-02")
 ]
 
