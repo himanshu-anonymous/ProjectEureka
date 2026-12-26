@@ -95,9 +95,9 @@ def test_mood_question_gives_the_mood_then_its_reasons(store):
     tool, _result, components = answer(MOOD_QUESTION)
     assert tool == "sentiment_overview"
     assert [part.component for part in components] == ["Callout", "RecordList", "RecordList", "Text"]
-    assert components[0].message.startswith("Mostly negative: 2 of 3 news headlines for Palghar")
+    assert components[0].message.startswith("Too few headlines to judge the public mood: only 3 for Palghar")
     assert [item["title"] for item in components[1].items] == ["Palghar bridge collapse", "Palghar water shortage"]
-    assert "too few" in components[3].content and "3 of these headlines are unverified" in components[3].content
+    assert "3 of these headlines are unverified" in components[3].content
 
 
 def test_a_weak_tag_counts_as_neutral(store):
@@ -118,10 +118,12 @@ def test_an_agency_dateline_does_not_make_a_story_about_mumbai(store):
 
 
 def test_a_mood_with_enough_headlines_gets_a_chart(store):
-    for number in range(3):
+    for number in range(8):
         store(f"Palghar farmers protest {number}", "MH-03", "negative")
-    charts = [part for part in answer(MOOD_QUESTION)[2] if part.component == "BarChart"]
-    assert [row["Headlines"] for row in charts[0].data] == [5, 0, 1]
+    components = answer(MOOD_QUESTION)[2]
+    assert components[0].message.startswith("Mostly negative: 10 of 11 news headlines for Palghar")
+    charts = [part for part in components if part.component == "BarChart"]
+    assert [row["Headlines"] for row in charts[0].data] == [10, 0, 1]
     assert "LineChart" in [part.component for part in answer("line chart of sentiment in Palghar")[2]]
 
 

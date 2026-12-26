@@ -36,9 +36,9 @@ _LABELS = {
         "negative": "Negative", "neutral": "Neutral", "positive": "Positive",
         "tone": "{lead}: {n} of {total} news headlines for {place}{topic}, {span}. Negative {negative}, neutral {neutral}, positive {positive}.",
         "lead_negative": "Mostly negative", "lead_neutral": "Mostly neutral", "lead_positive": "Mostly positive", "lead_mixed": "Mixed",
-        "few": "This is too few headlines to judge the public mood.",
+        "few": "Too few headlines to judge the public mood: only {total} for {place}{topic}, {span}. Negative {negative}, neutral {neutral}, positive {positive}.",
         "tagged": "A program tagged the tone and can be wrong. {unverified} of these headlines are unverified.",
-        "why_negative": "Behind the negative tone", "why_neutral": "Neutral headlines", "why_positive": "Behind the positive tone",
+        "why_negative": "Negative headlines", "why_neutral": "Neutral headlines", "why_positive": "Positive headlines",
         "no_tone": "No news you can see shows the public mood for {place}{topic}, {span}.",
         "results": "What the records say", "only_samples": "Only sample events match. They are not real news.",
     },
@@ -60,9 +60,9 @@ _LABELS = {
         "negative": "नकारात्मक", "neutral": "तटस्थ", "positive": "सकारात्मक",
         "tone": "{lead}: {place}{topic}, {span} मधील {total} पैकी {n} बातम्या. नकारात्मक {negative}, तटस्थ {neutral}, सकारात्मक {positive}.",
         "lead_negative": "बहुतांश नकारात्मक", "lead_neutral": "बहुतांश तटस्थ", "lead_positive": "बहुतांश सकारात्मक", "lead_mixed": "संमिश्र",
-        "few": "जनभावना ठरवण्यासाठी या बातम्या खूप कमी आहेत.",
+        "few": "जनभावना ठरवण्यासाठी बातम्या खूप कमी आहेत: {place}{topic}, {span} मध्ये फक्त {total}. नकारात्मक {negative}, तटस्थ {neutral}, सकारात्मक {positive}.",
         "tagged": "सूर संगणक प्रणालीने ठरवला आहे आणि तो चुकू शकतो. यांपैकी {unverified} बातम्या अपडताळलेल्या आहेत.",
-        "why_negative": "नकारात्मक सुरामागील बातम्या", "why_neutral": "तटस्थ बातम्या", "why_positive": "सकारात्मक सुरामागील बातम्या",
+        "why_negative": "नकारात्मक बातम्या", "why_neutral": "तटस्थ बातम्या", "why_positive": "सकारात्मक बातम्या",
         "no_tone": "{place}{topic}, {span}: जनभावना दर्शवणारी बातमी उपलब्ध नाही.",
         "results": "नोंदींनुसार माहिती", "only_samples": "फक्त नमुना घटना जुळतात. त्या खऱ्या बातम्या नाहीत.",
     },
@@ -84,9 +84,9 @@ _LABELS = {
         "negative": "नकारात्मक", "neutral": "तटस्थ", "positive": "सकारात्मक",
         "tone": "{lead}: {place}{topic}, {span} के {total} में से {n} समाचार। नकारात्मक {negative}, तटस्थ {neutral}, सकारात्मक {positive}।",
         "lead_negative": "अधिकतर नकारात्मक", "lead_neutral": "अधिकतर तटस्थ", "lead_positive": "अधिकतर सकारात्मक", "lead_mixed": "मिला-जुला",
-        "few": "जनभावना बताने के लिए ये समाचार बहुत कम हैं।",
+        "few": "जनभावना बताने के लिए समाचार बहुत कम हैं: {place}{topic}, {span} में केवल {total}। नकारात्मक {negative}, तटस्थ {neutral}, सकारात्मक {positive}।",
         "tagged": "रुख एक प्रोग्राम ने तय किया है और गलत हो सकता है। इनमें से {unverified} समाचार असत्यापित हैं।",
-        "why_negative": "नकारात्मक रुख के पीछे", "why_neutral": "तटस्थ समाचार", "why_positive": "सकारात्मक रुख के पीछे",
+        "why_negative": "नकारात्मक समाचार", "why_neutral": "तटस्थ समाचार", "why_positive": "सकारात्मक समाचार",
         "no_tone": "{place}{topic}, {span}: जनभावना दिखाने वाला कोई समाचार उपलब्ध नहीं है।",
         "results": "रिकॉर्ड के अनुसार", "only_samples": "केवल नमूना घटनाएँ मिलीं। वे असली समाचार नहीं हैं।",
     },
@@ -273,7 +273,8 @@ def tone_components(result: Dict[str, Any], language: str = "en") -> List[AnyCom
     ranked = sorted(data["counts"], key=data["counts"].get, reverse=True)
     mixed = data["counts"][ranked[0]] * 2 <= data["total"]
     summary = labels["tone"].format(lead=labels["lead_mixed" if mixed else f"lead_{ranked[0]}"], n=data["counts"][ranked[0]], **values)
-    notes = ([labels["few"]] if data["total"] < FEW_HEADLINES else []) + [labels["tagged"].format(unverified=data["unverified"])]
+    if data["total"] < FEW_HEADLINES:
+        summary = labels["few"].format(**values)
     rows = [{"tone": labels[tone], labels["headlines"]: data["counts"][tone]} for tone in ("negative", "neutral", "positive")]
     table = DataTableSpec(columns=["tone", labels["headlines"]], rows=rows, caption=labels["tone_title"])
     charts: List[AnyComponentSpec] = []
@@ -301,7 +302,7 @@ def tone_components(result: Dict[str, Any], language: str = "en") -> List[AnyCom
         for tone in ranked if tone != "neutral" or ranked[0] == "neutral"
         if (items := [hit for hit in data["hits"] if hit["tone"] == tone])
     ]
-    return [CalloutSpec(type="info", message=summary), *charts, *lists, TextSpec(content=" ".join(notes))]
+    return [CalloutSpec(type="info", message=summary), *charts, *lists, TextSpec(content=labels["tagged"].format(unverified=data["unverified"]))]
 
 
 def search_components(hits: Sequence[Dict[str, Any]], language: str = "en") -> List[AnyComponentSpec]:
