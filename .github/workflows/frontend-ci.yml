@@ -69,7 +69,7 @@ jobs:
         run: npm run typecheck --if-present
 
       - name: Run Frontend Unit Test Suite
-        run: npm test --if-present
+        run: npm test
         env:
           NODE_OPTIONS: '--experimental-strip-types'
 
@@ -80,14 +80,27 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
         continue-on-error: true
 
+      - name: Verify Next.js production build
+        run: test -s .next/BUILD_ID
+
       - name: Upload build output
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: frontend-mcc-next-build
+          include-hidden-files: true
+          if-no-files-found: error
           path: |
             frontend/MCC/.next
-            !frontend/MCC/.next/cache
+            !frontend/MCC/.next/cache/**
+            !frontend/MCC/.next/**/.env*
+            !frontend/MCC/.next/**/.npmrc
+            !frontend/MCC/.next/**/.secrets*
+            !frontend/MCC/.next/**/secrets*
+            !frontend/MCC/.next/**/*.pem
+            !frontend/MCC/.next/**/*.key
+            !frontend/MCC/.next/**/*.p12
+            !frontend/MCC/.next/**/*.pfx
           retention-days: 7
 
   lighthouse:
@@ -123,4 +136,14 @@ jobs:
         run: npm run build
 
       - name: Run Lighthouse CI
+        id: lhci
         run: npx -y @lhci/cli@0.14.0 autorun
+
+      - name: Upload Lighthouse reports
+        if: ${{ !cancelled() && steps.lhci.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-mcc-lighthouse
+          path: frontend/MCC/lhci-reports/
+          if-no-files-found: error
+          retention-days: 7
