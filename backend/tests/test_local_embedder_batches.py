@@ -30,3 +30,13 @@ def test_texts_are_embedded_in_small_ordered_batches(monkeypatch):
 
     assert max(sizes) <= EMBED_BATCH_SIZE and sum(sizes) == 20
     assert [round(second / first) for first, second in vectors] == list(range(20))
+
+
+def test_a_configured_folder_does_not_reload_the_model_for_each_question(tmp_path):
+    LocalOnnxEmbedder.reset_instance()
+    try:
+        first = LocalOnnxEmbedder.get_instance(model_dir=str(tmp_path))
+        assert LocalOnnxEmbedder.get_instance(model_dir=str(tmp_path)) is first
+        assert LocalOnnxEmbedder.get_instance(model_dir=str(tmp_path / "other")) is not first
+    finally:
+        LocalOnnxEmbedder.reset_instance()

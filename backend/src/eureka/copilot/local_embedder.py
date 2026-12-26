@@ -91,11 +91,12 @@ class LocalOnnxEmbedder:
         model_dir: Optional[str | Path] = None,
         intra_op_num_threads: Optional[int] = None,
     ) -> "LocalOnnxEmbedder":
-        if model_dir is not None or intra_op_num_threads is not None:
+        """Return the loaded embedder. Another folder replaces it; a thread count gets its own copy."""
+        if intra_op_num_threads is not None:
             return cls(model_dir=model_dir, intra_op_num_threads=intra_op_num_threads)
         with cls._instance_lock:
-            if cls._instance is None:
-                cls._instance = cls()
+            if cls._instance is None or (model_dir and cls._instance.model_dir != Path(model_dir)):
+                cls._instance = cls(model_dir=model_dir)
             return cls._instance
 
     @classmethod
