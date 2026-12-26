@@ -919,24 +919,61 @@ def rebuttal_impact_audit(
 # 5. scheme_grievance_matrix
 # ==============================================================================
 
-# Match full scheme names across the languages used by the ingestion pipeline.
-_SCHEME_ALIASES = (
-    re.compile(r"(?<![\w\u0900-\u097f])(?:kharif[\s-]+crop[\s-]+insurance|crop[\s-]+insurance|pmfby|खरी[पफ]\s+(?:पीक\s+विमा|फसल\s+बीमा)|पीक\s+विमा|फसल\s+बीमा)(?![\w\u0900-\u097f])", re.I),
-    re.compile(r"(?<![\w\u0900-\u097f])(?:pm[\s‐‑‒–—−-]*kisan|पी\s*एम[\s‐‑‒–—−-]*किसान|किसान\s+सम्मान\s+निधि)(?![\w\u0900-\u097f])", re.I),
-    re.compile(r"(?<![\w\u0900-\u097f])(?:jal[\s‐‑‒–—−-]+jeevan(?:\s+mission)?|जल\s+जीवन(?:\s+मिशन)?|jjm)(?![\w\u0900-\u097f])", re.I),
-)
+# Python's \w excludes combining marks. Keep them inside words but allow दंड (। and ॥).
+_WORD = r"[\w\u0900-\u0903\u093a-\u094f\u0951-\u0957\u0962-\u0963]"
 
 
-def scheme_topic_pattern(topic: str):
-    return next((pattern for pattern in _SCHEME_ALIASES if pattern.search(topic)), None)
+def _scheme_aliases(names: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<!{_WORD})(?:{names})(?!{_WORD})", re.I)
+
+
+_SCHEME_ALIASES = {
+    "Crop insurance": _scheme_aliases(
+        r"kharif[\s-]+crop[\s-]+insurance|crop[\s-]+insurance|pmfby|"
+        r"खरी[पफ]\s+(?:पीक\s+विमा|फसल\s+बीमा)|पीक\s+विमा|फसल\s+बीमा"
+    ),
+    "PM-KISAN": _scheme_aliases(r"pm[\s‐‑‒–—−-]*kisan|पी\s*एम[\s‐‑‒–—−-]*किसान|किसान\s+सम्मान\s+निधि"),
+    "Jal Jeevan Mission": _scheme_aliases(r"jal[\s‐‑‒–—−-]+jeevan(?:\s+mission)?|जल\s+जीवन(?:\s+मिशन)?|jjm"),
+}
+
+
+def _scheme_topic(topic: str) -> tuple[re.Pattern[str] | None, str]:
+    names = [name for name, pattern in _SCHEME_ALIASES.items() if pattern.search(topic)]
+    if not names:
+        return None, topic
+    if len(names) == 1:
+        return _SCHEME_ALIASES[names[0]], topic
+    # The matrix counts a record once, even when it mentions multiple schemes.
+    union = "|".join(_SCHEME_ALIASES[name].pattern for name in names)
+    return re.compile(union, re.I), "Any of " + ", ".join(names) + " (combined)"
+
+
+def scheme_topic_pattern(topic: str) -> re.Pattern[str] | None:
+    return _scheme_topic(topic)[0]
 
 
 def matching_scheme_hits(hits, pattern, allowed_codes):
-    return [
-        hit for hit in hits
-        if _t().normalize_district_code(str(hit.get("district_code") or "")) in allowed_codes
-        and (pattern is None or pattern.search(" ".join(str(hit.get(k) or "") for k in ("title", "snippet"))))
-    ]
+    matches = []
+    for hit in hits:
+        if _t().normalize_district_code(str(hit.get("district_code") or "")) not in allowed_codes:
+            continue
+        if pattern is None:
+            matches.append(hit)
+            continue
+        snippet = str(hit.get("snippet") or "")
+        text = str(hit.get("text") or "").strip() or snippet
+        title = str(hit.get("title") or "")
+        # A display excerpt can omit the scheme or truncate a longer word.
+        for source in (text, title):
+            source = " ".join(source.split())
+            match = pattern.search(source)
+            if match:
+                start = max(0, match.start() - 60)
+                end = start + 280
+                excerpt = ("..." if start else "") + source[start:end] + ("..." if end < len(source) else "")
+                matches.append({**hit, "snippet": excerpt})
+                break
+    return matches
 
 
 def scheme_grievance_matrix(
@@ -977,7 +1014,14 @@ def scheme_grievance_matrix(
         )
 
     keywords = [kw.lower() for kw in h_mod.extract_query_keywords(clean_topic) if len(kw) > 1]
-    pattern = scheme_topic_pattern(clean_topic)
+    pattern, topic_label = _scheme_topic(clean_topic)
+
+    def matches_topic(*fields: Optional[str]) -> bool:
+        if pattern:
+            return any(pattern.search(field or "") for field in fields)
+        blob = " ".join(field or "" for field in fields).lower()
+        return not keywords or any(kw in blob for kw in keywords)
+
     single_req = target_codes[0] if len(target_codes) == 1 else None
     hybrid_res = h_mod.hybrid_retrieve(
         principal,
@@ -1011,8 +1055,7 @@ def scheme_grievance_matrix(
                 c = t_mod.normalize_district_code(str(ev.district_code or ""))
                 if c not in events_by_code:
                     continue
-                blob = f"{ev.title or ''} {ev.summary or ''} {ev.department_name or ''}".lower()
-                if (pattern.search(blob) if pattern else not keywords or any(kw in blob for kw in keywords)):
+                if matches_topic(ev.title, ev.summary, ev.department_name):
                     events_by_code[c].append(ev)
 
             tkt_rows = session.execute(
@@ -1028,8 +1071,7 @@ def scheme_grievance_matrix(
                 c = t_mod.normalize_district_code(str(ev.district_code or ""))
                 if c not in open_rumors_by_code:
                     continue
-                blob = f"{tkt.claim_text or ''} {ev.title or ''} {ev.summary or ''}".lower()
-                if (pattern.search(blob) if pattern else not keywords or any(kw in blob for kw in keywords)):
+                if matches_topic(tkt.claim_text, ev.title, ev.summary):
                     open_rumors_by_code[c] += 1
     except Exception as exc:
         logger.warning("scheme_grievance_matrix DB fallback: %s", exc)
@@ -1060,7 +1102,7 @@ def scheme_grievance_matrix(
     matrix_rows.sort(key=lambda r: (r["matching_events"] + r["hybrid_hit_count"], r["negative_events"]), reverse=True)
     return t_mod.build_tool_response({
         "evidence_id": f"E_matrix_{abs(hash(clean_topic)) % 100000}",
-        "topic": clean_topic,
+        "topic": topic_label,
         "keywords": keywords,
         "district_count": len(matrix_rows),
         "total_matching_events": sum(r["matching_events"] for r in matrix_rows),
