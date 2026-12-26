@@ -59,7 +59,7 @@ Each part on a sheet carries a coloured dot:
 
 From public sources to an officer's screen. Everything runs on one server, Mahaconnect.
 
-![The whole system](docs/architecture/blueprints/01-whole-system.svg)
+![The whole system](architecture/blueprints/01-whole-system.svg)
 
 The system has five layers. Each one reads only from the layer before it.
 
@@ -77,7 +77,7 @@ PostgreSQL is the only main record. If Neo4j or Qdrant is lost, the news and rel
 
 What runs where, how officers reach it, and what is kept when a container is replaced.
 
-![Servers and services](docs/architecture/blueprints/02-servers-and-services.svg)
+![Servers and services](architecture/blueprints/02-servers-and-services.svg)
 
 **The server.** Linux, 16 processor threads, 32 GB of memory, 1 TB disk (20% used). It has no graphics card in use, so every model runs
 on the processor. The disk is a slow spinning disk, so models stay loaded in memory.
@@ -115,7 +115,7 @@ A second server receives encrypted backups (sheet 17).
 
 What happens between a newspaper publishing a story and an officer reading it.
 
-![Journey of one headline](docs/architecture/blueprints/03-journey-of-a-headline.svg)
+![Journey of one headline](architecture/blueprints/03-journey-of-a-headline.svg)
 
 ```mermaid
 sequenceDiagram
@@ -161,7 +161,7 @@ Copilot evidence search reads only stories that are both `approved` and `VERIFIE
 
 Public news feeds are read every 10 minutes and stored once.
 
-![News collection](docs/architecture/blueprints/04-news-collection.svg)
+![News collection](architecture/blueprints/04-news-collection.svg)
 
 **Which feeds.** The job uses the first list it finds: feeds passed to the task, then the `RSS_FEEDS_JSON` setting, then rows in
 `source_registry` marked as RSS, then three defaults in code. The live site uses the setting, with four feeds:
@@ -203,7 +203,7 @@ between 10 minutes and 7 days, in random order so that a few bad rows cannot blo
 
 DGIPR's own press releases, taken from the Mahasamvad portal and trusted from the start.
 
-![Official releases](docs/architecture/blueprints/05-official-releases.svg)
+![Official releases](architecture/blueprints/05-official-releases.svg)
 
 - **Source.** The public WordPress interface of mahasamvad.in, read once a day, 100 releases a page. Each run also covers the last 7 days again, so a late or missed release is picked up.
 - **District.** First from the desk that published it. If that says nothing, from the only district named in the headline. If several are named, the release is statewide.
@@ -218,7 +218,7 @@ Code: `ingestion/mahasamvad.py`, `scripts/fetch_mahasamvad.py`, `scripts/import_
 
 Two labels are put on each story: where it happened, and how it reads.
 
-![District and tone tags](docs/architecture/blueprints/06-district-and-tone-tags.svg)
+![District and tone tags](architecture/blueprints/06-district-and-tone-tags.svg)
 
 **District** (`ingestion/district_tagger.py`, `locate_story`). The program looks in four places and stops at the first that names a district:
 
@@ -255,7 +255,7 @@ because state news is filed from Mumbai. District names are matched in English a
 
 Three parts, one number from 0 to 1 for each district. The formula is fixed in code.
 
-![District score](docs/architecture/blueprints/07-scoring.svg)
+![District score](architecture/blueprints/07-scoring.svg)
 
 `Score = 0.35 × P1 + 0.35 × P2 + 0.30 × P3`
 
@@ -286,7 +286,7 @@ Code: `scoring/scoring_engine.py`, `scoring/scoring_tasks.py`. Weights and formu
 
 Finds sudden bad news and rumours that are close to their 90-minute limit.
 
-![Alerts and rumours](docs/architecture/blueprints/08-alerts-and-rumours.svg)
+![Alerts and rumours](architecture/blueprints/08-alerts-and-rumours.svg)
 
 | Rule | High | Critical |
 |---|---|---|
@@ -305,7 +305,7 @@ Code: `alerts/rules_engine.py`, `hermes/dm_pipeline_manager.py`.
 
 A question becomes one checked tool call. The answer comes from records, not from a model's memory.
 
-![Nirdeshak copilot](docs/architecture/blueprints/09-copilot.svg)
+![Nirdeshak copilot](architecture/blueprints/09-copilot.svg)
 
 ```mermaid
 flowchart TD
@@ -402,7 +402,7 @@ Remote services (Thesys C1 for layout, Gemma for text) are optional and are not 
 
 Finds the records that can support an answer, and only those the officer may see.
 
-![Evidence search](docs/architecture/blueprints/10-search.svg)
+![Evidence search](architecture/blueprints/10-search.svg)
 
 Three searches run, and their results are joined (`copilot/hybrid_retriever.py`):
 
@@ -427,7 +427,7 @@ events, about 10 hours of work at that pace. Word search already covers all of t
 
 Chosen officers change a story's status, and only with proof that has been checked again.
 
-![Verification desk](docs/architecture/blueprints/11-verification-desk.svg)
+![Verification desk](architecture/blueprints/11-verification-desk.svg)
 
 ```mermaid
 stateDiagram-v2
@@ -488,7 +488,7 @@ Sample stories cannot be verified.
 
 Meant to show risk for the next 6 hours. It gives no forecast until real history exists.
 
-![District forecast](docs/architecture/blueprints/12-forecast.svg)
+![District forecast](architecture/blueprints/12-forecast.svg)
 
 **The model.** A graph network (A3T-GCN) that looks at each district and its neighbours together.
 
@@ -515,7 +515,7 @@ The steps are in `docs/evaluation-and-forecast-protocol.md`.
 
 Turns audio and newspaper pictures into text on the server itself.
 
-![Speech and print reading](docs/architecture/blueprints/13-speech-and-print.svg)
+![Speech and print reading](architecture/blueprints/13-speech-and-print.svg)
 
 | | Speech | Print |
 |---|---|---|
@@ -532,7 +532,7 @@ TV or radio stream is connected, so the TV panels show sample data.
 
 Monthly reports from district offices, and a performance report for the state.
 
-![Reports](docs/architecture/blueprints/14-reports.svg)
+![Reports](architecture/blueprints/14-reports.svg)
 
 - `report_parameters` says what each office must report (51 items). `report_periods` holds the months. One `report_submissions` row is one office in one month, and each `report_entries` row is one answer, with its original spreadsheet cell.
 - Social media figures from an answer go to `entry_social_metrics`.
@@ -546,7 +546,7 @@ Monthly reports from district offices, and a performance report for the state.
 
 Which panels show real data, and what each sample panel still needs.
 
-![Main dashboard](docs/architecture/blueprints/15-dashboard.svg)
+![Main dashboard](architecture/blueprints/15-dashboard.svg)
 
 **The web app** is Next.js 16 with React 19 in `frontend/MCC`. Shared state is in Zustand (`stores/dashboardStore.ts`), charts use ECharts and texts exist in English and Marathi.
 
@@ -600,7 +600,7 @@ Videos come from the public YouTube feeds of DGIPR and DD Sahyadri. These record
 
 Who the officer is, and which districts every request may touch.
 
-![Sign-in and access](docs/architecture/blueprints/16-sign-in-and-access.svg)
+![Sign-in and access](architecture/blueprints/16-sign-in-and-access.svg)
 
 **Two tokens, two jobs**
 
@@ -646,7 +646,7 @@ Code: `backend/src/eureka/api/auth.py`, `core/division_scope.py`, `api/routers/w
 
 How a change reaches officers, and how to go back if something is wrong.
 
-![Backup and release](docs/architecture/blueprints/17-backup-and-release.svg)
+![Backup and release](architecture/blueprints/17-backup-and-release.svg)
 
 **Backups**
 

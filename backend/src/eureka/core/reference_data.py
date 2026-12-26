@@ -2,7 +2,7 @@
 EUREKA reference data: single source of truth for the seed SQL, the verifier, and tests.
 
 Division model: the 9 DGIPR divisional information offices (NOT the 6 revenue divisions
-mentioned in ARCHITECTURE.md). Akola and Chandrapur were missing from the requested
+mentioned in docs/ARCHITECTURE.md). Akola and Chandrapur were missing from the requested
 list and are placed in Amravati and Nagpur respectively (36 districts total).
 
 District codes MH-01..MH-36 are assigned in division order below. Only Thane (MH-04)

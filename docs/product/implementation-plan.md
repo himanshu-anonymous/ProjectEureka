@@ -1,7 +1,7 @@
 # 🏛️ Maha-Command Center — Comprehensive Implementation Plan
 
 > **Document:** UI Redesign Implementation Plan  
-> **Source Spec:** [`doc/design.md`](file:///d:/gov_project/doc/design.md)  
+> **Source Spec:** [`doc/design.md`](design.md)<br>
 > **Target System:** Maha-Command Center (DGIPR, Government of Maharashtra)  
 > **Framework:** Next.js 14+ (App Router) • Tailwind CSS v3 • Zustand • ECharts  
 
@@ -40,21 +40,21 @@ flowchart TD
 
 | Zone / Component | File | Status | Verification |
 |---|---|:---:|---|
-| **Theme & Tokens** | [`globals.css`](file:///d:/gov_project/src/app/globals.css) & [`tailwind.config.ts`](file:///d:/gov_project/tailwind.config.ts) | ✅ Completed | Navy (`#1B2A4A`), Saffron (`#D97706`), Ashoka Blue (`#1E40AF`), pulse keyframes, hex fallbacks |
-| **Typography** | [`layout.tsx`](file:///d:/gov_project/src/app/layout.tsx) | ✅ Completed | `next/font/google` Noto Sans & Devanagari integrated |
-| **State Seal** | [`GovEmblem.tsx`](file:///d:/gov_project/src/components/shared/GovEmblem.tsx) | ✅ Completed | Official Maharashtra Rajmudra & lion emblem vector component |
-| **Header** | [`Header.tsx`](file:///d:/gov_project/src/components/layout/Header.tsx) | ✅ Completed | Navy background, saffron underline, live telemetry pulse, role selector |
-| **Sidebar** | [`Sidebar.tsx`](file:///d:/gov_project/src/components/layout/Sidebar.tsx) | ✅ Completed | Slate navy background (`#1E293B`), saffron active state, collapsible |
-| **Toolbar** | [`DashboardToolbar.tsx`](file:///d:/gov_project/src/components/layout/DashboardToolbar.tsx) | ✅ Completed | Bilingual title, division/period selectors, sync badges |
-| **Zone 1: KPI Ribbon** | [`KPIRibbon.tsx`](file:///d:/gov_project/src/components/zones/KPIRibbon/KPIRibbon.tsx) | ✅ Completed | 4 metric cards with navy accents, Ashoka blue icons, directional trends |
-| **Zone 5: Emergency Alert** | [`EmergencyAlert.tsx`](file:///d:/gov_project/src/components/zones/EmergencyAlert/EmergencyAlert.tsx) | ✅ Completed | Flashing warning frame, live ticking [`SLACountdown`](file:///d:/gov_project/src/components/zones/EmergencyAlert/SLACountdown.tsx), rebuttal button |
-| **Zone 2: Leaderboard** | [`DistrictLeaderboard.tsx`](file:///d:/gov_project/src/components/zones/DistrictLeaderboard/DistrictLeaderboard.tsx) | ✅ Completed | Navy table header, saffron selected row, Ashoka blue buttons, ECharts bar |
-| **Zone 3: Score Breakdown** | [`ScoreDecomposition.tsx`](file:///d:/gov_project/src/components/zones/ScoreDecomposition/ScoreDecomposition.tsx) | ✅ Completed | Component point loss bars, gap analysis, saffron top accent |
-| **Zone 4: Ingestion Stream** | [`OCRFeed.tsx`](file:///d:/gov_project/src/components/zones/OCRFeed/OCRFeed.tsx) | ✅ Completed | Ashoka blue header, auto-scroll list, explicit Green/Red sentiment tags |
-| **Leadership Overview** | [`LeadershipOverview.tsx`](file:///d:/gov_project/src/components/leadership/LeadershipOverview.tsx) | ✅ Completed | 2x2 grid, Top/Lower Matrix, Split Streams, 36 DIO Map, Live Player |
-| **Accurate 36-District GIS Map** | [`GISMap.tsx`](file:///d:/gov_project/src/components/leadership/GISMap/GISMap.tsx) & [`maharashtraGeo.generated.ts`](file:///d:/gov_project/src/data/maharashtraGeo.generated.ts) | ✅ Completed | Census 2011/2014 topology, 36 districts, pan/zoom, DIO status, trilingual i18n |
-| **Trilingual i18n (EN, MR, HI)** | [`translations.ts`](file:///d:/gov_project/src/lib/translations.ts) & [`Header.tsx`](file:///d:/gov_project/src/components/layout/Header.tsx) | ✅ Completed | English, मराठी, and हिन्दी dictionaries fully wired to all Wireframe 1 & 2 zones |
-| **Portal: Login** | [`LoginScreen.tsx`](file:///d:/gov_project/src/components/portal/LoginScreen.tsx) | ✅ Completed | Official seal, state admin/DM role toggle, security audit disclaimer |
+| **Theme & Tokens** | [`globals.css`](../../frontend/MCC/src/app/globals.css) & [`tailwind.config.ts`](../../frontend/MCC/tailwind.config.ts) | ✅ Completed | Navy (`#1B2A4A`), Saffron (`#D97706`), Ashoka Blue (`#1E40AF`), pulse keyframes, hex fallbacks |
+| **Typography** | [`layout.tsx`](../../frontend/MCC/src/app/layout.tsx) | ✅ Completed | `next/font/google` Noto Sans & Devanagari integrated |
+| **State Seal** | [`GovEmblem.tsx`](../../frontend/MCC/src/components/shared/GovEmblem.tsx) | ✅ Completed | Official Maharashtra Rajmudra & lion emblem vector component |
+| **Header** | [`Header.tsx`](../../frontend/MCC/src/components/layout/Header.tsx) | ✅ Completed | Navy background, saffron underline, live telemetry pulse, role selector |
+| **Sidebar** | [`Sidebar.tsx`](../../frontend/MCC/src/components/layout/Sidebar.tsx) | ✅ Completed | Slate navy background (`#1E293B`), saffron active state, collapsible |
+| **Toolbar** | [`DashboardToolbar.tsx`](../../frontend/MCC/src/components/layout/DashboardToolbar.tsx) | ✅ Completed | Bilingual title, division/period selectors, sync badges |
+| **Zone 1: KPI Ribbon** | [`KPIRibbon.tsx`](../../frontend/MCC/src/components/zones/KPIRibbon/KPIRibbon.tsx) | ✅ Completed | 4 metric cards with navy accents, Ashoka blue icons, directional trends |
+| **Zone 5: Emergency Alert** | [`EmergencyAlert.tsx`](../../frontend/MCC/src/components/zones/EmergencyAlert/EmergencyAlert.tsx) | ✅ Completed | Flashing warning frame, live ticking [`SLACountdown`](../../frontend/MCC/src/components/zones/EmergencyAlert/SLACountdown.tsx), rebuttal button |
+| **Zone 2: Leaderboard** | [`DistrictLeaderboard.tsx`](../../frontend/MCC/src/components/zones/DistrictLeaderboard/DistrictLeaderboard.tsx) | ✅ Completed | Navy table header, saffron selected row, Ashoka blue buttons, ECharts bar |
+| **Zone 3: Score Breakdown** | [`ScoreDecomposition.tsx`](../../frontend/MCC/src/components/zones/ScoreDecomposition/ScoreDecomposition.tsx) | ✅ Completed | Component point loss bars, gap analysis, saffron top accent |
+| **Zone 4: Ingestion Stream** | [`OCRFeed.tsx`](../../frontend/MCC/src/components/zones/OCRFeed/OCRFeed.tsx) | ✅ Completed | Ashoka blue header, auto-scroll list, explicit Green/Red sentiment tags |
+| **Leadership Overview** | [`LeadershipOverview.tsx`](../../frontend/MCC/src/components/leadership/LeadershipOverview.tsx) | ✅ Completed | 2x2 grid, Top/Lower Matrix, Split Streams, 36 DIO Map, Live Player |
+| **Accurate 36-District GIS Map** | [`GISMap.tsx`](../../frontend/MCC/src/components/leadership/GISMap/GISMap.tsx) & [`maharashtraGeo.generated.ts`](../../frontend/MCC/src/data/maharashtraGeo.generated.ts) | ✅ Completed | Census 2011/2014 topology, 36 districts, pan/zoom, DIO status, trilingual i18n |
+| **Trilingual i18n (EN, MR, HI)** | [`translations.ts`](../../frontend/MCC/src/lib/translations.ts) & [`Header.tsx`](../../frontend/MCC/src/components/layout/Header.tsx) | ✅ Completed | English, मराठी, and हिन्दी dictionaries fully wired to all Wireframe 1 & 2 zones |
+| **Portal: Login** | [`LoginScreen.tsx`](../../frontend/MCC/src/components/portal/LoginScreen.tsx) | ✅ Completed | Official seal, state admin/DM role toggle, security audit disclaimer |
 | **Portal: Secondary Screens (10)** | `src/components/portal/*` & `src/components/commandCenter/*` | 🟡 In Progress | Requires color theme and component alignment with Phase 1 design |
 
 ---
@@ -83,12 +83,12 @@ gantt
 > [!NOTE]
 > All primary requirements of Wireframe 1 and Wireframe 2 have been constructed, styled, and verified via `next build`.
 
-- [x] Configure CSS custom properties for Government Navy (`#1B2A4A`), Saffron (`#D97706`), Ashoka Blue (`#1E40AF`), and semantic alert states in [`globals.css`](file:///d:/gov_project/src/app/globals.css).
-- [x] Set up [`tailwind.config.ts`](file:///d:/gov_project/tailwind.config.ts) with direct fallback hex colors, custom animations (`alert-pulse`, `countdown`), and border extensions.
-- [x] Implement [`GovEmblem.tsx`](file:///d:/gov_project/src/components/shared/GovEmblem.tsx) vector insignia.
-- [x] Implement Zone 1 + Zone 5 top row layout in [`MainDashboard.tsx`](file:///d:/gov_project/src/components/dashboard/MainDashboard.tsx).
+- [x] Configure CSS custom properties for Government Navy (`#1B2A4A`), Saffron (`#D97706`), Ashoka Blue (`#1E40AF`), and semantic alert states in [`globals.css`](../../frontend/MCC/src/app/globals.css).
+- [x] Set up [`tailwind.config.ts`](../../frontend/MCC/tailwind.config.ts) with direct fallback hex colors, custom animations (`alert-pulse`, `countdown`), and border extensions.
+- [x] Implement [`GovEmblem.tsx`](../../frontend/MCC/src/components/shared/GovEmblem.tsx) vector insignia.
+- [x] Implement Zone 1 + Zone 5 top row layout in [`MainDashboard.tsx`](../../frontend/MCC/src/components/dashboard/MainDashboard.tsx).
 - [x] Implement Zone 2 + Zone 3 (left 8 cols) and Zone 4 (right 4 cols).
-- [x] Implement the 4 Leadership Panels in [`LeadershipOverview.tsx`](file:///d:/gov_project/src/components/leadership/LeadershipOverview.tsx).
+- [x] Implement the 4 Leadership Panels in [`LeadershipOverview.tsx`](../../frontend/MCC/src/components/leadership/LeadershipOverview.tsx).
 - [x] Build and compile with `next build` (0 TypeScript / CSS errors across all 16 routes).
 
 ---
@@ -98,30 +98,30 @@ gantt
 > The sidebar contains 11 portal screens. While the Main Dashboard is redesigned, the remaining 10 screens must be styled consistently with the government navy/saffron design language.
 
 #### 1. Command Center View (`/command-center`)
-- Refactor [`CommandCenterView.tsx`](file:///d:/gov_project/src/components/commandCenter/CommandCenterView.tsx) and its 3 sections:
-  - **Left Section** ([`CommandCenterLeftSection.tsx`](file:///d:/gov_project/src/components/commandCenter/left/CommandCenterLeftSection.tsx)): Newspaper clipping sentiment cards, TV channel prime-time share bars in Ashoka blue/saffron.
-  - **Center Section** ([`CommandCenterCenterSection.tsx`](file:///d:/gov_project/src/components/commandCenter/center/CommandCenterCenterSection.tsx)): Enhance [`MaharashtraMapTopology.tsx`](file:///d:/gov_project/src/components/commandCenter/center/MaharashtraMapTopology.tsx) to match the GIS Map styling, plus [`DIODataDrawer.tsx`](file:///d:/gov_project/src/components/commandCenter/center/DIODataDrawer.tsx).
-  - **Right Section** ([`CommandCenterRightSection.tsx`](file:///d:/gov_project/src/components/commandCenter/right/CommandCenterRightSection.tsx)): Executive messages from DG and Information Director with priority badges (*Urgent*, *Directive*, *Standard*).
+- Refactor [`CommandCenterView.tsx`](../../frontend/MCC/src/components/commandCenter/CommandCenterView.tsx) and its 3 sections:
+  - **Left Section** ([`CommandCenterLeftSection.tsx`](../../frontend/MCC/src/components/commandCenter/left/CommandCenterLeftSection.tsx)): Newspaper clipping sentiment cards, TV channel prime-time share bars in Ashoka blue/saffron.
+  - **Center Section** ([`CommandCenterCenterSection.tsx`](../../frontend/MCC/src/components/commandCenter/center/CommandCenterCenterSection.tsx)): Enhance [`MaharashtraMapTopology.tsx`](../../frontend/MCC/src/components/commandCenter/center/MaharashtraMapTopology.tsx) to match the GIS Map styling, plus [`DIODataDrawer.tsx`](../../frontend/MCC/src/components/commandCenter/center/DIODataDrawer.tsx).
+  - **Right Section** ([`CommandCenterRightSection.tsx`](../../frontend/MCC/src/components/commandCenter/right/CommandCenterRightSection.tsx)): Executive messages from DG and Information Director with priority badges (*Urgent*, *Directive*, *Standard*).
 
 #### 2. District Directory & Telemetry (`/districts`)
-- Update [`DistrictsScreen.tsx`](file:///d:/gov_project/src/components/portal/DistrictsScreen.tsx):
+- Update [`DistrictsScreen.tsx`](../../frontend/MCC/src/components/portal/DistrictsScreen.tsx):
   - Replace grayscale cards with navy/saffron accented district badges.
   - Display 36 DIO officer contacts, phone, official email, active operational status, and current CPI score.
 
 #### 3. Press Releases Desk (`/press-releases`)
-- Update [`PressReleasesScreen.tsx`](file:///d:/gov_project/src/components/portal/PressReleasesScreen.tsx):
+- Update [`PressReleasesScreen.tsx`](../../frontend/MCC/src/components/portal/PressReleasesScreen.tsx):
   - Table of published releases with bilingual translation indicators, download counters, and departmental tags.
 
 #### 4. Media Surveillance & TV Feeds (`/media`)
-- Update [`MediaScreen.tsx`](file:///d:/gov_project/src/components/portal/MediaScreen.tsx):
+- Update [`MediaScreen.tsx`](../../frontend/MCC/src/components/portal/MediaScreen.tsx):
   - 18 regional daily newspapers grid with circulation figures and positive/neutral/negative breakdown bars.
 
 #### 5. Crisis & Misinformation Command (`/crisis`)
-- Update [`CrisisScreen.tsx`](file:///d:/gov_project/src/components/portal/CrisisScreen.tsx):
+- Update [`CrisisScreen.tsx`](../../frontend/MCC/src/components/portal/CrisisScreen.tsx):
   - Complete crisis escalation console with active countdown timers, rebuttal drafting modal, evidence attachment, and police/collector liaison log.
 
 #### 6. Activities, Reports, Notifications & Profile
-- Update [`ActivitiesScreen.tsx`](file:///d:/gov_project/src/components/portal/ActivitiesScreen.tsx), [`ReportsScreen.tsx`](file:///d:/gov_project/src/components/portal/ReportsScreen.tsx), [`NotificationsScreen.tsx`](file:///d:/gov_project/src/components/portal/NotificationsScreen.tsx), and [`ProfileScreen.tsx`](file:///d:/gov_project/src/components/portal/ProfileScreen.tsx) with standard government container panels.
+- Update [`ActivitiesScreen.tsx`](../../frontend/MCC/src/components/portal/ActivitiesScreen.tsx), [`ReportsScreen.tsx`](../../frontend/MCC/src/components/portal/ReportsScreen.tsx), [`NotificationsScreen.tsx`](../../frontend/MCC/src/components/portal/NotificationsScreen.tsx), and [`ProfileScreen.tsx`](../../frontend/MCC/src/components/portal/ProfileScreen.tsx) with standard government container panels.
 
 ---
 
@@ -154,8 +154,8 @@ sequenceDiagram
 ---
 
 ### Phase 4: Trilingual Localization Layer (English, मराठी & हिन्दी) (Status: Core Completed)
-- [x] Integrate typed translation dictionary in [`src/lib/translations.ts`](file:///d:/gov_project/src/lib/translations.ts) supporting `en`, `mr`, and `hi`.
-- [x] Implement trilingual language selector in [`Header.tsx`](file:///d:/gov_project/src/components/layout/Header.tsx) (`EN` | `मराठी` | `हिन्दी`).
+- [x] Integrate typed translation dictionary in [`src/lib/translations.ts`](../../frontend/MCC/src/lib/translations.ts) supporting `en`, `mr`, and `hi`.
+- [x] Implement trilingual language selector in [`Header.tsx`](../../frontend/MCC/src/components/layout/Header.tsx) (`EN` | `मराठी` | `हिन्दी`).
 - [x] Wire dynamic language reactivity across all Wireframe 1 & 2 components:
   - Header & DGIPR official state headers
   - Sidebar portal titles (11 portals)

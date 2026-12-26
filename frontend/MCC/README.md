@@ -41,7 +41,7 @@ The platform serves as the central nervous system for statewide media intelligen
 ## 2. Test Login Credentials & Personas
 
 The platform features an enterprise-grade government authentication gateway supporting **dual-mode authentication**:
-* **Security PIN Authentication**: Officer ID / Email + Security PIN. `8842` works only in local development, never in production.
+* **Security PIN Authentication**: Officer ID / Email + Security PIN. Create a PIN hash for each officer with `node scripts/hash-officer-pin.mjs <username>` and set `MCC_OFFICER_PIN_HASHES`.
 * **Official Password Authentication**: Officer ID / Email + official secure password.
 * **Evaluation Quick-Auth**: A sliding demo drawer in the bottom right corner with one-click credential pre-filling for all 5 authorized personas.
 * **Anti-Automation CAPTCHA**: Security math challenge (auto-refreshed, click-to-solve supported for authorized testing).
@@ -51,11 +51,11 @@ The platform features an enterprise-grade government authentication gateway supp
 
 | # | Officer Name & Designation | Role ID | Username / Officer ID | Official Gov Email Alias | Security PIN / Password | Clearance Tier & Scope | Rebuttal Authority |
 |---|----------------------------|---------|-----------------------|--------------------------|-------------------------|------------------------|--------------------|
-| **1** | **Dr. Arvind M. Gokhale**<br>*(डॉ. अरविंद एम. गोखले)*<br>Director General, DGIPR | `dg_admin` | `admin` *(or `mh-state-dg-01`)* | `dg.gokhale@maharashtra.gov.in` | **PIN:** `8842`<br>**Pass:** *(any)* | **Tier 1 — Full State Command**<br>All 6 Revenue Divisions & 36 Districts | **Yes** (State-wide) |
-| **2** | **Rudresh Kumar Sawant**<br>*(रुद्रेश कुमार सावंत)*<br>Divisional Deputy Director | `director_konkan` | `director_konkan` *(or `mh-dgipr-dir-01`)* | `director.konkan@maharashtra.gov.in` | **PIN:** `8842`<br>**Pass:** *(any)* | **Tier 2 — Divisional Command**<br>Konkan Division (Palghar, Thane, Raigad, Ratnagiri, Sindhudurg) | **No** (Divisional Review) |
-| **3** | **Vikram S. Mahajan, IAS**<br>*(विक्रम एस. महाजन, भा.प्र.से.)*<br>District Magistrate & Collector, Palghar | `collector` | `collector_palghar` *(or `mh-dm-palghar-01`)* | `collector.palghar@maharashtra.gov.in` | **PIN:** `8842`<br>**Pass:** *(any)* | **Tier 2 — District Command**<br>Palghar District Desk | **Yes** (Palghar SLA Sign-off) |
-| **4** | **Nilesh R. Kelkar, IAS**<br>*(निलेश आर. केळकर, भा.प्र.से.)*<br>District Magistrate & Collector, Thane | `collector` | `collector_thane` *(or `mh-dm-thane-01`)* | `collector.thane@maharashtra.gov.in` | **PIN:** `8842`<br>**Pass:** *(any)* | **Tier 2 — District Command**<br>Thane District Desk (Rank #1 Benchmark) | **Yes** (Thane SLA Sign-off) |
-| **5** | **Mandar S. Nerurkar**<br>*(मंदार एस. नेरुरकर)*<br>DIO Desk Operator, Konkan Division | `dio_desk` | `operator_konkan` *(or `operator1`, `mh-dgipr-konkan-04`)* | `operator_konkan@dgipr.maharashtra.gov.in` | **PIN:** `8842`<br>**Pass:** *(any)* | **Tier 3 — Field Desk**<br>Palghar & Konkan Field Desk | **No** (Drafting & Ingestion Only) |
+| **1** | **Dr. Arvind M. Gokhale**<br>*(डॉ. अरविंद एम. गोखले)*<br>Director General, DGIPR | `dg_admin` | `admin` *(or `mh-state-dg-01`)* | `dg.gokhale@maharashtra.gov.in` | Set with `MCC_OFFICER_PIN_HASHES` | **Tier 1 — Full State Command**<br>All 6 Revenue Divisions & 36 Districts | **Yes** (State-wide) |
+| **2** | **Rudresh Kumar Sawant**<br>*(रुद्रेश कुमार सावंत)*<br>Divisional Deputy Director | `director_konkan` | `director_konkan` *(or `mh-dgipr-dir-01`)* | `director.konkan@maharashtra.gov.in` | Set with `MCC_OFFICER_PIN_HASHES` | **Tier 2 — Divisional Command**<br>Konkan Division (Palghar, Thane, Raigad, Ratnagiri, Sindhudurg) | **No** (Divisional Review) |
+| **3** | **Vikram S. Mahajan, IAS**<br>*(विक्रम एस. महाजन, भा.प्र.से.)*<br>District Magistrate & Collector, Palghar | `collector` | `collector_palghar` *(or `mh-dm-palghar-01`)* | `collector.palghar@maharashtra.gov.in` | Set with `MCC_OFFICER_PIN_HASHES` | **Tier 2 — District Command**<br>Palghar District Desk | **Yes** (Palghar SLA Sign-off) |
+| **4** | **Nilesh R. Kelkar, IAS**<br>*(निलेश आर. केळकर, भा.प्र.से.)*<br>District Magistrate & Collector, Thane | `collector` | `collector_thane` *(or `mh-dm-thane-01`)* | `collector.thane@maharashtra.gov.in` | Set with `MCC_OFFICER_PIN_HASHES` | **Tier 2 — District Command**<br>Thane District Desk (Rank #1 Benchmark) | **Yes** (Thane SLA Sign-off) |
+| **5** | **Mandar S. Nerurkar**<br>*(मंदार एस. नेरुरकर)*<br>DIO Desk Operator, Konkan Division | `dio_desk` | `operator_konkan` *(or `operator1`, `mh-dgipr-konkan-04`)* | `operator_konkan@dgipr.maharashtra.gov.in` | Set with `MCC_OFFICER_PIN_HASHES` | **Tier 3 — Field Desk**<br>Palghar & Konkan Field Desk | **No** (Drafting & Ingestion Only) |
 
 > **Quick Access Tip:** Any of the five personas can be populated into the login form instantly by clicking the **"Evaluation / Demo Quick-Auth (5 Personas)"** floating bar at the bottom right of `/login`.
 

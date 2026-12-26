@@ -7,12 +7,12 @@
 > **Design:** Strict monochrome, data-first, minimalist government UI
 >
 > **Reference documents:**
-> - [`writing-block.md`](file:///d:/gov_project/doc/writing-block.md) — Master specification
-> - [`analysis.md`](file:///d:/gov_project/doc/analysis.md) — Extracted requirements analysis
-> - [`architecture.md`](file:///d:/gov_project/doc/architecture.md) — Component architecture & file structure
-> - [`design-system.md`](file:///d:/gov_project/doc/design-system.md) — Design tokens, typography, component specs
-> - [`tech-stack.md`](file:///d:/gov_project/doc/tech-stack.md) — Technology stack & library details
-> - [`Maha-Command Center Dashboard.png`](file:///d:/gov_project/doc/Maha-Command%20Center%20Dashboard.png) — Reference screenshot
+> - [`writing-block.md`](writing-block.md) — Master specification
+> - [`analysis.md`](analysis.md) — Extracted requirements analysis
+> - [`architecture.md`](../ARCHITECTURE.md) — Component architecture & file structure
+> - [`design-system.md`](design-system.md) — Design tokens, typography, component specs
+> - [`tech-stack.md`](tech-stack.md) — Technology stack & library details
+> - [`Maha-Command Center Dashboard.png`](Maha-Command%20Center%20Dashboard.png) — Reference screenshot
 
 ---
 

@@ -29,7 +29,7 @@ English, Hindi or Marathi. It answers from stored records and shows its sources,
 
 ## What works today
 
-Status on 27 December 2026. [Known gaps](ARCHITECTURE.md#known-gaps) has the full list.
+Status on 27 December 2026. [Known gaps](docs/ARCHITECTURE.md#known-gaps) has the full list.
 
 | Feature | Status | Notes |
 |---|---|---|
@@ -187,7 +187,7 @@ Settings come from environment variables or an `.env` file that is never committ
 | `COPILOT_LOCAL_LLM_URL` | API | Address of the local language model |
 | `RSS_FEEDS_JSON` | Jobs | News feeds to read |
 
-[Settings](ARCHITECTURE.md#settings) lists more, with defaults.
+[Settings](docs/ARCHITECTURE.md#settings) lists more, with defaults.
 
 ## Tests
 
@@ -230,7 +230,7 @@ on many of the same questions. See the [evaluation protocol](docs/evaluation-and
 
 ## Deployment and operations
 
-Production runs in Docker on one Linux server. [Backup and release](ARCHITECTURE.md#17-backup-and-release) has the full steps. In short:
+Production runs in Docker on one Linux server. [Backup and release](docs/ARCHITECTURE.md#17-backup-and-release) has the full steps. In short:
 
 1. All GitHub checks pass on the exact commit.
 2. The same commit is tried on staging.
@@ -255,7 +255,7 @@ backend/
   evals/             Copilot question sets and scoring
   tests/             Backend tests
 frontend/MCC/        Web app. Make web changes here
-docs/                Architecture drawings, protocols, audits, runbooks
+docs/                All documents. Start with docs/README.md
 .github/workflows/   Automatic checks
 src/, tests/         Older copy of the web app, kept only for its checks
 ```
@@ -264,9 +264,10 @@ src/, tests/         Older copy of the web app, kept only for its checks
 
 | Document | Read it for |
 |---|---|
-| [Architecture](ARCHITECTURE.md) | How every part works, the data model, API routes, jobs and known gaps |
+| [Architecture](docs/ARCHITECTURE.md) | How every part works, the data model, API routes, jobs and known gaps |
 | [Security policy](SECURITY.md) | Required security controls |
 | [Evaluation and forecast protocol](docs/evaluation-and-forecast-protocol.md) | How the copilot and forecast are judged |
+| [All documents](docs/README.md) | The full list, current and older |
 | [Release candidate, 26 December 2026](docs/deployment/release-candidate-2026-12-26.md) | What changed in the last large release |
 
 Where another document disagrees with the architecture document, trust the architecture document. Several older files describe earlier designs.
