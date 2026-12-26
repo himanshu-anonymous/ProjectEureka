@@ -284,7 +284,7 @@ def test_qdrant_results_are_revalidated_against_postgres(monkeypatch):
 
     event = SimpleNamespace(
         id="event-1", district_code="MH-01", status="approved",
-        verification_status="VERIFIED",
+        verification_status="VERIFIED", title="t", last_updated_at=None,
     )
     session = _FakeSession([[event], []])
     monkeypatch.setattr(evidence_index, "sync_db_context", _session_context(session))
@@ -297,6 +297,25 @@ def test_qdrant_results_are_revalidated_against_postgres(monkeypatch):
 
     assert [item["source_id"] for item in valid] == ["event-1"]
     assert len(session.statements) == 2
+
+
+def test_statewide_hit_needs_statewide_scope_and_keeps_its_own_date(monkeypatch):
+    from eureka.copilot import evidence_index
+
+    published = datetime(2020, 3, 4, tzinfo=timezone.utc)
+    event = SimpleNamespace(
+        id="event-1", district_code=None, status="approved", verification_status="VERIFIED",
+        title="old release", last_updated_at=published,
+    )
+
+    def check(scope):
+        monkeypatch.setattr(evidence_index, "sync_db_context", _session_context(_FakeSession([[event], []])))
+        hit = {"source_type": "canonical_events", "source_id": "event-1", "district_code": "STATEWIDE"}
+        return evidence_index.revalidate_evidence_hits([hit], scope)
+
+    assert check(["MH-01"]) == []
+    [hit] = check(["MH-01", evidence_index.STATEWIDE])
+    assert (hit["district_code"], hit["title"], hit["as_of"]) == (None, "old release", published)
 
 
 def test_qdrant_collection_dimension_must_match_embedder(monkeypatch):

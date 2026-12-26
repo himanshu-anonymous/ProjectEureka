@@ -38,6 +38,7 @@ celery_app = Celery(
         "eureka.copilot.evidence_index",
         "eureka.hermes.drafting_tasks",
         "eureka.ingestion.rss_connector",
+        "eureka.ingestion.mahasamvad",
         "eureka.ingestion.whisper_stt",
         "eureka.alerts.rules_engine",
     ],
@@ -75,6 +76,7 @@ celery_app.conf.task_routes = {
     "eureka.quad_ingestion.tasks.*": {"queue": "quad_ingestion", "routing_key": "quad_ingestion"},
     "eureka.tasks.quad_tasks.*": {"queue": "quad_ingestion", "routing_key": "quad_ingestion"},
     "eureka.ingestion.rss_connector.*": {"queue": "quad_ingestion", "routing_key": "quad_ingestion"},
+    "eureka.ingestion.mahasamvad.*": {"queue": "quad_ingestion", "routing_key": "quad_ingestion"},
     "eureka.ingestion.whisper_stt.*": {"queue": "ml_inference", "routing_key": "ml_inference"},
     "eureka.irf_binding.binding_tasks.*": {"queue": "irf_binding", "routing_key": "irf_binding"},
     "eureka.tasks.irf_tasks.*": {"queue": "irf_binding", "routing_key": "irf_binding"},
@@ -142,3 +144,10 @@ celery_app.conf.beat_schedule = {
         "options": {"queue": "processor"},
     },
 }
+
+if settings.MAHASAMVAD_POLL_INTERVAL_SECONDS:
+    celery_app.conf.beat_schedule["import-new-official-releases"] = {
+        "task": "eureka.ingestion.mahasamvad.poll_mahasamvad_task",
+        "schedule": float(settings.MAHASAMVAD_POLL_INTERVAL_SECONDS),
+        "options": {"queue": "quad_ingestion", "expires": settings.MAHASAMVAD_POLL_INTERVAL_SECONDS},
+    }

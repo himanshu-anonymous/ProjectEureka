@@ -182,6 +182,11 @@ class Settings(BaseSettings):
         default=600,
         description="Interval in seconds for scheduled RSS feed polling.",
     )
+    MAHASAMVAD_POLL_INTERVAL_SECONDS: int = Field(
+        default=0,
+        ge=0,
+        description="Seconds between imports of new official releases (86400 is daily). 0 turns the import off.",
+    )
     ML_CONFIDENCE_THRESHOLD: float = Field(
         default=0.55,
         description="Confidence threshold below which ML sentiment predictions abstain for human review.",

@@ -33,6 +33,7 @@ from sqlalchemy import func, literal, literal_column, or_, select, text, union_a
 from eureka.copilot.config import get_copilot_settings
 from eureka.copilot.evidence import EvidencePack
 from eureka.copilot.evidence_index import (
+    STATEWIDE,
     revalidate_evidence_hits,
     search_verified_evidence,
 )
@@ -454,6 +455,7 @@ def _retrieve_channel_dense(
     as_of: str,
     *,
     use_dense: Optional[bool] = None,
+    include_statewide: bool = False,
 ) -> Tuple[List[Dict[str, Any]], str]:
     """Channel 1: Qdrant dense vector retrieval + SQL revalidation with RBAC scoping."""
     settings = get_copilot_settings()
@@ -471,12 +473,15 @@ def _retrieve_channel_dense(
         return [], "empty_scope"
 
     try:
+        if include_statewide:
+            allowed_list.append(STATEWIDE)
         raw_hits = search_verified_evidence(query, allowed_list, min(max(limit, 1), 25))
         validated = revalidate_evidence_hits(raw_hits, allowed_list)
         results: List[Dict[str, Any]] = []
         for hit in validated:
             d_code = normalize_district_code(str(hit.get("district_code") or ""))
-            if not d_code or d_code not in allowed_set:
+            statewide = include_statewide and not hit.get("district_code")
+            if not statewide and d_code not in allowed_set:
                 continue
             source_type = str(hit.get("source_type") or "canonical_events")
             source_id = str(hit.get("source_id") or "")
@@ -488,11 +493,11 @@ def _retrieve_channel_dense(
                     "source_type": source_type,
                     "source_id": source_id,
                     "district_code": d_code,
-                    "title": "Verified evidence",
+                    "title": hit.get("title") or "Verified evidence",
                     "text": full_text,
                     "snippet": _extract_snippet(full_text, keywords),
                     "url": _source_url(source_type, source_id),
-                    "as_of": as_of,
+                    "as_of": _format_iso(hit.get("as_of"), as_of),
                     "channel": "dense",
                     "channel_score": float(hit.get("score") or 0.0),
                 }
@@ -987,6 +992,7 @@ def hybrid_retrieve(
             bounded_channel_limit,
             as_of,
             use_dense=use_dense,
+            include_statewide=allowed_districts is None,
         )
         graph_future = pool.submit(
             _retrieve_channel_graph,

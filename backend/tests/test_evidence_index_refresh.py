@@ -18,7 +18,7 @@ START = datetime(2026, 1, 1, tzinfo=timezone.utc)
 def _approved(minute):
     return canonical_event(
         title=f"event {minute}", status="approved", verification_status="VERIFIED",
-        last_updated_at=START + timedelta(minutes=minute),
+        last_updated_at=START + timedelta(minutes=minute), updated_at=START + timedelta(minutes=minute),
     )
 
 
@@ -137,3 +137,16 @@ def test_refresh_is_scheduled_on_the_ml_queue_with_an_expiry():
     assert entry["options"] == {"queue": "ml_inference", "expires": entry["schedule"]}
     assert entry["schedule"] == get_settings().EVIDENCE_INDEX_INTERVAL_SECONDS
     assert CopilotSettings.model_fields["COPILOT_EVIDENCE_INDEX_ENABLED"].default is False
+
+
+def test_release_published_before_the_cursor_is_still_indexed(index):
+    db, qdrant, _ = index
+    db.add(_approved(60))
+    _refresh()
+    db.add(canonical_event(
+        title="old release", status="approved", verification_status="VERIFIED", district_code=None,
+        last_updated_at=START - timedelta(days=900), updated_at=START + timedelta(minutes=61),
+    ))
+
+    assert _refresh()["indexed"] == 1
+    assert qdrant.writes[-1] == ["old release"]

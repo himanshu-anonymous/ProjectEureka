@@ -29,6 +29,9 @@ from eureka.processor.onnx_reranker import dispatch_ml_task
 logger = logging.getLogger("eureka.copilot.evidence_index")
 COLLECTION_NAME = "eureka_verified_evidence"
 _CANONICAL_DISTRICTS = {row[0] for row in DISTRICTS}
+# Stands for "no district" in the index and in a caller's list of allowed districts.
+STATEWIDE = "STATEWIDE"
+_SCOPES = _CANONICAL_DISTRICTS | {STATEWIDE}
 COLLECTION_CHECK_TTL_SECONDS = 300.0
 _collection_checked_at: Dict[Tuple[str, int], float] = {}
 _VERIFIED = VerificationStatus.VERIFIED.value
@@ -195,17 +198,22 @@ def _approved_records(
     cursor_type = cursor.get("source_type", "") if cursor else ""
     cursor_id = cursor.get("source_id", "") if cursor else ""
 
-    event_stmt = select(CanonicalEvent).where(
+    # Imported releases keep their old publish date in last_updated_at, so the row's own time counts too.
+    event_time = case(
+        (CanonicalEvent.last_updated_at > CanonicalEvent.updated_at, CanonicalEvent.last_updated_at),
+        else_=CanonicalEvent.updated_at,
+    )
+    event_stmt = select(CanonicalEvent, event_time).where(
         CanonicalEvent.status == _APPROVED,
         CanonicalEvent.verification_status == _VERIFIED,
-        CanonicalEvent.district_code.in_(_CANONICAL_DISTRICTS),
+        or_(CanonicalEvent.district_code.in_(_CANONICAL_DISTRICTS), CanonicalEvent.district_code.is_(None)),
     )
     if cursor_time:
         event_stmt = event_stmt.where(
             or_(
-                CanonicalEvent.last_updated_at > cursor_time,
+                event_time > cursor_time,
                 and_(
-                    CanonicalEvent.last_updated_at == cursor_time,
+                    event_time == cursor_time,
                     or_(
                         "canonical_events" > cursor_type,
                         and_(
@@ -217,12 +225,12 @@ def _approved_records(
             )
         )
     events = session.execute(
-        event_stmt.order_by(CanonicalEvent.last_updated_at.asc(), CanonicalEvent.id.asc()).limit(limit)
-    ).scalars().all()
-    for event in events:
+        event_stmt.order_by(event_time.asc(), CanonicalEvent.id.asc()).limit(limit)
+    ).all()
+    for event, eligible_at in events:
         text = f"{event.title}\n{event.summary}".strip()
         if text:
-            rows.append(("canonical_events", str(event.id), event.district_code, text, event.last_updated_at))
+            rows.append(("canonical_events", str(event.id), event.district_code or STATEWIDE, text, eligible_at))
 
     # Approving the event is what makes a ticket eligible, so that time counts too.
     ticket_time = case(
@@ -280,7 +288,7 @@ def index_approved_evidence_batch(
     points = []
     eligible = []
     for source_type, source_id, district, content, updated_at in records:
-        if district not in _CANONICAL_DISTRICTS:
+        if district not in _SCOPES:
             continue
         point_id, payload = _canonical_point(source_type, source_id, district, content, updated_at)
         eligible.append((point_id, payload, content))
@@ -322,7 +330,7 @@ def search_verified_evidence(query: str, districts: Optional[Iterable[str]], lim
     _ensure_collection(len(vector))
     must = [{"key": "verification_status", "match": {"value": _VERIFIED}}]
     if districts is not None:
-        allowed = sorted(set(districts) & _CANONICAL_DISTRICTS)
+        allowed = sorted(set(districts) & _SCOPES)
         if not allowed:
             return []
         must.append({"key": "district_code", "match": {"any": allowed}})
@@ -352,15 +360,17 @@ def revalidate_evidence_hits(hits: List[Dict[str, Any]], districts: Optional[Ite
     for hit in hits:
         if hit.get("source_type") in {"canonical_events", "fact_check_tickets"} and hit.get("source_id"):
             ids_by_type.setdefault(hit["source_type"], []).append(str(hit["source_id"]))
-    allowed = set(districts) if districts is not None else _CANONICAL_DISTRICTS
-    valid: Dict[Tuple[str, str], str] = {}
+    allowed = set(districts) if districts is not None else _SCOPES
+    valid: Dict[Tuple[str, str], Dict[str, Any]] = {}
     with sync_db_context() as session:
         for event in session.execute(
             select(CanonicalEvent).where(CanonicalEvent.id.in_(ids_by_type.get("canonical_events", [])))
         ).scalars().all():
             if (event.status == _APPROVED and event.verification_status == _VERIFIED
-                    and event.district_code in allowed):
-                valid[("canonical_events", str(event.id))] = event.district_code
+                    and (event.district_code or STATEWIDE) in allowed):
+                valid[("canonical_events", str(event.id))] = {
+                    "district_code": event.district_code, "title": event.title, "as_of": event.last_updated_at,
+                }
         for ticket, event in session.execute(
             select(FactCheckTicket, CanonicalEvent)
             .join(CanonicalEvent, FactCheckTicket.canonical_event_id == CanonicalEvent.id)
@@ -369,12 +379,14 @@ def revalidate_evidence_hits(hits: List[Dict[str, Any]], districts: Optional[Ite
             if (event.status == _APPROVED and event.verification_status == _VERIFIED
                     and event.district_code in allowed
                     and ticket.status in {"REFUTED", "DISMISSED", "approved", "APPROVED"}):
-                valid[("fact_check_tickets", str(ticket.id))] = event.district_code
+                valid[("fact_check_tickets", str(ticket.id))] = {
+                    "district_code": event.district_code, "as_of": ticket.updated_at,
+                }
     result = []
     for hit in hits:
         key = (hit.get("source_type"), str(hit.get("source_id")))
         if key in valid:
-            hit["district_code"] = valid[key]
+            hit.update(valid[key])
             result.append(hit)
     return result
 

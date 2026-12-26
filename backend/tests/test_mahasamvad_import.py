@@ -1,25 +1,20 @@
 """Official releases keep their date, source and district, and an import can be undone."""
 
-import importlib.util
 import json
 import uuid
 from contextlib import contextmanager
-from pathlib import Path
 
+import httpx
 import pytest
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 
+from eureka.core.celery_app import celery_app
 from eureka.core.reference_data import DISTRICTS
+from eureka.ingestion import mahasamvad as importer
 from eureka.models.orm import (
     CanonicalEvent, EventSourceLink, IngestionRun, NormalizedRecord, RawEvent, SourceRegistry,
 )
-
-spec = importlib.util.spec_from_file_location(
-    "import_mahasamvad", Path(__file__).parents[1] / "scripts" / "import_mahasamvad.py"
-)
-importer = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(importer)
 
 # Category names as published by the portal on 2026-12-26.
 PORTAL_NAMES = {
@@ -89,14 +84,14 @@ def test_district_is_known_or_left_empty(categories, title, expected):
 
 
 def test_report_writes_nothing(sessions, archive):
-    counts = importer.import_releases(archive, apply=False)
+    counts = importer.import_file(archive, apply=False)
     assert (counts["read"], counts["new"], counts["duplicate"], counts["empty"]) == (4, 2, 1, 1)
     assert [count(sessions, model) for model in MODELS] == [0] * 6
 
 
 def test_import_keeps_provenance_and_skips_repeats(sessions, archive):
-    assert importer.import_releases(archive, apply=True)["new"] == 2
-    assert importer.import_releases(archive, apply=True)["already stored"] == 2
+    assert importer.import_file(archive, apply=True)["new"] == 2
+    assert importer.import_file(archive, apply=True)["already stored"] == 2
     with sessions() as session:
         event = session.scalar(select(CanonicalEvent).where(CanonicalEvent.district_code == "MH-28"))
         assert (event.status, event.verification_status) == ("approved", "VERIFIED")
@@ -109,7 +104,7 @@ def test_import_keeps_provenance_and_skips_repeats(sessions, archive):
 
 
 def test_removing_a_run_leaves_other_events(sessions, archive):
-    importer.import_releases(archive, apply=True)
+    importer.import_file(archive, apply=True)
     with sessions.begin() as session:
         run_id = session.scalar(select(IngestionRun.id))
         event = session.scalars(select(CanonicalEvent)).first()
@@ -119,5 +114,32 @@ def test_removing_a_run_leaves_other_events(sessions, archive):
     assert count(sessions, CanonicalEvent) == 3
     assert importer.remove_run(run_id, apply=True) == 2
     assert [count(sessions, m) for m in (IngestionRun, RawEvent, NormalizedRecord, EventSourceLink, CanonicalEvent)] == [0, 0, 0, 0, 1]
-    with pytest.raises(SystemExit):
+    with pytest.raises(ValueError):
         importer.remove_run(uuid.uuid4(), apply=True)
+
+
+def test_poll_adds_only_new_releases(sessions, archive, monkeypatch):
+    importer.import_file(archive, apply=True)
+    edited = post(1, "जलसंधारण आढावा (सुधारित)", [222, 257])
+    monkeypatch.setattr(importer, "fetch_recent", lambda days: [edited, post(9, "नवीन निर्णय")])
+    assert importer.poll_mahasamvad_task() == {"read": 2, "new": 1, "already stored": 1}
+    assert importer.poll_mahasamvad_task() == {"read": 2, "new": 0, "already stored": 2}
+    assert count(sessions, IngestionRun) == 2
+    assert count(sessions, CanonicalEvent) == 3
+
+
+def test_recent_releases_are_read_page_by_page(monkeypatch):
+    pages = {"1": [post(1, "a")], "2": [post(2, "b")]}
+
+    def respond(request):
+        assert "after" in request.url.params
+        return httpx.Response(200, json=pages[request.url.params["page"]], headers={"X-WP-TotalPages": "2"})
+
+    client = httpx.Client
+    monkeypatch.setattr(importer.httpx, "Client", lambda **options: client(transport=httpx.MockTransport(respond), **options))
+    assert [item["id"] for item in importer.fetch_recent(7)] == [1, 2]
+
+
+def test_poll_is_off_until_configured():
+    assert "import-new-official-releases" not in celery_app.conf.beat_schedule
+    assert celery_app.conf.task_routes["eureka.ingestion.mahasamvad.*"]["queue"] == "quad_ingestion"
