@@ -113,18 +113,11 @@ _GREETING_EXACT_PHRASES = {
     "कैसे हो",
 }
 
-_GREETING_PREFIX_RE = re.compile(
+_GREETING_RE = re.compile(
     r"^(?:hi+|hello+|hey+|namaskar|namaste|good\s+(?:morning|afternoon|evening)|"
-    r"thanks|thank\s+you|नमस्कार|नमस्ते|सुप्रभात|शुभ\s+सकाळ|जय\s+महाराष्ट्र|धन्यवाद|आभार)"
-    r"(?:\s+(?:nirdeshak|sir|madam|team|bot|copilot|जी|साहेब))?$",
-    re.IGNORECASE,
-)
-
-_CONVERSATIONAL_GREETING_RE = re.compile(
-    r"^(?:(?:hi+|hello+|hey+|good\s+(?:morning|afternoon|evening)|namaskar|namaste|"
-    r"नमस्कार|नमस्ते|सुप्रभात|शुभ\s+सकाळ)\b.*"
-    r"(?:how\s+are\s+you|ready\s+for.*briefing|nirdeshak|copilot|कैसे\s+हैं|कसे\s+आहात)|"
-    r"(?:thanks|thank\s+you|thx|धन्यवाद|आभार)\b.*)$",
+    r"thanks|thank\s+you|thx|नमस्कार|नमस्ते|सुप्रभात|शुभ\s+सकाळ|जय\s+महाराष्ट्र|धन्यवाद|आभार)"
+    r"(?:\s+(?:there|nirdeshak|sir|madam|team|bot|copilot|जी|साहेब))?"
+    r"(?:\s+(?:how are you|कैसे हैं|कसे आहात|ready for (?:today['’ ]s |the )?briefing))?$",
     re.IGNORECASE,
 )
 
@@ -164,7 +157,6 @@ _CAPABILITY_PHRASES = {
 
 _CAPABILITY_SUBSTRINGS = (
     "what can you do",
-    "help me",
     "who are you",
     "how can you help",
     "how can you assist",
@@ -387,11 +379,7 @@ def classify_nirdeshak_intent(
     has_domain_token = bool(words & _DOMAIN_INTEL_TOKENS)
 
     if not extracted_districts and not has_domain_token:
-        if (
-            cleaned in _GREETING_EXACT_PHRASES
-            or bool(_GREETING_PREFIX_RE.match(cleaned))
-            or (len(words) <= 10 and bool(_CONVERSATIONAL_GREETING_RE.match(cleaned)))
-        ):
+        if cleaned in _GREETING_EXACT_PHRASES or _GREETING_RE.fullmatch(cleaned):
             return NirdeshakIntent(
                 intent_type="chitchat_greeting",
                 extracted_districts=[],

@@ -168,6 +168,10 @@ _ANOMALY_TRIGGERS = [
     "anomaly", "anomalies", "inflection", "sentiment drop", "sentiment spike",
     "negative spike", "drilldown", "drill-down", "surge", "अचानक वाढ", "नकारात्मक लाट",
 ]
+_SLA_QUEUE_RE = re.compile(
+    r"\b(?:pending|open|active|unresolved|overdue|breach(?:es|ed)?|tickets?|queues?|backlog|unrefuted)\b"
+    r"|लंबित|तिक[िी]ट|टिकट|मुदतबाह्य|कतार|रांग"
+)
 _REBUTTAL_AUDIT_TRIGGERS = [
     "rebuttal impact", "rebuttal audit", "rebuttal effectiveness",
     "post-rebuttal", "post rebuttal", "sla adherence", "feedback loop",
@@ -331,12 +335,14 @@ def match_fast_path(
         "अफवा", "खोट्या बातम्या", "तथ्य तपासणी", "अफ़वाह",
     ]
     profile_status_terms = [
-        "profile", "status", "performance", "score", "scorecard", "dossier",
-        "सद्यस्थिती", "स्थिती", "कामगिरी", "माहिती", "निर्देशांक", "प्रदर्शन", "स्कोर",
+        "profile", "status", "performance", "score", "scorecard", "dossier", "overview", "summary",
+        "सद्यस्थिती", "स्थिती", "स्थिति", "कामगिरी", "माहिती", "निर्देशांक", "प्रदर्शन", "स्कोर",
     ]
     is_explicit_rumor = any(t in q_lower for t in explicit_rumor_triggers)
-    is_pure_sla_queue = "sla" in q_lower and not any(t in q_lower for t in profile_status_terms)
-    if is_explicit_rumor or is_pure_sla_queue:
+    is_sla_queue = re.search(r"\bsla\b", q_lower) and (
+        _SLA_QUEUE_RE.search(q_lower) or not any(t in q_lower for t in profile_status_terms)
+    )
+    if is_explicit_rumor or is_sla_queue:
         d_code = extract_district_from_query(query, principal)
         args_r = ActiveRumorsArgs(district_code=d_code)
         res_r = tool_active_rumors(principal, args_r)

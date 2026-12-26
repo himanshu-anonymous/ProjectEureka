@@ -39,7 +39,8 @@ from eureka.copilot.evidence_index import (
 from eureka.copilot.tools import (
     ALIAS_TO_DISTRICT_CODE,
     CopilotPrincipal,
-    DIVISION_DISTRICT_MAP,
+    _officer_division,
+    _resolve_division_district_list,
     normalize_district_code,
 )
 from eureka.core.database import sync_db_context
@@ -77,10 +78,6 @@ _STOP_WORDS = {
     "होता", "होती", "होते", "नाही", "था", "थी", "थे", "गया", "गई", "गए", "रहा", "रही", "रहे", "हुआ", "हुई", "हुए",
 }
 _STOP_PREFIXES = ("जिल्ह्या", "महाराष्ट्र")
-
-_DIVISION_LOOKUP: Dict[str, List[str]] = {
-    key.strip().lower(): list(codes) for key, codes in DIVISION_DISTRICT_MAP.items()
-}
 
 _ORIGINAL_SEARCH_VERIFIED_EVIDENCE = search_verified_evidence
 _ORIGINAL_REVALIDATE_EVIDENCE_HITS = revalidate_evidence_hits
@@ -127,12 +124,6 @@ def _neo4j_tcp_reachable(timeout: float = 0.25) -> bool:
         return False
 
 
-def _resolve_division_districts(division: Optional[str]) -> List[str]:
-    if not division:
-        return []
-    return list(_DIVISION_LOOKUP.get(division.strip().lower(), []))
-
-
 def resolve_allowed_districts(
     principal: CopilotPrincipal,
     *,
@@ -153,7 +144,7 @@ def resolve_allowed_districts(
 
     req_division_districts: Optional[List[str]] = None
     if division:
-        req_division_districts = _resolve_division_districts(division)
+        req_division_districts = _resolve_division_district_list(division)
         if not req_division_districts:
             return [], f"Invalid or unknown division '{division}'."
 
@@ -170,8 +161,8 @@ def resolve_allowed_districts(
 
     # 2. Division Head / Director Konkan: strictly bound to their division districts
     if "director_konkan" in role or "division" in role or principal.division:
-        user_div = principal.division or ("Konkan" if "director_konkan" in role else "")
-        allowed = _resolve_division_districts(user_div)
+        user_div = _officer_division(principal)
+        allowed = _resolve_division_district_list(user_div)
         if not allowed:
             return [], f"Division-scoped officer has unrecognized division '{user_div}'."
         allowed_set = set(allowed)
@@ -180,7 +171,9 @@ def resolve_allowed_districts(
         if req_division_districts is not None:
             if not set(req_division_districts).issubset(allowed_set):
                 return [], f"Division Head for '{user_div}' cannot retrieve division '{division}'."
-            allowed = req_division_districts
+            allowed_set = set(req_division_districts)
+            if req_district and req_district not in allowed_set:
+                return [], f"Requested district is outside division '{division}'."
         if req_district:
             return [req_district], None
         return sorted(allowed_set & VALID_DISTRICT_CODES), None
