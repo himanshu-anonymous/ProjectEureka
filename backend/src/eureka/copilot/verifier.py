@@ -19,7 +19,7 @@ import json
 import logging
 import re
 import time
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 from pydantic import BaseModel, Field
 
 from eureka.copilot.evidence import EvidenceItem, EvidencePack
@@ -77,6 +77,44 @@ def extract_numbers_from_dict(data: Any) -> Set[float]:
     return nums
 
 
+_MEDIUM_CONFIDENCE_SOURCES = frozenset({
+    "diffusion_forecasts",
+    "heuristics",
+    "hybrid_text_retrieval",
+    "clippings",
+    "media_events",
+    "subgraph_knowledge",
+    "reference_data.borders",
+    "reference_data.schemes",
+})
+
+
+def evidence_confidence(items: Iterable[EvidenceItem]) -> str:
+    """Medium when any cited item is a forecast, heuristic or retrieved text, otherwise High."""
+    return "Medium" if any(it.source_table in _MEDIUM_CONFIDENCE_SOURCES for it in items) else "High"
+
+
+# Shown to every role, so these must never name a district.
+_SAFE_SUGGESTIONS = {
+    "mr": (
+        "तुमच्या अधिकृत कार्यक्षेत्रातील जिल्हा कामगिरी विचारा",
+        "अधिकृत कार्यक्षेत्रातील सक्रिय अफवा तपासा",
+    ),
+    "hi": (
+        "अपने अधिकृत क्षेत्र के जिले की स्थिति पूछें",
+        "अधिकृत क्षेत्र की सक्रिय अफ़वाहों की जाँच करें",
+    ),
+    "en": (
+        "Query a district within your authorized governance scope",
+        "Check active rumors within your authorized scope",
+    ),
+}
+
+
+def safe_suggestions(language: str) -> Tuple[str, ...]:
+    return _SAFE_SUGGESTIONS.get(language, _SAFE_SUGGESTIONS["en"])
+
+
 class VerifiedClaim(BaseModel):
     text: str
     evidence: List[str] = Field(default_factory=list)
@@ -119,7 +157,7 @@ class VerificationResult(BaseModel):
                 for m in (self.what_is_missing or ["विनंती केलेला डेटा उपलब्ध नाही किंवा कार्यक्षेत्राबाहेर आहे."]):
                     lines.append(f"- {m}")
                 lines.append("\n**सुचवलेले प्रश्न (Suggested questions):**")
-                for q in (self.suggested_questions or ["सर्व जिल्ह्यांची सुशासन क्रमवारी दाखवा", "ठाणे जिल्ह्याची सद्यस्थिती काय आहे?"]):
+                for q in (self.suggested_questions or safe_suggestions(language)):
                     lines.append(f"- {q}")
                 return "\n".join(lines)
             elif language == "hi":
@@ -133,7 +171,7 @@ class VerificationResult(BaseModel):
                 for m in (self.what_is_missing or ["अनुरोधित डेटा उपलब्ध नहीं है अथवा आपके अधिकार क्षेत्र से बाहर है।"]):
                     lines.append(f"- {m}")
                 lines.append("\n**सुझाए गए प्रश्न (Suggested questions):**")
-                for q in (self.suggested_questions or ["राज्य के शीर्ष 5 जिलों की रैंकिंग दिखाएं", "नासिक जिले का स्कोरकार्ड क्या है?"]):
+                for q in (self.suggested_questions or safe_suggestions(language)):
                     lines.append(f"- {q}")
                 return "\n".join(lines)
             else:
@@ -147,7 +185,7 @@ class VerificationResult(BaseModel):
                 for m in (self.what_is_missing or ["Requested metrics or entity are not present in current datasets."]):
                     lines.append(f"- {m}")
                 lines.append("\n**Suggested questions:**")
-                for q in (self.suggested_questions or ["Show statewide district governance leaderboard", "Show profile for Thane MH-04"]):
+                for q in (self.suggested_questions or safe_suggestions(language)):
                     lines.append(f"- {q}")
                 return "\n".join(lines)
 
@@ -174,6 +212,29 @@ class VerificationResult(BaseModel):
                 output_lines.append(f"- {fu}")
 
         return "\n".join(output_lines)
+
+
+# Fixed phrases whose numbers are names, not figures.
+_FIXED_PHRASE_RE = re.compile(r"\b(?:90[- ]minute SLA|36 districts|COVID-19)\b", re.IGNORECASE)
+
+
+def _unsupported_numbers(text: str, cited_ids: List[str], evidence_pack: EvidencePack) -> List[Any]:
+    """Numbers written in a claim that neither the value nor a numeric field of its cited evidence shows."""
+    from eureka.copilot.local_llm_client import bind_numbers
+
+    prose = re.sub(r"\[E\d+\]", " ", _FIXED_PHRASE_RE.sub(" ", normalize_numerals(text)))
+    fields = {
+        float(value)
+        for item in evidence_pack.items
+        if item.id in cited_ids
+        for value in item.raw_data.values()
+        if isinstance(value, (int, float)) and not isinstance(value, bool)
+    }
+    return [
+        number["value"]
+        for number in bind_numbers(prose, cited_ids, evidence_pack)
+        if number["evidence"] is None and isinstance(number["value"], float) and number["value"] not in fields
+    ]
 
 
 class ClaimVerifier:
@@ -211,7 +272,7 @@ class ClaimVerifier:
         for rc in raw_claims:
             text = rc.get("text", "").strip()
             cited_ids = rc.get("evidence", [])
-            numbers = rc.get("numbers", [])
+            numbers = [n if isinstance(n, dict) else {"value": n, "evidence": None} for n in rc.get("numbers") or []]
 
             # (a) Check evidence citation
             if not cited_ids or not isinstance(cited_ids, list):
@@ -253,7 +314,9 @@ class ClaimVerifier:
                 try:
                     num_val = float(normalize_numerals(str(val)))
                 except ValueError:
-                    continue
+                    number_mismatch = True
+                    mismatch_details.append(f"Number {val!r} cannot be read")
+                    break
 
                 if ev_id not in available_ids:
                     number_mismatch = True
@@ -275,6 +338,12 @@ class ClaimVerifier:
                     number_mismatch = True
                     mismatch_details.append(f"Number {num_val} not grounded in cited {ev_id} ({target_item.entity})")
                     break
+
+            if not number_mismatch:
+                undeclared = _unsupported_numbers(text, valid_cited_ids, evidence_pack)
+                if undeclared:
+                    number_mismatch = True
+                    mismatch_details.append(f"Numbers {undeclared} are not in the cited evidence")
 
             if number_mismatch:
                 unsupported_count += 1
@@ -315,6 +384,29 @@ class ClaimVerifier:
                         )
                     )
                     break
+
+            if not entity_mismatch:
+                # The guardrail imports this module, so its multilingual scanner is loaded on use.
+                from eureka.copilot.policy_guardrail import _extract_district_mentions
+
+                cited_items = [available_ids[cid] for cid in valid_cited_ids]
+                cited_text = " ".join(
+                    f"{it.entity} {it.source_id} {it.value or ''} {json.dumps(it.raw_data, default=str)}"
+                    for it in cited_items
+                )
+                uncited = _extract_district_mentions(text) - _extract_district_mentions(cited_text)
+                if uncited:
+                    entity_mismatch = True
+                    unsupported_count += 1
+                    verified_claims.append(
+                        VerifiedClaim(
+                            text=text,
+                            evidence=valid_cited_ids,
+                            numbers=numbers,
+                            status="dropped",
+                            flag_reason=f"Claim mentions {sorted(uncited)}, which its cited evidence does not cover",
+                        )
+                    )
 
             if entity_mismatch:
                 continue
@@ -385,22 +477,7 @@ class ClaimVerifier:
             )
 
         # Calculate confidence
-        confidence = "High"
-        for vc in valid_claims:
-            for cid in vc.evidence:
-                item = available_ids[cid]
-                if item.source_table in (
-                    "diffusion_forecasts",
-                    "heuristics",
-                    "hybrid_text_retrieval",
-                    "clippings",
-                    "media_events",
-                    "subgraph_knowledge",
-                    "reference_data.borders",
-                    "reference_data.schemes",
-                ):
-                    confidence = "Medium"
-                    break
+        confidence = evidence_confidence(available_ids[cid] for vc in valid_claims for cid in vc.evidence)
         if unsupported_count > 0:
             confidence = "Low" if confidence == "High" else confidence
 
@@ -461,22 +538,19 @@ class ClaimVerifier:
         if language == "mr":
             found = ["प्रशासकीय सुरक्षा नियमांनुसार कोणताही अधिकृत डेटा सापडला नाही."]
             missing = [f"'{query}' साठी आवश्यक असलेले रेकॉर्ड उपलब्ध नाहीत किंवा परवानग्या मर्यादित आहेत."]
-            suggested = ["महाराष्ट्रातील सर्व जिल्ह्यांची सुशासन क्रमवारी दाखवा", "ठाणे जिल्ह्याची सद्यस्थिती काय आहे?"]
         elif language == "hi":
             found = ["प्रशासनिक सुरक्षा नियमों के अंतर्गत कोई आधिकारिक रिकॉर्ड नहीं मिला।"]
             missing = [f"'{query}' से संबंधित डेटा उपलब्ध नहीं है या अनुमति प्रतिबंधित है।"]
-            suggested = ["महाराष्ट्र के शीर्ष 5 जिलों की रैंकिंग दिखाएं", "नासिक जिले का स्कोरकार्ड क्या है?"]
         else:
             found = ["No official records found within current scope or permissions."]
             missing = [f"Records supporting '{query}' are missing or restricted by role clearance."]
-            suggested = ["Show statewide district governance leaderboard", "Show profile for Thane MH-04"]
 
         return VerificationResult(
             abstained=True,
             abstention_reason="Empty Evidence Pack",
             what_was_found=found,
             what_is_missing=missing,
-            suggested_questions=suggested,
+            suggested_questions=list(safe_suggestions(language)),
             confidence="Low",
         )
 
@@ -486,14 +560,13 @@ class ClaimVerifier:
         found_entities = [it.entity for it in pack.items[:3]]
         found = [f"Retrieved {len(pack.items)} background records for: {', '.join(found_entities)}."]
         missing = gaps or ["Model could not construct verified claims from the evidence pack."]
-        suggested = ["Show statewide district governance leaderboard", "List active rumors and SLA tickets"]
 
         return VerificationResult(
             abstained=True,
             abstention_reason="No Verified Claims Generated",
             what_was_found=found,
             what_is_missing=missing,
-            suggested_questions=suggested,
+            suggested_questions=list(safe_suggestions(language)),
             confidence="Low",
         )
 
@@ -512,14 +585,13 @@ class ClaimVerifier:
             f"{unsupported_count} of {total_count} generated claims failed numerical or entity citation verification.",
             *(gaps or ["Missing specific grounding metrics for query context."])
         ]
-        suggested = ["Show statewide district governance leaderboard", "Compare Nashik and Ahilyanagar performance"]
 
         return VerificationResult(
             abstained=True,
             abstention_reason=f"High Failure Rate ({unsupported_count}/{total_count} claims ungrounded)",
             what_was_found=found,
             what_is_missing=missing,
-            suggested_questions=suggested,
+            suggested_questions=list(safe_suggestions(language)),
             confidence="Low",
             claims=claims or [],
             unsupported_count=unsupported_count,

@@ -210,8 +210,9 @@ class HermesOrchestrator:
         # 3c. Neo4j Node Sync (Idempotent merge)
         elif "neo4j" in p_lower or "graph" in p_lower or "sync" in p_lower:
             district_code = ctx.get("district_code") or "MH-12"
-            event_id = ctx.get("event_id") or "EVT-TEST-001"
-            claim_text = ctx.get("claim_text") or "Verified administrative announcement."
+            event_id, claim_text = ctx.get("event_id"), ctx.get("claim_text")
+            if not event_id or not claim_text:
+                raise ValueError("Graph sync needs an event_id and claim_text.")
             tool_called = "tool_sync_neo4j_nodes"
             tool_result = tool_sync_neo4j_nodes(
                 district_code=district_code,

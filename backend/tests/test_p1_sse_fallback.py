@@ -91,6 +91,25 @@ def test_topical_district_query_fuses_qdrant_search_while_pure_profile_stays_pro
     assert snippets[0]["district_code"] == "MH-20"
 
 
+def test_scoped_topical_profile_drops_snippets_mentioning_foreign_districts(monkeypatch):
+    from eureka.copilot import intent_router
+
+    monkeypatch.setattr(intent_router, "tool_district_profile", lambda *_: {"data": {"district_code": "MH-03"}})
+    snippets = [
+        {"district_code": "MH-03", "title": "Water supply", "snippet": "A Palghar water supply update."},
+        {"district_code": "MH-03", "title": "Water supply", "snippet": "The project also covers Thane (MH-04)."},
+        {"district_code": "MH-03", "title": "Thane project", "snippet": "Water supply review."},
+        {"district_code": "MH-04", "title": "Water supply", "snippet": "Water supply review."},
+    ]
+    monkeypatch.setattr(retrieval_tool, "tool_search_media_and_text", lambda *_: {"data": {"snippets": snippets}})
+    query = "Assess Jal Jeevan Mission drinking water supply grievances in Palghar (MH-03)."
+    collector = CopilotPrincipal(username="collector", role="District Collector", district_code="MH-03")
+    admin = CopilotPrincipal(username="admin", role="DG State Admin")
+
+    assert match_fast_path(query, collector)[2]["topical_snippets"] == snippets[:1]
+    assert match_fast_path(query, admin)[2]["topical_snippets"] == snippets
+
+
 @pytest.mark.asyncio
 async def test_memory_manager_skips_mem0_when_thesys_key_absent_or_mem0_missing(monkeypatch):
     settings = CopilotSettings(

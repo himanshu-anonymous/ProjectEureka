@@ -15,10 +15,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import create_engine, select, desc
 from sqlalchemy.orm import Session, sessionmaker
 
+from eureka.api.auth import get_current_user
 from eureka.core.config import get_settings
 from eureka.core.database import is_sqlite_fallback_allowed
 from eureka.models.base import Base
@@ -28,7 +29,13 @@ from eureka.services.transcription import get_transcription_provider
 logger = logging.getLogger("eureka.api.transcription")
 settings = get_settings()
 
-router = APIRouter(prefix="/api/v1/transcription", tags=["Live Audio-to-Text Transcription"])
+router = APIRouter(
+    prefix="/api/v1/transcription",
+    tags=["Live Audio-to-Text Transcription"],
+    dependencies=[Depends(get_current_user)],
+)
+
+MAX_AUDIO_BASE64_CHARS = 14_000_000  # about 10 MiB decoded
 
 # Database Resolution
 _target_engine = None
@@ -90,7 +97,7 @@ class TranscribeChunkRequest(BaseModel):
     start_time: float = 0.0
     duration: float = 12.0
     mime_type: str = "audio/mp3"
-    audio_base64: Optional[str] = None
+    audio_base64: Optional[str] = Field(default=None, max_length=MAX_AUDIO_BASE64_CHARS)
 
 
 @router.post("/chunk")
@@ -116,22 +123,25 @@ async def transcribe_audio_chunk(
         duration=req.duration,
     )
 
-    # Persist into database
-    seg_id = f"TRN-{int(req.start_time)}-{uuid.uuid4().hex[:6]}"
-    segment = TranscriptSegment(
-        id=seg_id,
-        stream_id=req.stream_id,
-        start_time=result["start_time"],
-        end_time=result["end_time"],
-        text=result["text"],
-        language=result["language"],
-        provider=result["provider"],
-        model=result["model"],
-        machine_generated=True,
-        created_at=datetime.now(timezone.utc),
-    )
-    db.add(segment)
-    db.commit()
+    # Demo text is scripted, so saving it would let it be cited as evidence.
+    seg_id = None
+    if "demo" not in result["provider"]:
+        seg_id = f"TRN-{int(req.start_time)}-{uuid.uuid4().hex[:6]}"
+        db.add(
+            TranscriptSegment(
+                id=seg_id,
+                stream_id=req.stream_id,
+                start_time=result["start_time"],
+                end_time=result["end_time"],
+                text=result["text"],
+                language=result["language"],
+                provider=result["provider"],
+                model=result["model"],
+                machine_generated=True,
+                created_at=datetime.now(timezone.utc),
+            )
+        )
+        db.commit()
 
     return {
         "status": "success",
@@ -185,7 +195,6 @@ async def stream_live_transcription(
     async def event_generator():
         current_time = 0.0
         duration = 12.0
-        _, session_factory = get_engine()
 
         while True:
             result = await provider.transcribe_chunk(
@@ -194,28 +203,6 @@ async def stream_live_transcription(
                 start_time=current_time,
                 duration=duration,
             )
-
-            # Persist to database in background
-            try:
-                db = session_factory()
-                seg_id = f"TRN-{int(current_time)}-{uuid.uuid4().hex[:6]}"
-                segment = TranscriptSegment(
-                    id=seg_id,
-                    stream_id=channel,
-                    start_time=result["start_time"],
-                    end_time=result["end_time"],
-                    text=result["text"],
-                    language=result["language"],
-                    provider=result["provider"],
-                    model=result["model"],
-                    machine_generated=True,
-                    created_at=datetime.now(timezone.utc),
-                )
-                db.add(segment)
-                db.commit()
-                db.close()
-            except Exception as exc:
-                logger.debug(f"Segment persistence notice: {exc}")
 
             payload = {
                 "channel": channel,

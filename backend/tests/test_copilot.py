@@ -199,19 +199,62 @@ def test_rbac_division_head_scoping():
     assert res_nagpur.get("error") == "PERMISSION_DENIED"
 
 
+@pytest.mark.parametrize(
+    "role,code,requested",
+    [("DIO Desk", "MH-14", "MH-14"), ("District Collector", "MH-25", None)],
+    ids=["Q100-SD-08", "Q100-SR-14"],
+)
+def test_empty_rumor_queue_preserves_authorized_district(role, code, requested):
+    from eureka.copilot.evidence import build_evidence_pack_from_tool_data
+
+    officer = CopilotPrincipal(username="queue_test", role=role, district_code=code)
+    with patch("eureka.copilot.tools.sync_db_context") as db:
+        db.return_value.__enter__.return_value.execute.return_value.all.return_value = []
+        result = tool_active_rumors(officer, ActiveRumorsArgs(district_code=requested))
+
+    view = ViewSpecBuilder.build_from_tool_result("active_rumors", result)
+    pack = build_evidence_pack_from_tool_data("active_rumors", result, scope=role)
+    assert view.district_code == code
+    assert code in view.to_openui_lang()
+    assert len(pack.items) == 1
+    count = pack.items[0]
+    assert (count.entity, count.metric, count.value) == (code, "active_tickets_count", 0)
+    assert count.source_table == "fact_check_tickets"
+
+
 def test_rbac_active_rumors_scoping():
     """Collector querying active rumors only receives rumors for their district."""
-    palghar_collector = CopilotPrincipal(
-        username="collector_palghar",
-        role="District Collector",
-        district_code="MH-18",
-        division="Konkan",
+    from datetime import datetime, timezone
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from eureka.models.orm import CanonicalEvent, FactCheckTicket
+
+    engine = create_engine("sqlite://")
+    CanonicalEvent.__table__.create(engine)
+    FactCheckTicket.__table__.create(engine)
+    now = datetime.now(timezone.utc)
+    with Session(engine) as session:
+        for code in ("MH-03", "MH-07"):
+            event = CanonicalEvent(
+                title=code, summary=code, district_code=code,
+                first_detected_at=now, last_updated_at=now,
+            )
+            session.add(FactCheckTicket(
+                canonical_event=event, claim_text=code, event_timestamp=now, status="OPEN"
+            ))
+        session.commit()
+
+    collector = CopilotPrincipal(
+        username="collector_palghar", role="District Collector",
+        district_code="MH-03", division="Konkan",
     )
-    
-    res = tool_active_rumors(palghar_collector, ActiveRumorsArgs(district_code="MH-18"))
-    assert res["source_status"] in ("live", "demo")
-    for r in res["data"].get("rumors", []):
-        assert r["district_code"] == "MH-18"
+    with patch("eureka.copilot.tools.sync_db_context", side_effect=lambda: Session(engine)):
+        for requested in (None, "MH-03"):
+            result = tool_active_rumors(collector, ActiveRumorsArgs(district_code=requested))
+            assert result["source_status"] == "live"
+            assert [t["district_code"] for t in result["data"]["tickets"]] == ["MH-03"]
+        denied = tool_active_rumors(collector, ActiveRumorsArgs(district_code="MH-07"))
+        assert denied["error"] == "PERMISSION_DENIED"
 
 
 # ============================================================================
@@ -542,7 +585,7 @@ def test_pie_chart_validation_with_number_grounding():
     assert is_valid is True, f"Validation failed unexpectedly: {errors}"
 
 
-def test_fast_path_and_viewspec_pie_intent():
+def test_fast_path_and_viewspec_pie_intent(scored_districts):
     """Fast-path query with 'pie chart' sets view=pie and produces a PieChart component in ViewSpec."""
     from eureka.copilot.intent_router import match_fast_path
     from eureka.copilot.tools import CopilotPrincipal
@@ -786,7 +829,7 @@ def test_role_scoping_holds():
     assert verify_district_authorization(div_head_konkan, "MH-12") is None
 
 
-def test_visual_graphs_all_tools_and_routes():
+def test_visual_graphs_all_tools_and_routes(monkeypatch, scored_districts):
     """Verify trend, compare_districts, division_rollup, neighbors, forecast, and district_profile emit visual OpenUI charts."""
     from eureka.copilot.intent_router import match_fast_path
     from eureka.copilot.tools import CopilotPrincipal
@@ -795,6 +838,10 @@ def test_visual_graphs_all_tools_and_routes():
     principal = CopilotPrincipal(username="dg_admin", role="DG State Admin")
 
     # 1. Trend query -> tool_trend + LineChart with non-zero values
+    monkeypatch.setattr(
+        "eureka.copilot.tools._daily_event_series",
+        lambda *_: [{"day": "2026-01-01", "events": 3, "mean_sentiment": 0.4}],
+    )
     t_match = match_fast_path("Show trend of Thane governance", principal)
     assert t_match is not None and t_match[0] == "trend"
     t_vspec = ViewSpecBuilder.build_from_tool_result(*t_match[::2])

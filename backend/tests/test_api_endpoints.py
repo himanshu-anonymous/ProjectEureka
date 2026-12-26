@@ -14,6 +14,10 @@ def client():
     return TestClient(app)
 
 
+def _bearer(role, **claims):
+    return {"Authorization": f"Bearer {create_access_token(username='test', role=role, **claims)}"}
+
+
 def test_health_endpoint(client):
     response = client.get("/api/v1/health")
     assert response.status_code == 200
@@ -237,7 +241,7 @@ def test_district_performance_report_endpoint(client):
         if session.query(MediaEvent).count() == 0:
             seed_database(limit_rows=1000, chunk_size=1000)
 
-    response = client.get("/api/v1/reports/district-performance")
+    response = client.get("/api/v1/reports/district-performance", headers=_bearer(UserRole.DG_STATE_ADMIN))
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "success"
@@ -260,7 +264,10 @@ def test_jobs_trigger_ingestion_endpoint(client, monkeypatch):
     mock_delay = MagicMock(return_value=MagicMock(id="mock-celery-task-id"))
     monkeypatch.setattr(ingestion_tasks.process_ingestion_chunk, "delay", mock_delay)
 
-    response = client.post("/api/v1/jobs/trigger-ingestion?chunk_size=10000&max_chunks=1")
+    response = client.post(
+        "/api/v1/jobs/trigger-ingestion?chunk_size=10000&max_chunks=1",
+        headers=_bearer(UserRole.DG_STATE_ADMIN),
+    )
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "accepted"

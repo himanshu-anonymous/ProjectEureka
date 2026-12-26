@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { INITIAL_QUEUE_ITEMS } from '@/data/newsQueueData';
 import { getDistrictName } from '@/lib/dataLocalization';
@@ -30,7 +32,6 @@ export const BreakingNewsTicker: React.FC<BreakingNewsTickerProps> = ({
   const {
     language,
     selectedDistrictId,
-    setToast,
     isBigScreen,
     toggleBigScreen,
   } = useDashboardStore();
@@ -103,13 +104,7 @@ export const BreakingNewsTicker: React.FC<BreakingNewsTickerProps> = ({
             </span>
           </div>
 
-          {/* Integrated Power BI Radial / Circle Chart (Citizen Sentiment Index) */}
-          <div className="hidden xl:flex items-center gap-1.5 pl-2 border-l border-red-500/60 shrink-0 text-[10px]">
-            <span className="font-bold text-white font-mono leading-none">74.2%</span>
-            <span className="text-[8.5px] font-bold text-emerald-300 bg-red-950/70 px-1.5 py-0.2 rounded border border-emerald-400/40 leading-none">
-              ▲ +2.4%
-            </span>
-          </div>
+          <SampleDataBadge className="!bg-white !text-amber-700" />
         </div>
 
         {/* 2. Center: Continuous Steady Marquee Scroll (Speed Remains Constant At All Times) */}
@@ -145,7 +140,7 @@ export const BreakingNewsTicker: React.FC<BreakingNewsTickerProps> = ({
                     >
                       {isCritical
                         ? language === 'mr' ? 'तातडीचे' : 'URGENT'
-                        : language === 'mr' ? 'अधिकृत' : 'OFFICIAL'}
+                        : language === 'mr' ? 'नमुना' : 'SAMPLE'}
                     </span>
 
                     <span className="font-bold text-[9px] sm:text-[9.5px] bg-red-950 text-amber-300 px-1.5 py-0.5 rounded font-mono shrink-0 border border-red-500/50 leading-tight">
@@ -211,22 +206,10 @@ export const BreakingNewsTicker: React.FC<BreakingNewsTickerProps> = ({
           </div>
 
           {/* Quick Export Telemetry Report Button */}
-          <button
-            type="button"
-            onClick={() => {
-              setToast({
-                type: 'success',
-                message: language === 'mr'
-                  ? 'माहिती अहवाल यशस्वीरित्या निर्यात केला.'
-                  : 'Telemetry operations report exported successfully (CSV/PDF).',
-              });
-            }}
-            className="hidden md:flex items-center gap-1 h-6.5 sm:h-7 px-2 rounded-md bg-red-950/80 hover:bg-red-900 text-white text-[10px] sm:text-[10.5px] font-semibold border border-red-500/60 transition-colors cursor-pointer shadow-2xs active:scale-[0.98]"
-            title={language === 'mr' ? 'माहिती अहवाल निर्यात करा' : 'Export Telemetry Report'}
-          >
+          <NotConnectedButton className="hidden md:flex items-center gap-1 h-6.5 sm:h-7 px-2 rounded-md bg-red-950/80 hover:bg-red-900 text-white text-[10px] sm:text-[10.5px] font-semibold border border-red-500/60 transition-colors shadow-2xs active:scale-[0.98]">
             <ArrowDownTrayIcon className="w-3 h-3 text-white shrink-0" />
             <span className="hidden lg:inline">{language === 'mr' ? 'अहवाल निर्यात' : 'Export'}</span>
-          </button>
+          </NotConnectedButton>
 
           {/* War Room Big Screen Cockpit Button */}
           <button
@@ -260,7 +243,7 @@ export const BreakingNewsTicker: React.FC<BreakingNewsTickerProps> = ({
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
                 <h4 className="font-bold text-sm tracking-tight text-white">
-                  {language === 'mr' ? 'थेट शासकीय वार्तापत्र तपशील' : 'DGIPR Live Wire Dispatch'}
+                  {language === 'mr' ? 'नमुना वार्तापत्र तपशील' : 'Sample dispatch'}
                 </h4>
               </div>
               <button
@@ -283,7 +266,7 @@ export const BreakingNewsTicker: React.FC<BreakingNewsTickerProps> = ({
                   {selectedArticle.timestamp || 'Just now'} • {selectedArticle.district}
                 </span>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  {selectedArticle.verification || 'Verified Official'}
+                  {language === 'mr' ? 'नमुना' : 'Sample'}
                 </span>
               </div>
 

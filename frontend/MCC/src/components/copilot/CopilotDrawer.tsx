@@ -2,6 +2,12 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import {
+  deleteCopilotMemory,
+  getCopilotMemory,
+  openCopilotQueryStream,
+  sendCopilotFeedback,
+} from '@/api/endpoints';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import {
   Stack,
@@ -168,7 +174,7 @@ const renderFormattedInlineText = (
 };
 
 export const CopilotDrawer: React.FC = () => {
-  const { authToken, userRole, currentUser, copilotOpen, setCopilotOpen } = useDashboardStore();
+  const { authToken, userRole, currentUser, copilotOpen, setCopilotOpen, setToast, language } = useDashboardStore();
   const isOpen = copilotOpen;
   const setIsOpen = setCopilotOpen;
 
@@ -213,7 +219,7 @@ export const CopilotDrawer: React.FC = () => {
       tool: `Evidence [${id}] · ${evItem?.source_table || 'Grounded DGIPR Record'}`,
       data: evItem?.data || evItem || { evidence_id: id },
       sourceUrl: evItem?.source_url,
-      sourceStatus: evItem?.source_status || msg?.sourceStatus || 'live',
+      sourceStatus: evItem?.source_status || msg?.sourceStatus || 'unavailable',
       asOf: evItem?.as_of || msg?.asOf,
     });
   };
@@ -250,14 +256,8 @@ export const CopilotDrawer: React.FC = () => {
   const fetchMemories = async () => {
     try {
       const token = getEffectiveToken();
-      const res = await fetch('/api/v1/copilot/memory', {
-        credentials: 'same-origin',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setPreferences(data.preferences || []);
-      }
+      const data = await getCopilotMemory(token);
+      setPreferences(data.preferences || []);
     } catch {
       // Memory failure is fail-open
     }
@@ -266,16 +266,16 @@ export const CopilotDrawer: React.FC = () => {
   const handleForgetMe = async () => {
     try {
       const token = getEffectiveToken();
-      const res = await fetch('/api/v1/copilot/memory', {
-        method: 'DELETE',
-        credentials: 'same-origin',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (res.ok) {
-        setPreferences([]);
-      }
+      await deleteCopilotMemory(token);
+      setPreferences([]);
     } catch {
-      // Fail-open
+      setToast({
+        type: 'error',
+        message:
+          language === 'mr'
+            ? 'तुमची जतन केलेली माहिती हटवता आली नाही. कृपया पुन्हा प्रयत्न करा.'
+            : 'Your saved preferences were not deleted. Please try again.',
+      });
     }
   };
 
@@ -298,15 +298,7 @@ export const CopilotDrawer: React.FC = () => {
 
     try {
       const token = getEffectiveToken();
-      const response = await fetch('/api/v1/copilot/query', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ query: q }),
-      });
+      const response = await openCopilotQueryStream(q, token);
 
       if (!response.ok) {
         throw new Error(`Copilot query failed (HTTP ${response.status})`);
@@ -318,6 +310,7 @@ export const CopilotDrawer: React.FC = () => {
       const decoder = new TextDecoder();
       let buffer = '';
       let eventType = 'message';
+      let isComplete = false;
 
       const processSseLine = (rawLine: string) => {
         const line = rawLine.replace(/\r$/, '');
@@ -359,13 +352,14 @@ export const CopilotDrawer: React.FC = () => {
               )
             );
           } else if (eventType === 'done') {
+            isComplete = true;
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantMsgId
                   ? {
                       ...m,
                       runId: payload.run_id,
-                      sourceStatus: payload.source_status || 'live',
+                      sourceStatus: payload.source_status || 'unavailable',
                       asOf: payload.as_of,
                       fallback: payload.fallback,
                       engine: payload.engine,
@@ -409,43 +403,17 @@ export const CopilotDrawer: React.FC = () => {
           processSseLine(line);
         }
       }
-    } catch (err: any) {
+
+      if (!isComplete) throw new Error('Copilot answer ended early');
+    } catch {
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantMsgId
             ? {
                 ...m,
                 content:
-                  '<Callout type="warning" message="Service communication interrupted. Displaying unverified offline/demo fallback data." />\n\n<KpiCard title="Statewide Governance" value="88.4" unit="%" status="positive" caption="Composite Baseline" />\n\n<KpiCard title="Total Districts" value="36" unit="Districts" status="positive" caption="All Districts Reporting" />',
-                sourceStatus: 'demo',
-                fallback: true,
-                viewSpec: {
-                  version: '1.0',
-                  title: 'Statewide Resilience Summary',
-                  components: [
-                    {
-                      component: 'Callout',
-                      type: 'warning',
-                      message: 'Service communication interrupted. Displaying unverified offline/demo fallback data.',
-                    },
-                    {
-                      component: 'KpiCard',
-                      title: 'Statewide Governance',
-                      value: '88.4',
-                      unit: '%',
-                      status: 'positive',
-                      caption: 'Composite Baseline',
-                    },
-                    {
-                      component: 'KpiCard',
-                      title: 'Total Districts',
-                      value: '36',
-                      unit: 'Districts',
-                      status: 'positive',
-                      caption: 'All Districts Reporting',
-                    },
-                  ],
-                },
+                  'Nirdeshak could not answer because the data service is unavailable. Please try again later.\n\nडेटा सेवा उपलब्ध नसल्यामुळे निर्देशक उत्तर देऊ शकला नाही. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा.',
+                sourceStatus: 'unavailable',
               }
             : m
         )
@@ -459,23 +427,21 @@ export const CopilotDrawer: React.FC = () => {
 
   const handleFeedback = async (runId: string | undefined, rating: 'up' | 'down') => {
     if (!runId) return;
-    setFeedbackGiven((prev) => ({ ...prev, [runId]: rating }));
     try {
       const token = getEffectiveToken();
-      await fetch('/api/v1/copilot/feedback', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
+      await sendCopilotFeedback(
+        {
           run_id: runId,
           rating: rating === 'up' ? 'thumbs_up' : 'thumbs_down',
-        }),
-      });
+        },
+        token
+      );
+      setFeedbackGiven((prev) => ({ ...prev, [runId]: rating }));
     } catch {
-      // Fail-open
+      setToast({
+        type: 'error',
+        message: language === 'mr' ? 'तुमचा अभिप्राय जतन झाला नाही.' : 'Your feedback was not saved.',
+      });
     }
   };
 
@@ -772,7 +738,7 @@ export const CopilotDrawer: React.FC = () => {
         {/* Source and Status Badges */}
         <div className="flex items-center justify-between border-b border-slate-100 pb-2">
           <div className="flex items-center gap-2">
-            <span
+            {msg.sourceStatus && <span
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
                 msg.sourceStatus === 'live'
                   ? 'bg-emerald-100 text-emerald-800'
@@ -784,8 +750,8 @@ export const CopilotDrawer: React.FC = () => {
                   msg.sourceStatus === 'live' ? 'bg-emerald-600' : 'bg-amber-600'
                 }`}
               />
-              {msg.sourceStatus || 'LIVE'} DATA
-            </span>
+              {msg.sourceStatus} DATA
+            </span>}
             {msg.fallback && (
               <span className="bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded text-[10px] font-semibold">
                 Deterministic OpenUI
@@ -813,7 +779,7 @@ export const CopilotDrawer: React.FC = () => {
             <MaterialIcon name="warning" size="xs" className="text-amber-700 shrink-0" />
             <span>
               {msg.sourceStatus === 'unavailable'
-                ? 'Nirdeshak Copilot is disabled or forbidden on the connected FastAPI backend (HTTP 403). Live Copilot responses are unavailable.'
+                ? 'Live data is unavailable for this request.'
                 : 'Backend telemetry offline or unreachable. Displaying unverified fallback/demo data — not live FastAPI backend records.'}
             </span>
           </div>

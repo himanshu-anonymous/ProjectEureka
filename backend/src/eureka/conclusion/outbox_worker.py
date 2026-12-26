@@ -6,8 +6,10 @@ and executes idempotent parameterized MERGE statements in Neo4j.
 """
 
 import logging
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+from neo4j.exceptions import AuthError, Neo4jError, ServiceUnavailable, SessionExpired
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -20,6 +22,27 @@ from eureka.models.entities import OutboxEvent
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+_EVENT_PROPERTIES = (
+    "title",
+    "summary",
+    "status",
+    "verification_status",
+    "primary_language",
+    "sentiment_label",
+    "sentiment_score",
+    "first_detected_at",
+    "last_updated_at",
+)
+
+_outage_delay = 0.0
+_resume_at = 0.0
+
+
+def _is_outage(exc: Exception) -> bool:
+    if isinstance(exc, (ServiceUnavailable, SessionExpired, AuthError)):
+        return True
+    return isinstance(exc, Neo4jError) and str(exc.code).endswith(".DatabaseUnavailable")
 
 
 class Neo4jOutboxProjector:
@@ -65,23 +88,24 @@ class Neo4jOutboxProjector:
         """Merge CanonicalEvent node and spatio-temporal relationships (AFFECTS, RELATES_TO)."""
         cypher = """
         MERGE (e:CanonicalEvent {id: $id})
-        SET e.title = $title,
-            e.summary = $summary,
-            e.status = $status,
-            e.verification_status = $verification_status,
-            e.primary_language = $primary_language,
-            e.first_detected_at = $first_detected_at,
-            e.last_updated_at = $last_updated_at
+        ON CREATE SET e += $defaults
+        SET e += $properties
         """
+        now = datetime.now(timezone.utc).isoformat()
         params = {
             "id": event_id,
-            "title": payload.get("title", ""),
-            "summary": payload.get("summary", ""),
-            "status": payload.get("status", "pending_review"),
-            "verification_status": payload.get("verification_status", "UNVERIFIED"),
-            "primary_language": payload.get("primary_language", "mr"),
-            "first_detected_at": payload.get("first_detected_at", datetime.now(timezone.utc).isoformat()),
-            "last_updated_at": payload.get("last_updated_at", datetime.now(timezone.utc).isoformat()),
+            "defaults": {
+                "title": "",
+                "summary": "",
+                "status": "pending_review",
+                "verification_status": "UNVERIFIED",
+                "primary_language": "mr",
+                "first_detected_at": now,
+                "last_updated_at": now,
+            },
+            "properties": {
+                key: payload[key] for key in _EVENT_PROPERTIES if payload.get(key) is not None
+            },
         }
         self.driver_service.run_query(cypher, params)
 
@@ -239,6 +263,10 @@ class Neo4jOutboxProjector:
 
 def process_pending_outbox_batch(batch_size: Optional[int] = None) -> int:
     """Fetch pending outbox events using FOR UPDATE SKIP LOCKED and project them to Neo4j."""
+    global _outage_delay, _resume_at
+    if time.monotonic() < _resume_at:
+        return 0
+
     limit = batch_size or settings.OUTBOX_BATCH_SIZE
     projector = Neo4jOutboxProjector()
     processed_count = 0
@@ -264,7 +292,16 @@ def process_pending_outbox_batch(batch_size: Optional[int] = None) -> int:
                 event.processed_at = datetime.now(timezone.utc)
                 event.last_error = None
                 processed_count += 1
+                _outage_delay = 0.0
             except Exception as exc:
+                if _is_outage(exc):
+                    _outage_delay = min(
+                        max(_outage_delay * 2, settings.OUTBOX_POLL_INTERVAL_SECONDS),
+                        settings.OUTBOX_OUTAGE_MAX_BACKOFF_SECONDS,
+                    )
+                    _resume_at = time.monotonic() + _outage_delay
+                    logger.warning("Neo4j unavailable; outbox paused for %.0fs: %s", _outage_delay, exc)
+                    break
                 event.retry_count += 1
                 event.last_error = str(exc)
                 if event.retry_count >= settings.OUTBOX_MAX_RETRIES:

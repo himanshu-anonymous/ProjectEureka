@@ -91,7 +91,8 @@ def test_live_dataset_labels_only_observed_subsequent_bucket():
     np.testing.assert_array_equal(first.x[0, 0], np.array([1.0, 2.0], dtype=np.float32))
     assert first.y[0, 0] == 3.0
     assert first.y[0, 1] == 1.0
-    assert first.x[0, 1, 0] == 0.0
+    # The events score 0.6; the snapshot column of the same name is evidence grounding.
+    assert first.x[0, 1, 0] == pytest.approx(0.6)
     engine.dispose()
 
 

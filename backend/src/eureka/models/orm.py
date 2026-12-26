@@ -13,6 +13,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    false,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -152,6 +153,9 @@ class CanonicalEvent(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     source_links: Mapped[List["EventSourceLink"]] = relationship("EventSourceLink", back_populates="canonical_event", cascade="all, delete-orphan")
     fact_check_tickets: Mapped[List["FactCheckTicket"]] = relationship("FactCheckTicket", back_populates="canonical_event", cascade="all, delete-orphan")
     binding_decisions: Mapped[List["BindingDecision"]] = relationship("BindingDecision", back_populates="canonical_event")
+
+
+MAHASAMVAD_BINDING = "source-approved:mahasamvad"
 
 
 class EventSourceLink(Base, UUIDPrimaryKeyMixin):
@@ -671,6 +675,9 @@ class WebAuthnCredential(Base):
     sign_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     transports: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     label: Mapped[Optional[str]] = mapped_column(String(255), default="Face ID / Windows Hello", nullable=True)
+    registered_signed_in: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
     )

@@ -35,22 +35,23 @@ export interface DirectSourceBadge {
 
 export interface DistrictData {
   id: string;
-  rank: number;
+  // null means the backend reported no value
+  rank: number | null;
   name: string;
   nameMr?: string;
   division: string;
-  releases: number;
+  releases: number | null;
   avgTAT?: number; // in minutes
-  sentiment: number; // percentage
+  sentiment: number | null; // percentage
   sentimentChannels?: SentimentChannelBreakdown;
-  crisisSLA: number; // percentage
-  cpi: number; // 0 - 100
+  crisisSLA: number | null; // percentage
+  cpi: number | null; // 0 - 100
   // Score decomposition specifics
-  volumeScore: number;
+  volumeScore: number | null;
   tatScore?: number;
-  sentimentScore: number;
-  crisisScore: number;
-  dioActive: boolean;
+  sentimentScore: number | null;
+  crisisScore: number | null;
+  dioActive?: boolean;
   // Key Result Area (KRA) In-Charge details
   collectorName?: string;
   collectorNameMr?: string;
@@ -62,6 +63,10 @@ export interface DistrictData {
   kraResponsibilities?: string[];
   kraResponsibilitiesMr?: string[];
 }
+
+/** Sample districts always carry every figure; live ones may not. */
+export type SampleDistrictData = DistrictData &
+  Record<'rank' | 'releases' | 'sentiment' | 'crisisSLA' | 'cpi' | 'volumeScore' | 'sentimentScore' | 'crisisScore', number>;
 
 export interface IncidentPeopleAffected {
   injured: number;
@@ -543,8 +548,8 @@ export interface StgnnDistrictRiskItem {
   division: string;
   risk_score: number;
   risk_level: StgnnRiskLevel;
-  forecasted_volume_6h: number;
-  forecasted_rumors_6h: number;
+  forecasted_volume_6h: number | null;
+  forecasted_rumors_6h: number | null;
   spread_velocity?: string;
   predicted_contagion_districts?: string[];
 }

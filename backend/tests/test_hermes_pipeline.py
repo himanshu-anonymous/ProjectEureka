@@ -400,8 +400,10 @@ def test_hermes_router_dm_queue_endpoint(client):
 
 def test_hermes_router_translate_endpoint(client):
     """Test POST /api/v1/hermes/translate."""
+    headers = {"Authorization": f"Bearer {create_access_token(username='dg_admin', role=UserRole.DG_STATE_ADMIN)}"}
     res = client.post(
         "/api/v1/hermes/translate",
+        headers=headers,
         json={"text": "लासलगाव कांदा लिलाव नियमित वेळेनुसार पार पडले."},
     )
     assert res.status_code == 200
@@ -439,7 +441,7 @@ def test_hermes_dossier_endpoint(client):
     assert res.status_code == 200
     assert "dossier_id" in res.json()
 
-    res_stats = client.get("/api/v1/hermes/stats")
+    res_stats = client.get("/api/v1/hermes/stats", headers=headers)
     assert res_stats.status_code == 200
     assert "statewide_sla_compliance_rate" in res_stats.json()
 
@@ -475,7 +477,8 @@ def test_tool_query_all_36_districts_direct():
 
 def test_hermes_router_districts_endpoint(client):
     """Test GET /api/v1/hermes/districts endpoint."""
-    res = client.get("/api/v1/hermes/districts")
+    headers = {"Authorization": f"Bearer {create_access_token(username='dg_admin', role=UserRole.DG_STATE_ADMIN)}"}
+    res = client.get("/api/v1/hermes/districts", headers=headers)
     assert res.status_code == 200
     data = res.json()
     assert data["status"] == "success"

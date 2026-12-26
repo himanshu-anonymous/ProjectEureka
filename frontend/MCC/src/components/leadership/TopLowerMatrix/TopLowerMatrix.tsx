@@ -3,45 +3,28 @@
 import React, { useMemo, useState } from 'react';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { useTranslation } from '@/lib/translations';
+import type { DistrictData } from '@/types/dashboard';
 import { ArrowTrendingUpIcon, ArrowTrendingDownIcon } from '@heroicons/react/20/solid';
 import {
   getDistrictName,
   getDivisionName,
-  getLocalizedCategory,
-  getLocalizedStatus,
 } from '@/lib/dataLocalization';
+import { EmptyFeed } from '@/components/shared/EmptyFeed';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { TopLowerMatrixSkeleton } from '@/components/skeletons/TopLowerMatrixSkeleton';
 
 interface MatrixRow {
   id: string;
-  rank: number;
+  rank: number | null;
   name: string;
   division: string;
-  event: number;
-  category: string;
   extreme: 'Top High' | 'Lower Band';
   metricPercent: number;
   cpi: number;
 }
 
-const DISTRICT_CATEGORIES: Record<string, string> = {
-  pune: 'Agrarian Relief',
-  nagpur: 'Metro Phase II',
-  thane: 'Coastal Security',
-  nashik: 'Kumbh Prep',
-  'chhatrapati-sambhajinagar': 'Water Grid',
-  mumbai: 'Urban Transit',
-  kolhapur: 'Sugar MSP',
-  amravati: 'Cotton Textile',
-  gadchiroli: 'Tribal Outreach',
-  nandurbar: 'Health Camp',
-  sindhudurg: 'Tourism Alert',
-  bhandara: 'Paddy MSP',
-  washim: 'Road Works',
-};
-
 export const TopLowerMatrix: React.FC = () => {
-  const { districts, selectedDivision, selectedDistrictId, setSelectedDistrictId, language, isLoadingData } =
+  const { districts, districtsSource, selectedDivision, selectedDistrictId, setSelectedDistrictId, language, isLoadingData } =
     useDashboardStore();
   const t = useTranslation(language);
   const [filterMode, setFilterMode] = useState<'all' | 'top' | 'lower'>('all');
@@ -50,8 +33,10 @@ export const TopLowerMatrix: React.FC = () => {
   const matrixData: MatrixRow[] = useMemo(() => {
     // 1. Filter by selected division if not "All Maharashtra"
     const pool = districts.filter(
-      (d) => selectedDivision === 'All Maharashtra' || d.division === selectedDivision
+      (d): d is DistrictData & { cpi: number } =>
+        d.cpi !== null && (selectedDivision === 'All Maharashtra' || d.division === selectedDivision)
     );
+    if (pool.length < 2) return [];
 
     // Sort pool by CPI descending
     const sorted = [...pool].sort((a, b) => b.cpi - a.cpi);
@@ -66,8 +51,6 @@ export const TopLowerMatrix: React.FC = () => {
       rank: d.rank,
       name: d.name,
       division: d.division,
-      event: d.releases * (extreme === 'Top High' ? 3 : 2) + Math.round(d.cpi * (extreme === 'Top High' ? 1.5 : 0.8)),
-      category: DISTRICT_CATEGORIES[d.id] || (extreme === 'Top High' ? 'District Dev' : 'Field Welfare'),
       extreme,
       metricPercent: Math.round(d.cpi),
       cpi: d.cpi,
@@ -85,9 +68,6 @@ export const TopLowerMatrix: React.FC = () => {
     return true;
   });
 
-  const minEvent = Math.min(...matrixData.map((r) => r.event));
-  const maxEvent = Math.max(...matrixData.map((r) => r.event));
-
   if (isLoadingData) {
     return <TopLowerMatrixSkeleton />;
   }
@@ -100,6 +80,7 @@ export const TopLowerMatrix: React.FC = () => {
           <h3 className="text-xs sm:text-sm font-bold text-gov-primary tracking-tight">
             {t.leadership.matrixTitle}
           </h3>
+          {districtsSource === 'demo' && <SampleDataBadge />}
           {selectedDivision !== 'All Maharashtra' && (
             <span className="text-[10px] font-mono border-l-2 border-gov-blue pl-1.5 text-gov-blue font-semibold whitespace-nowrap">
               {language === 'mr' ? getDivisionName(selectedDivision, 'mr') : selectedDivision}
@@ -146,10 +127,9 @@ export const TopLowerMatrix: React.FC = () => {
         <div className="overflow-x-auto -mx-1 px-1 border border-slate-200/90 rounded-lg shadow-2xs flex-1 min-h-0 overflow-y-auto scrollbar-thin">
           <table className="w-full text-left text-xs table-fixed">
             <colgroup>
-              <col className="w-[32%]" />
-              <col className="w-[22%]" />
-              <col className="w-[26%]" />
-              <col className="w-[20%]" />
+              <col className="w-[50%]" />
+              <col className="w-[27%]" />
+              <col className="w-[23%]" />
             </colgroup>
             <thead className="bg-slate-50 text-gov-primary font-bold border-b border-slate-200 text-xs sticky top-0 z-10">
               <tr>
@@ -166,13 +146,6 @@ export const TopLowerMatrix: React.FC = () => {
                   title={language === 'mr' ? 'सक्रियता व सीपीआय' : 'Activity & CPI'}
                 >
                   {language === 'mr' ? 'सीपीआय' : 'CPI'}
-                </th>
-                <th
-                  style={{ padding: '6px 4px' }}
-                  className="py-3 px-3 text-[11px] sm:text-xs font-bold text-slate-800 truncate"
-                  title={language === 'mr' ? 'प्रमुख क्षेत्र' : 'Focus Category'}
-                >
-                  {language === 'mr' ? 'क्षेत्र' : 'Focus'}
                 </th>
                 <th
                   style={{ padding: '6px 4px' }}
@@ -208,9 +181,11 @@ export const TopLowerMatrix: React.FC = () => {
                   >
                     <td style={{ padding: '6px 4px' }} className="truncate" title={`${row.name} (${row.division})`}>
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-mono text-xs text-slate-400 font-bold shrink-0">
-                          #{row.rank}
-                        </span>
+                        {row.rank !== null && (
+                          <span className="font-mono text-xs text-slate-400 font-bold shrink-0">
+                            #{row.rank}
+                          </span>
+                        )}
                         <span className="font-bold text-slate-900 text-xs sm:text-[13px] block leading-tight truncate">
                           {language === 'mr' ? getDistrictName(row.name, 'mr') : row.name}
                         </span>
@@ -231,12 +206,6 @@ export const TopLowerMatrix: React.FC = () => {
                           {row.cpi}
                         </span>
                       </div>
-                    </td>
-
-                    <td style={{ padding: '4px 4px' }} className="truncate" title={getLocalizedCategory(row.category, language)}>
-                      <span className="text-[11px] font-medium text-slate-700 truncate block">
-                        {getLocalizedCategory(row.category, language)}
-                      </span>
                     </td>
 
                     <td style={{ padding: '4px 4px' }} className="text-right truncate">
@@ -260,6 +229,7 @@ export const TopLowerMatrix: React.FC = () => {
               })}
             </tbody>
           </table>
+          {matrixData.length === 0 && <EmptyFeed source={districtsSource} />}
         </div>
       </div>
     </div>

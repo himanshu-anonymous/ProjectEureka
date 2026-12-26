@@ -1,17 +1,22 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React from 'react';
 import {
   BellAlertIcon,
   ArrowPathIcon,
   LockClosedIcon,
-  ExclamationTriangleIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
 } from '@heroicons/react/20/solid';
-import { useDashboardStore } from '@/stores/dashboardStore';
-import { fetchActiveAlerts, resolveUserDistrictScope } from '@/lib/liveEndpoints';
-import type { ActiveAlertItem, ActiveAlertsResponse } from '@/types/dashboard';
+import { fetchActiveAlerts } from '@/lib/liveEndpoints';
+import { useAsyncData } from '@/hooks/useAsyncData';
+import { useDistrictScope } from '@/hooks/useDistrictScope';
+import { Card, CardHeader } from '@/components/ui/Card';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { DataStateView } from '@/components/ui/DataStateView';
+import { formatDateTime } from '@/utils/formatters';
+import type { ActiveAlertItem } from '@/types/dashboard';
 
 export interface ActiveAlertsPanelProps {
   compact?: boolean;
@@ -20,59 +25,22 @@ export interface ActiveAlertsPanelProps {
 const PAGE_SIZE = 6;
 
 export const ActiveAlertsPanel: React.FC<ActiveAlertsPanelProps> = ({ compact = false }) => {
-  const { userRole, currentUser, authToken, language, selectedDistrictId } = useDashboardStore();
-  const scope = useMemo(
-    () => resolveUserDistrictScope(userRole, currentUser?.division, currentUser?.district),
-    [userRole, currentUser?.division, currentUser?.district]
-  );
+  const { scope, selectedDistrictCode, page, setPage, selectDistrictCode, authToken, language } =
+    useDistrictScope(true);
 
-  const [selectedDistrictCode, setSelectedDistrictCode] = useState<string>(
-    scope.lockedDistrictCode || ''
-  );
-  const [page, setPage] = useState<number>(1);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [data, setData] = useState<ActiveAlertsResponse | null>(null);
-
-  useEffect(() => {
-    if (scope.lockedDistrictCode) {
-      setSelectedDistrictCode(scope.lockedDistrictCode);
-      setPage(1);
-    } else if (selectedDistrictId && selectedDistrictId !== 'all') {
-      const matched = scope.permittedDistricts.find(
-        (d) => d.name.toLowerCase().replace(/\s+/g, '-') === selectedDistrictId.toLowerCase()
+  const { data: response, error, isLoading, refetch } = useAsyncData(
+    async (signal) => {
+      const res = await fetchActiveAlerts(
+        { district_code: selectedDistrictCode || undefined, page, page_size: PAGE_SIZE },
+        authToken,
+        signal
       );
-      if (matched) {
-        setSelectedDistrictCode(matched.code);
-        setPage(1);
-      }
-    }
-  }, [scope.lockedDistrictCode, scope.permittedDistricts, selectedDistrictId]);
-
-  const loadAlerts = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg(null);
-    const res = await fetchActiveAlerts(
-      {
-        district_code: selectedDistrictCode || undefined,
-        page,
-        page_size: PAGE_SIZE,
-      },
-      authToken
-    );
-
-    if (!res.ok) {
-      setErrorMsg(res.error || 'Unable to load active alerts.');
-      setData(null);
-    } else if (res.data) {
-      setData(res.data);
-    }
-    setLoading(false);
-  }, [selectedDistrictCode, page, authToken]);
-
-  useEffect(() => {
-    void loadAlerts();
-  }, [loadAlerts]);
+      if (!res.ok) throw new Error(res.error || 'Unable to load active alerts.');
+      return res.data ?? null;
+    },
+    [scope, selectedDistrictCode, page, authToken],
+    { isEmpty: (d) => !d || (d.source_status !== 'unavailable' && d.items.length === 0) }
+  );
 
   const formatRuleLabel = (ruleId: string) => {
     if (ruleId === 'negative_sentiment_spike') {
@@ -87,219 +55,195 @@ export const ActiveAlertsPanel: React.FC<ActiveAlertsPanelProps> = ({ compact = 
   const renderStatusBadge = (item: ActiveAlertItem) => {
     if (item.rule_id === 'rumor_sla_breach_risk') {
       return item.sla_breached ? (
-        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
-          {language === 'mr' ? 'SLA भंग' : 'SLA BREACHED'}
-        </span>
+        <Badge tone="danger">{language === 'mr' ? 'SLA भंग' : 'SLA BREACHED'}</Badge>
       ) : (
-        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
-          {language === 'mr' ? 'सक्रिय इशारा' : 'ACTIVE WATCH'}
-        </span>
+        <Badge tone="warning">{language === 'mr' ? 'सक्रिय इशारा' : 'ACTIVE WATCH'}</Badge>
       );
     }
-    return (
-      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-300">
-        {language === 'mr' ? 'सक्रिय' : 'ACTIVE'}
-      </span>
-    );
+    return <Badge tone="neutral">{language === 'mr' ? 'सक्रिय' : 'ACTIVE'}</Badge>;
   };
 
-  const isUnavailable = data?.source_status === 'unavailable';
+  const isUnavailable = response?.source_status === 'unavailable';
+  const data = isUnavailable ? null : response;
+  const scopeLabel =
+    scope.scopeType === 'district'
+      ? `${scope.lockedDistrictCode} ${language === 'mr' ? 'जिल्हा मर्यादित' : 'District RBAC Scope'}`
+      : scope.scopeType === 'division'
+      ? `${scope.division} ${language === 'mr' ? 'विभाग मर्यादित' : 'Division RBAC Scope'}`
+      : language === 'mr'
+      ? 'सर्व ३६ जिल्हे राज्य व्याप्ती'
+      : 'Statewide 36-District RBAC Scope';
 
   return (
-    <section
-      aria-label={language === 'mr' ? 'सक्रिय संकट सूचना कक्ष' : 'Active Crisis Alerts Panel'}
-      className="bg-white border border-slate-200/90 border-t-2 border-t-rose-600 rounded-xl shadow-2xs overflow-hidden flex flex-col"
-    >
-      <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <BellAlertIcon className="w-4 h-4 text-rose-600 shrink-0" />
-          <div className="min-w-0">
-            <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider truncate">
-              {language === 'mr' ? 'सक्रिय संकट सूचना (Active Alerts)' : 'Active Crisis Alerts'}
-            </h3>
-            <p className="text-[11px] text-slate-500">
-              {scope.scopeType === 'district'
-                ? `${scope.lockedDistrictCode} ${language === 'mr' ? 'जिल्हा मर्यादित' : 'District RBAC Scope'}`
-                : scope.scopeType === 'division'
-                ? `${scope.division} ${language === 'mr' ? 'विभाग मर्यादित' : 'Division RBAC Scope'}`
-                : language === 'mr'
-                ? 'सर्व ३६ जिल्हे राज्य व्याप्ती'
-                : 'Statewide 36-District RBAC Scope'}
-            </p>
-          </div>
-        </div>
+    <section aria-label={language === 'mr' ? 'सक्रिय संकट सूचना कक्ष' : 'Active Crisis Alerts Panel'}>
+      <Card accent="danger">
+        <CardHeader
+          icon={<BellAlertIcon className="w-4 h-4 text-rose-600" aria-hidden="true" />}
+          title={language === 'mr' ? 'सक्रिय संकट सूचना (Active Alerts)' : 'Active Crisis Alerts'}
+          subtitle={scopeLabel}
+          actions={
+            <>
+              {data && (
+                <div className="flex items-center gap-1.5">
+                  <Badge tone="danger" mono>
+                    {data.critical_count} Critical
+                  </Badge>
+                  <Badge tone="warning" mono>
+                    {data.high_count} High
+                  </Badge>
+                </div>
+              )}
 
-        <div className="flex items-center gap-2 flex-wrap">
-          {data && (
-            <div className="flex items-center gap-1.5 text-[11px] font-mono">
-              <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200 font-bold">
-                {data.critical_count} Critical
+              {scope.scopeType === 'district' ? (
+                <Badge tone="neutral" mono>
+                  <LockClosedIcon className="w-3 h-3" aria-hidden="true" />
+                  <span>{scope.lockedDistrictCode}</span>
+                </Badge>
+              ) : (
+                <select
+                  aria-label="Filter active alerts by district"
+                  value={selectedDistrictCode}
+                  onChange={(e) => selectDistrictCode(e.target.value)}
+                  className="text-xs border border-[var(--border-standard)] rounded-[var(--radius-sm)] px-2 py-1 bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                >
+                  <option value="">
+                    {scope.scopeType === 'division'
+                      ? `All ${scope.division} (${scope.permittedDistricts.length})`
+                      : 'All 36 Districts'}
+                  </option>
+                  {scope.permittedDistricts.map((d) => (
+                    <option key={d.code} value={d.code}>
+                      {d.code} · {language === 'mr' ? d.nameMr : d.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => void refetch()}
+                disabled={isLoading}
+                leftIcon={
+                  <ArrowPathIcon
+                    className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                }
+              >
+                {language === 'mr' ? 'ताजे करा' : 'Refresh'}
+              </Button>
+            </>
+          }
+        />
+
+        <div className={`p-3.5 space-y-2.5 ${compact ? 'max-h-[320px] overflow-y-auto scrollbar-thin' : ''}`}>
+          {isUnavailable && !error && (
+            <div className="p-2.5 rounded-[var(--radius-lg)] bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between gap-2">
+              <span>
+                {response?.message || 'Live alerts endpoint unavailable. No synthetic alerts fabricated.'}
               </span>
-              <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold">
-                {data.high_count} High
-              </span>
+              <Badge tone="warning" mono>
+                unavailable
+              </Badge>
             </div>
           )}
 
-          {scope.scopeType === 'district' ? (
-            <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100 border border-slate-200 text-[11px] font-mono font-semibold text-slate-700">
-              <LockClosedIcon className="w-3 h-3 text-slate-500" />
-              <span>{scope.lockedDistrictCode}</span>
-            </span>
-          ) : (
-            <select
-              aria-label="Filter active alerts by district"
-              value={selectedDistrictCode}
-              onChange={(e) => {
-                setSelectedDistrictCode(e.target.value);
-                setPage(1);
-              }}
-              className="text-xs border border-slate-300 rounded px-2 py-1 bg-white text-slate-800 font-medium"
-            >
-              <option value="">
-                {scope.scopeType === 'division'
-                  ? `All ${scope.division} (${scope.permittedDistricts.length})`
-                  : 'All 36 Districts'}
-              </option>
-              {scope.permittedDistricts.map((d) => (
-                <option key={d.code} value={d.code}>
-                  {d.code} · {language === 'mr' ? d.nameMr : d.name}
-                </option>
-              ))}
-            </select>
-          )}
-
-          <button
-            type="button"
-            onClick={() => void loadAlerts()}
-            disabled={loading}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+          <DataStateView
+            loading={isLoading}
+            error={error}
+            empty={!isLoading && !error && !isUnavailable && (!data || data.items.length === 0)}
+            loadingLabel={language === 'mr' ? 'सक्रिय सूचना तपासत आहे…' : 'Evaluating live governance alert rules…'}
+            emptyTitle={
+              language === 'mr'
+                ? `मागील ${data?.lookback_hours ?? 24} तासांत कोणताही सक्रिय संकट इशारा नाही.`
+                : `No active governance alerts triggered in the last ${data?.lookback_hours ?? 24}h window.`
+            }
+            onRetry={() => void refetch()}
           >
-            <ArrowPathIcon className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>{language === 'mr' ? 'ताजे करा' : 'Refresh'}</span>
-          </button>
-        </div>
-      </div>
+            {data && data.items.length > 0 && (
+              <div className="space-y-2">
+                {data.items.map((item) => {
+                  const isCritical = item.severity.toLowerCase() === 'critical';
+                  return (
+                    <div
+                      key={item.alert_id}
+                      className={`p-3 rounded-[var(--radius-lg)] border text-xs space-y-1.5 ${
+                        isCritical
+                          ? 'bg-rose-50/40 border-rose-200'
+                          : 'bg-amber-50/30 border-amber-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <Badge tone={isCritical ? 'solid-danger' : 'solid-warning'} className="uppercase">
+                            {item.severity}
+                          </Badge>
+                          <span className="font-mono font-bold text-[var(--text-primary)]">
+                            {item.district_code}
+                          </span>
+                          <span className="font-semibold text-[var(--text-secondary)]">
+                            {item.district_name}
+                          </span>
+                          <Badge tone="neutral">{formatRuleLabel(item.rule_id)}</Badge>
+                          {renderStatusBadge(item)}
+                        </div>
+                        <span className="font-mono text-[10px] text-[var(--text-secondary)]">
+                          {formatDateTime(item.triggered_at)}
+                        </span>
+                      </div>
 
-      <div className={`p-3.5 space-y-2.5 ${compact ? 'max-h-[320px] overflow-y-auto scrollbar-thin' : ''}`}>
-        {errorMsg && (
-          <div
-            role="alert"
-            className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2"
-          >
-            <ExclamationTriangleIcon className="w-4 h-4 shrink-0" />
-            <span>{errorMsg}</span>
-          </div>
-        )}
+                      <p className="font-semibold text-[var(--text-primary)]">{item.title}</p>
 
-        {isUnavailable && !errorMsg && (
-          <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between gap-2">
-            <span>
-              {data?.message || 'Live alerts endpoint unavailable. No synthetic alerts fabricated.'}
-            </span>
-            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 shrink-0">
-              unavailable
-            </span>
-          </div>
-        )}
-
-        {loading && (
-          <div className="py-6 text-center text-xs text-slate-500">
-            {language === 'mr' ? 'सक्रिय सूचना तपासत आहे…' : 'Evaluating live governance alert rules…'}
-          </div>
-        )}
-
-        {!loading && !errorMsg && data && data.items.length === 0 && !isUnavailable && (
-          <div className="py-5 text-center text-xs text-slate-500 bg-slate-50 rounded-lg border border-slate-200">
-            {language === 'mr'
-              ? `मागील ${data.lookback_hours} तासांत कोणताही सक्रिय संकट इशारा नाही.`
-              : `No active governance alerts triggered in the last ${data.lookback_hours}h window.`}
-          </div>
-        )}
-
-        {!loading && data && data.items.length > 0 && (
-          <div className="space-y-2">
-            {data.items.map((item) => {
-              const isCritical = item.severity.toLowerCase() === 'critical';
-              return (
-                <div
-                  key={item.alert_id}
-                  className={`p-3 rounded-lg border text-xs space-y-1.5 ${
-                    isCritical
-                      ? 'bg-rose-50/40 border-rose-200'
-                      : 'bg-amber-50/30 border-amber-200'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
-                          isCritical ? 'bg-rose-600 text-white' : 'bg-amber-600 text-white'
-                        }`}
-                      >
-                        {item.severity}
-                      </span>
-                      <span className="font-mono font-bold text-slate-800">{item.district_code}</span>
-                      <span className="font-semibold text-slate-700">{item.district_name}</span>
-                      <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-semibold text-slate-700">
-                        {formatRuleLabel(item.rule_id)}
-                      </span>
-                      {renderStatusBadge(item)}
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--text-secondary)] font-mono">
+                        <span>
+                          Metric: <strong>{item.metric_value}</strong> (Threshold: {item.threshold})
+                        </span>
+                        {typeof item.event_count === 'number' && (
+                          <span>
+                            Events: {item.negative_count ?? 0}/{item.event_count} neg
+                          </span>
+                        )}
+                        {typeof item.avg_polarity === 'number' && (
+                          <span>Avg Polarity: {item.avg_polarity}</span>
+                        )}
+                      </div>
                     </div>
-                    <span className="font-mono text-[10px] text-slate-500">
-                      {new Date(item.triggered_at).toLocaleString()}
-                    </span>
-                  </div>
+                  );
+                })}
+              </div>
+            )}
+          </DataStateView>
+        </div>
 
-                  <p className="font-semibold text-slate-900">{item.title}</p>
-
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600 font-mono">
-                    <span>
-                      Metric: <strong>{item.metric_value}</strong> (Threshold: {item.threshold})
-                    </span>
-                    {typeof item.event_count === 'number' && (
-                      <span>
-                        Events: {item.negative_count ?? 0}/{item.event_count} neg
-                      </span>
-                    )}
-                    {typeof item.avg_polarity === 'number' && (
-                      <span>Avg Polarity: {item.avg_polarity}</span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+        {data && data.total > PAGE_SIZE && (
+          <div className="px-4 py-2 bg-[var(--bg-surface-secondary)] border-t border-[var(--border-subtle)] flex items-center justify-between text-xs text-[var(--text-secondary)]">
+            <span>
+              Page {data.page} · {data.total} total alerts
+            </span>
+            <div className="flex items-center gap-1">
+              <Button
+                variant="outline"
+                size="xs"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                aria-label="Previous alerts page"
+              >
+                <ChevronLeftIcon className="w-4 h-4" aria-hidden="true" />
+              </Button>
+              <Button
+                variant="outline"
+                size="xs"
+                disabled={!data.has_next}
+                onClick={() => setPage((p) => p + 1)}
+                aria-label="Next alerts page"
+              >
+                <ChevronRightIcon className="w-4 h-4" aria-hidden="true" />
+              </Button>
+            </div>
           </div>
         )}
-      </div>
-
-      {data && data.total > PAGE_SIZE && (
-        <div className="px-4 py-2 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
-          <span>
-            Page {data.page} · {data.total} total alerts
-          </span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="p-1 rounded border border-slate-300 bg-white disabled:opacity-40 cursor-pointer"
-              aria-label="Previous alerts page"
-            >
-              <ChevronLeftIcon className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              disabled={!data.has_next}
-              onClick={() => setPage((p) => p + 1)}
-              className="p-1 rounded border border-slate-300 bg-white disabled:opacity-40 cursor-pointer"
-              aria-label="Next alerts page"
-            >
-              <ChevronRightIcon className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
+      </Card>
     </section>
   );
 };

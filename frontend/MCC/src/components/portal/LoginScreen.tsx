@@ -1,5 +1,6 @@
 'use client';
 
+import { apiRequestRaw } from '@/api/client';
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useDashboardStore } from '@/stores/dashboardStore';
@@ -273,10 +274,9 @@ export const LoginScreen: React.FC = () => {
     const initialCode = generateCaptchaCode();
     setCaptchaCode(initialCode);
 
-    // Check if development assistance is allowed in environment or via search params
+    // Development assistance is never offered in production builds
     if (typeof window !== 'undefined') {
-      const urlParams = new URLSearchParams(window.location.search);
-      if (urlParams.get('dev_auth') === '1' || process.env.NODE_ENV === 'development') {
+      if (process.env.NODE_ENV === 'development') {
         setIsDevModeAvailable(true);
       }
 
@@ -312,7 +312,7 @@ export const LoginScreen: React.FC = () => {
 
   const handleSelectDevPersona = (persona: OfficerPersona) => {
     setUsername(persona.email);
-    setPin('8842');
+    setPin('dev-only-pin');
     setCaptchaInput(captchaCode);
     setCaptchaError(false);
     setErrorMessage(null);
@@ -356,7 +356,7 @@ export const LoginScreen: React.FC = () => {
 
     try {
       const [res] = await Promise.all([
-        fetch('/api/auth/login', {
+        apiRequestRaw('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ username: cleanUsername, pin: cleanPin }),
@@ -392,49 +392,12 @@ export const LoginScreen: React.FC = () => {
     }
   };
 
-  const handleJanParichaySso = async () => {
-    setIsSubmitting(true);
-    setLoadingStage(1);
-    setErrorMessage(null);
-
-    const ssoTargetUser = username.trim() || 'director_konkan';
-
-    const t1 = setTimeout(() => setLoadingStage(2), 600);
-    const t2 = setTimeout(() => setLoadingStage(3), 1200);
-    timersRef.current.push(t1, t2);
-
-    try {
-      const [res] = await Promise.all([
-        fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: ssoTargetUser, pin: '8842' }),
-        }),
-        new Promise((r) => setTimeout(r, 1350)),
-      ]);
-
-      const data = await res.json();
-      if (res.ok && data.success && data.user) {
-        login(data.user, data.token);
-        router.push('/');
-      } else {
-        setErrorMessage(
-          currentLang === 'mr'
-            ? 'जनपरिचय गेटवेकडून प्रतिसाद मिळाला नाही. कृपया अधिकारी आयडीने प्रयत्न करा.'
-            : 'JanParichay SSO Gateway timeout. Please sign in with Officer ID.'
-        );
-        setIsSubmitting(false);
-        setLoadingStage(0);
-      }
-    } catch {
-      setErrorMessage(
-        currentLang === 'mr'
-          ? 'जनपरिचय गेटवे सध्या अनुपलब्ध आहे.'
-          : 'JanParichay Government SSO Gateway is currently unreachable.'
-      );
-      setIsSubmitting(false);
-      setLoadingStage(0);
-    }
+  const handleJanParichaySso = () => {
+    setErrorMessage(
+      currentLang === 'mr'
+        ? 'जनपरिचय लॉगिन अद्याप जोडलेले नाही. कृपया अधिकारी आयडीने साइन इन करा.'
+        : 'JanParichay sign-in is not connected yet. Please sign in with your Officer ID.'
+    );
   };
 
   const playAudioCaptcha = () => {

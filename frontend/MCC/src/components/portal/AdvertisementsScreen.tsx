@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { STATE_ADVERTISEMENTS_DATA, StateAdvertisement } from '@/data/advertisementsData';
@@ -202,7 +203,7 @@ const BROADCAST_SPOTS_SCHEDULE: BroadcastSpotRecord[] = [
 ];
 
 export const AdvertisementsScreen: React.FC = () => {
-  const { language, setToast, selectedDistrictId, setSelectedDistrictId } = useDashboardStore();
+  const { language, selectedDistrictId, setSelectedDistrictId } = useDashboardStore();
   const searchParams = useSearchParams();
   const tabQuery = searchParams?.get('tab');
 
@@ -213,8 +214,6 @@ export const AdvertisementsScreen: React.FC = () => {
   const [selectedDistrict, setSelectedDistrict] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [hoardingViewMode, setHoardingViewMode] = useState<'map' | 'cards' | 'table'>('map');
-  const [hoardingLastSynced, setHoardingLastSynced] = useState<string>('26 Oct 2026, 02:15:30 AM IST');
-  const [isSyncingHoardings, setIsSyncingHoardings] = useState<boolean>(false);
 
   // Synchronize map district click to selectedDistrict
   useEffect(() => {
@@ -240,23 +239,6 @@ export const AdvertisementsScreen: React.FC = () => {
         setSelectedDistrictId(match.id);
       }
     }
-  };
-
-  const handleSyncNightlyHoardings = () => {
-    setIsSyncingHoardings(true);
-    setTimeout(() => {
-      const now = new Date();
-      const updatedStamp = `${now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}, ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })} IST (Nightly Cron Verified)`;
-      setHoardingLastSynced(updatedStamp);
-      setIsSyncingHoardings(false);
-      setToast({
-        message:
-          language === 'mr'
-            ? 'राज्यव्यापी १४० होर्डिंग्जचा रात्रीचा डेटा यशस्वीरीत्या अद्ययावत झाला.'
-            : 'Nightly GPS geotag audit synchronized across all 36 districts (140 Sites).',
-        type: 'success',
-      });
-    }, 600);
   };
 
   // Modal inspection states
@@ -328,16 +310,6 @@ export const AdvertisementsScreen: React.FC = () => {
     return Array.from(set).sort();
   }, []);
 
-  const handleExportRO = (roNumber: string) => {
-    setToast({
-      message:
-        language === 'mr'
-          ? `प्रसिद्धी आदेश (${roNumber}) अधिकृत शासन आदेश प्रत डाउनलोड झाली.`
-          : `Official Release Order (${roNumber}) Sanction PDF exported.`,
-      type: 'success',
-    });
-  };
-
   return (
     <div className="p-4 sm:p-5 max-w-[1740px] w-full mx-auto space-y-4">
       {/* 1. Executive Command Header */}
@@ -368,51 +340,24 @@ export const AdvertisementsScreen: React.FC = () => {
             <span>{language === 'mr' ? 'डीएव्हीपी दर गणक' : 'DAVP Rate Calculator'}</span>
           </button>
 
-          <button
-            onClick={() =>
-              setToast({
-                message:
-                  language === 'mr'
-                    ? 'सर्व ४२ सक्रिय प्रसिद्धी आदेश (DIPR-RO-Ledger-2026.csv) यशस्वीरीत्या एक्सपोर्ट झाले.'
-                    : 'All 42 active Release Orders exported (DIPR-RO-Ledger-2026.csv).',
-                type: 'success',
-              })
-            }
-            className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer border border-slate-200"
-          >
+          <NotConnectedButton className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 border border-slate-200">
             <MaterialIcon name="download" size="xs" />
             <span>{language === 'mr' ? 'सर्व RO एक्सपोर्ट (CSV)' : 'Export ROs'}</span>
-          </button>
+          </NotConnectedButton>
 
-          <button
-            onClick={() =>
-              setToast({
-                message: language === 'mr' ? 'DIPR दर सूची २०२६ डाउनलोड झाली.' : 'DIPR Approved Rate Card 2026 downloaded.',
-                type: 'info',
-              })
-            }
-            className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer border border-slate-200"
-          >
+          <NotConnectedButton className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 border border-slate-200">
             <MaterialIcon name="description" size="xs" />
             <span>{language === 'mr' ? 'डीआयपीआर दर सूची' : 'DIPR Rate Card'}</span>
-          </button>
+          </NotConnectedButton>
 
-          <button
-            onClick={() =>
-              setToast({
-                message: language === 'mr' ? 'नवीन प्रसिद्धी आदेश मसुदा तयार.' : 'New Release Order drafting wizard initiated.',
-                type: 'info',
-              })
-            }
-            className="px-3.5 py-2 bg-gov-primary hover:bg-gov-primary-dark text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
-          >
+          <NotConnectedButton className="px-3.5 py-2 bg-gov-primary hover:bg-gov-primary-dark text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5">
             <MaterialIcon name="campaign" size="xs" />
             <span>{language === 'mr' ? 'नवीन प्रसिद्धी आदेश (RO)' : 'Issue Release Order'}</span>
-          </button>
+          </NotConnectedButton>
         </div>
       </div>
 
-      {/* 2. REAL-TIME FISCAL & REACH METRIC RIBBON */}
+      {/* 2. FISCAL & REACH METRIC RIBBON */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
         <div className="bg-white rounded-xl border border-slate-200/90 p-4 shadow-2xs flex flex-col justify-between">
           <span className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">
@@ -874,13 +819,10 @@ export const AdvertisementsScreen: React.FC = () => {
                     <span>{language === 'mr' ? 'RO आदेश पहा' : 'View RO'}</span>
                   </button>
 
-                  <button
-                    onClick={() => handleExportRO(ad.roNumber)}
-                    className="px-3 py-1.5 bg-gov-primary hover:bg-gov-primary-dark text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer shadow-xs"
-                  >
+                  <NotConnectedButton className="px-3 py-1.5 bg-gov-primary hover:bg-gov-primary-dark text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 shadow-xs">
                     <MaterialIcon name="download" size="xs" />
                     <span>{language === 'mr' ? 'डाउनलोड' : 'Export'}</span>
-                  </button>
+                  </NotConnectedButton>
                 </div>
               </div>
             ))}
@@ -904,35 +846,18 @@ export const AdvertisementsScreen: React.FC = () => {
                 </span>
               </div>
               <h3 className="text-base font-bold text-white tracking-tight flex items-center gap-2">
-                <span>{language === 'mr' ? 'राज्यव्यापी १४० होर्डिंग्ज थेट संनियंत्रण नोंदवही' : 'Statewide 140 Geotagged Hoardings Telemetry'}</span>
+                <span>{language === 'mr' ? 'राज्यव्यापी १४० होर्डिंग्ज नोंदवही' : 'Statewide 140 Geotagged Hoardings'}</span>
               </h3>
               <div className="flex items-center gap-3 text-xs text-slate-300 flex-wrap pt-0.5">
-                <span>
-                  {language === 'mr' ? 'माहिती अद्यतन वेळ:' : 'Last Ingestion & Audit Sync:'}{' '}
-                  <strong className="text-amber-300 font-mono font-bold">{hoardingLastSynced}</strong>
-                </span>
-                <span className="text-slate-500">•</span>
-                <span>
-                  {language === 'mr' ? 'पुढील स्वयंचलित अद्यतन:' : 'Next Scheduled Fetch:'}{' '}
-                  <span className="font-mono text-slate-300">27 Oct 2026, 02:00:00 AM IST</span>
-                </span>
+                <span>{language === 'mr' ? 'माहिती अद्यतन वेळ: माहिती नाही' : 'Last sync: No data'}</span>
               </div>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={handleSyncNightlyHoardings}
-                disabled={isSyncingHoardings}
-                className="px-4 py-2.5 bg-gov-primary hover:bg-gov-primary-dark text-white rounded-xl text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer border border-blue-400/40 disabled:opacity-60"
-              >
-                <MaterialIcon name="sync" size="xs" className={isSyncingHoardings ? 'animate-spin' : ''} />
-                <span>
-                  {isSyncingHoardings
-                    ? (language === 'mr' ? 'डेटा संकलित करत आहे...' : 'Fetching Nightly Telemetry...')
-                    : (language === 'mr' ? 'आता डेटा अद्ययावत करा' : 'Sync Nightly Data Now')}
-                </span>
-              </button>
+              <NotConnectedButton className="px-4 py-2.5 bg-gov-primary hover:bg-gov-primary-dark text-white rounded-xl text-xs font-bold transition-all shadow-md flex items-center gap-2 border border-blue-400/40 disabled:opacity-60">
+                <MaterialIcon name="sync" size="xs" />
+                <span>{language === 'mr' ? 'आता डेटा अद्ययावत करा' : 'Sync Nightly Data Now'}</span>
+              </NotConnectedButton>
             </div>
           </div>
 
@@ -1325,17 +1250,9 @@ export const AdvertisementsScreen: React.FC = () => {
                       </span>
                     </td>
                     <td className="px-4 py-3.5 text-right">
-                      <button
-                        onClick={() =>
-                          setToast({
-                            message: `Tear-sheet voucher for ${p.publication} verified and archived.`,
-                            type: 'success',
-                          })
-                        }
-                        className="px-2.5 py-1 bg-slate-100 hover:bg-gov-primary hover:text-white text-slate-700 rounded text-xs font-semibold transition-colors cursor-pointer"
-                      >
+                      <NotConnectedButton className="px-2.5 py-1 bg-slate-100 hover:bg-gov-primary hover:text-white text-slate-700 rounded text-xs font-semibold transition-colors">
                         {language === 'mr' ? 'कात्रण पहा' : 'View Voucher'}
-                      </button>
+                      </NotConnectedButton>
                     </td>
                   </tr>
                 ))}
@@ -1388,18 +1305,10 @@ export const AdvertisementsScreen: React.FC = () => {
                 </div>
               </div>
 
-              <button
-                onClick={() =>
-                  setToast({
-                    message: `Broadcast compliance audit certified for ${b.channel}.`,
-                    type: 'success',
-                  })
-                }
-                className="w-full py-2 bg-slate-100 hover:bg-gov-primary hover:text-white text-slate-800 rounded-xl text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5"
-              >
+              <NotConnectedButton className="w-full py-2 bg-slate-100 hover:bg-gov-primary hover:text-white text-slate-800 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5">
                 <MaterialIcon name="tv" size="xs" />
                 <span>{language === 'mr' ? 'प्रक्षेपण अहवाल पहा' : 'View Broadcast Telecast Log'}</span>
-              </button>
+              </NotConnectedButton>
             </div>
           ))}
         </div>
@@ -1480,13 +1389,10 @@ export const AdvertisementsScreen: React.FC = () => {
                 >
                   बंद करा (Close)
                 </button>
-                <button
-                  onClick={() => handleExportRO(selectedRO.roNumber)}
-                  className="px-4 py-2 bg-gov-primary hover:bg-gov-primary-dark text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
-                >
+                <NotConnectedButton className="px-4 py-2 bg-gov-primary hover:bg-gov-primary-dark text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs">
                   <MaterialIcon name="download" size="xs" />
                   <span>अधिकृत प्रत डाउनलोड (PDF)</span>
-                </button>
+                </NotConnectedButton>
               </div>
             </div>
           </div>
@@ -1827,21 +1733,9 @@ export const AdvertisementsScreen: React.FC = () => {
                 >
                   {language === 'mr' ? 'रद्द करा' : 'Close'}
                 </button>
-                <button
-                  onClick={() => {
-                    setShowRateCalculator(false);
-                    setToast({
-                      message:
-                        language === 'mr'
-                          ? 'डीएव्हीपी दर पत्रक व शासकीय अंदाज मसुदा यशस्वीरीत्या तयार झाला.'
-                          : 'Official DAVP rate estimate draft generated successfully.',
-                      type: 'success',
-                    });
-                  }}
-                  className="px-4 py-2 bg-gov-primary text-white rounded-xl font-bold hover:bg-gov-primary-dark transition-all shadow-xs cursor-pointer"
-                >
+                <NotConnectedButton className="px-4 py-2 bg-gov-primary text-white rounded-xl font-bold hover:bg-gov-primary-dark transition-all shadow-xs">
                   {language === 'mr' ? 'अंदाजपत्रक मसुदा तयार करा' : 'Generate Sanction Estimate'}
-                </button>
+                </NotConnectedButton>
               </div>
             </div>
           </div>

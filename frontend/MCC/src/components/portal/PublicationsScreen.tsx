@@ -2,12 +2,13 @@
 
 import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon, MaterialIconName } from '@/components/shared/MaterialIcon';
 import { PUBLICATIONS_DATA, PublicationIssue } from '@/data/publicationsData';
 
 export const PublicationsScreen: React.FC = () => {
-  const { language, setToast } = useDashboardStore();
+  const { language } = useDashboardStore();
   const [selectedType, setSelectedType] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [readingIssue, setReadingIssue] = useState<PublicationIssue | null>(null);
@@ -25,16 +26,6 @@ export const PublicationsScreen: React.FC = () => {
       return matchesType && matchesSearch;
     });
   }, [selectedType, searchQuery]);
-
-  const handleDownload = (pub: PublicationIssue) => {
-    setToast({
-      message:
-        language === 'mr'
-          ? `"${pub.titleMr}" डाउनलोड सुरू झाले आहे (${pub.fileSizeBytes}).`
-          : `Downloading "${pub.title}" (${pub.fileSizeBytes})...`,
-      type: 'success',
-    });
-  };
 
   return (
     <div className="p-4 sm:p-5 max-w-[1720px] w-full mx-auto space-y-4">
@@ -222,13 +213,10 @@ export const PublicationsScreen: React.FC = () => {
                   <MaterialIcon name="visibility" size="xs" />
                   <span>{language === 'mr' ? 'ऑनलाइन अंक वाचा' : 'Read Issue Online'}</span>
                 </button>
-                <button
-                  onClick={() => handleDownload(PUBLICATIONS_DATA[0])}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer"
-                >
+                <NotConnectedButton className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 rounded-lg text-xs font-bold transition-all flex items-center gap-2">
                   <MaterialIcon name="download" size="xs" />
                   <span>{language === 'mr' ? 'पीडीएफ डाउनलोड करा (१८.४ MB)' : 'Download PDF (18.4 MB)'}</span>
-                </button>
+                </NotConnectedButton>
               </div>
             </div>
           </div>
@@ -307,13 +295,9 @@ export const PublicationsScreen: React.FC = () => {
                   <MaterialIcon name="visibility" size="xs" />
                   <span>{language === 'mr' ? 'वाचा' : 'Read'}</span>
                 </button>
-                <button
-                  onClick={() => handleDownload(issue)}
-                  className="p-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded text-xs transition-colors cursor-pointer"
-                  title="Download PDF"
-                >
+                <NotConnectedButton className="p-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded text-xs transition-colors">
                   <MaterialIcon name="download" size="xs" />
-                </button>
+                </NotConnectedButton>
               </div>
             </div>
           ))}
@@ -393,13 +377,10 @@ export const PublicationsScreen: React.FC = () => {
                 {language === 'mr' ? 'अधिकृत शासकीय प्रकाशन प्रत' : 'Verified government electronic publication'}
               </span>
               <div className="flex items-center gap-2">
-                <button
-                  onClick={() => handleDownload(readingIssue)}
-                  className="px-4 py-2 bg-gov-primary text-white rounded-lg text-xs font-bold hover:bg-gov-primary-dark transition-colors cursor-pointer flex items-center gap-1.5"
-                >
+                <NotConnectedButton className="px-4 py-2 bg-gov-primary text-white rounded-lg text-xs font-bold hover:bg-gov-primary-dark transition-colors flex items-center gap-1.5">
                   <MaterialIcon name="download" size="xs" />
                   <span>{language === 'mr' ? 'पीडीएफ सेव्ह करा' : 'Save PDF'}</span>
-                </button>
+                </NotConnectedButton>
                 <button
                   onClick={() => setReadingIssue(null)}
                   className="px-4 py-2 bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-200 transition-colors cursor-pointer"

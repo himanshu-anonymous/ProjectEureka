@@ -12,17 +12,49 @@ MANDATORY CONSTRAINTS:
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 from sqlalchemy import select
 
+from eureka.api.auth import parse_user_role
 from eureka.hermes.agent_tools import tool_query_all_36_districts
-from eureka.scoring.scoring_engine import CompositeScoringEngine
+from eureka.hermes.feedback_loop import _polarity_value
+from eureka.scoring.scoring_engine import (
+    WEIGHT_P1_RESPONSE_VELOCITY_SLA,
+    WEIGHT_P2_EVIDENCE_GROUNDING,
+    WEIGHT_P3_PUBLIC_SENTIMENT_RISK,
+    CompositeScoringEngine,
+)
 from eureka.core.database import sync_db_context
+from eureka.core.division_scope import (
+    DIVISION_DISTRICT_MAP as DIVISION_DISTRICT_MAP,
+    resolve_division_district_codes as _resolve_division_district_list,
+)
+from eureka.core.exceptions import DataValidationError
+from eureka.core.reference_data import BORDERS, DISTRICTS, DISTRICT_ALIASES, VALID_DISTRICT_CODES, validate_district_code
+from eureka.models.enums import UserRole
 from eureka.models.orm import CanonicalEvent, FactCheckTicket
 
+
+
+_DISTRICT_ROLES = {UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK}
+_STATE_ROLES = {UserRole.DG_STATE_ADMIN, "Cabinet Observer", "State Director", "Director General"}
+_COPILOT_ALIASES = {
+    "role_dg_state_admin": UserRole.DG_STATE_ADMIN.value,
+    "state admin": UserRole.DG_STATE_ADMIN.value,
+    "role_division_head": UserRole.DIVISION_HEAD.value,
+    "director konkan division": UserRole.DIVISION_HEAD.value,
+    "role_dio_desk": UserRole.DIO_DESK.value,
+    "dio": UserRole.DIO_DESK.value,
+    "role_cabinet_observer": "Cabinet Observer",
+    "cabinet_observer": "Cabinet Observer",
+    "cabinet observer": "Cabinet Observer",
+    "state_director": "State Director",
+    "state director": "State Director",
+    "director general": "Director General",
+}
 
 
 class CopilotPrincipal(BaseModel):
@@ -32,33 +64,34 @@ class CopilotPrincipal(BaseModel):
     district_code: Optional[str] = None
     division: Optional[str] = None
 
-
-# Division to district codes mapping for RBAC enforcement
-# Exact 9 DGIPR divisions mapped by both code and name
-DIVISION_DISTRICT_MAP: Dict[str, List[str]] = {
-    "DIV-MUM": ["MH-01", "MH-02"],
-    "Mumbai": ["MH-01", "MH-02"],
-    "DIV-KON": ["MH-01", "MH-02", "MH-03", "MH-04", "MH-05", "MH-06", "MH-12"],
-    "Konkan": ["MH-01", "MH-02", "MH-03", "MH-04", "MH-05", "MH-06", "MH-12"],
-    "director_konkan": ["MH-01", "MH-02", "MH-03", "MH-04", "MH-05", "MH-06", "MH-12"],
-    "DIV-PUN": ["MH-07", "MH-08", "MH-09"],
-    "Pune": ["MH-07", "MH-08", "MH-09"],
-    "DIV-KOL": ["MH-10", "MH-11", "MH-12"],
-    "Kolhapur": ["MH-10", "MH-11", "MH-12"],
-    "DIV-LAT": ["MH-13", "MH-14", "MH-15", "MH-16"],
-    "Latur": ["MH-13", "MH-14", "MH-15", "MH-16"],
-    "DIV-CSN": ["MH-17", "MH-18", "MH-19", "MH-20"],
-    "Chhatrapati Sambhajinagar": ["MH-17", "MH-18", "MH-19", "MH-20"],
-    "DIV-NSK": ["MH-21", "MH-22", "MH-23", "MH-24", "MH-25"],
-    "Nashik": ["MH-21", "MH-22", "MH-23", "MH-24", "MH-25"],
-    "DIV-AMT": ["MH-26", "MH-27", "MH-28", "MH-29", "MH-30"],
-    "Amravati": ["MH-26", "MH-27", "MH-28", "MH-29", "MH-30"],
-    "DIV-NGP": ["MH-31", "MH-32", "MH-33", "MH-34", "MH-35", "MH-36"],
-    "Nagpur": ["MH-31", "MH-32", "MH-33", "MH-34", "MH-35", "MH-36"],
-}
+    @model_validator(mode="after")
+    def _normalize_scope(self) -> "CopilotPrincipal":
+        # Retrieval and tools share this principal. Never pass a partial role match downstream.
+        key = self.role.strip().lower()
+        try:
+            self.role = parse_user_role(key).value
+        except ValueError:
+            self.role = _COPILOT_ALIASES.get(key, "Unrecognized")
+        if key == "director_konkan" and not self.division:
+            self.division = "Konkan"
+        if self.role in _DISTRICT_ROLES:
+            try:
+                self.district_code = validate_district_code(self.district_code)
+            except DataValidationError:
+                self.district_code = None
+        return self
 
 
-from eureka.core.reference_data import BORDERS, DISTRICTS, DISTRICT_ALIASES, VALID_DISTRICT_CODES
+def _officer_division(principal: CopilotPrincipal) -> Optional[str]:
+    """A division claim can narrow a recognized role, never grant a role."""
+    if principal.role == UserRole.DIVISION_HEAD or principal.role in _STATE_ROLES:
+        return principal.division
+    return None
+
+
+def _scope_denied(message: str, as_of: str) -> Dict[str, Any]:
+    return {"error": "PERMISSION_DENIED", "message": message, "as_of": as_of, "source_status": "unavailable"}
+
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +130,7 @@ HINDI_VARIANTS = {
     "छत्रपति संभाजीनगर": "MH-17",
     "सोलापुर": "MH-09",
     "कोल्हापुर": "MH-10",
-    "लातुर": "MH-14",
+    "लातुर": "MH-13",
     "सांगली": "MH-11",
     "सातारा": "MH-08",
     "नासिक": "MH-21",
@@ -141,31 +174,15 @@ def extract_districts_from_query(query: str, principal: Optional[CopilotPrincipa
     """Extract all canonical MH-01..MH-36 districts mentioned in a multilingual query via district_tagger."""
     if not query:
         return []
-    import re
+    from eureka.copilot.policy_guardrail import _extract_district_mentions
     from eureka.ingestion.district_tagger import extract_district_codes_from_text
 
     # Normalize Devanagari/Arabic-Indic digits so MH-०३ / MH-03 both match cleanly
     norm_q = query.translate(str.maketrans("०१२३४५६७८९٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
-    found_districts = extract_district_codes_from_text(norm_q)
-
-    # Supplement with local alias / MH-XX regex if any variant wasn't caught
-    q_lower = norm_q.lower()
-    for mh_match in re.finditer(r'\b(MH-?\d{1,2})\b', norm_q, re.IGNORECASE):
-        c = normalize_district_code(mh_match.group(1))
-        if c and c not in found_districts:
-            found_districts.append(c)
-
-    if not found_districts:
-        sorted_aliases = sorted(ALIAS_TO_DISTRICT_CODE.items(), key=lambda x: len(x[0]), reverse=True)
-        for alias, code in sorted_aliases:
-            if re.search(r'[a-zA-Z]', alias):
-                if re.search(r'\b' + re.escape(alias) + r'\b', q_lower):
-                    if code not in found_districts:
-                        found_districts.append(code)
-            elif alias in norm_q and code not in found_districts:
-                found_districts.append(code)
-
-    return found_districts
+    # The output guardrail reads the same mentions, so a district it would withhold is also refused here.
+    mentions = _extract_district_mentions(norm_q)
+    ordered = [code for code in extract_district_codes_from_text(norm_q) if code in mentions]
+    return ordered + sorted(mentions.difference(ordered))
 
 
 def extract_district_from_query(query: str, principal: Optional[CopilotPrincipal] = None) -> Optional[str]:
@@ -191,27 +208,29 @@ def verify_district_authorization(principal: CopilotPrincipal, district_code: st
     
     Returns None if authorized; returns an error refusal string if unauthorized.
     """
-    role = principal.role.lower()
-
-    # State Admin, State Director, & Cabinet Observer have statewide access
-    if any(k in role for k in ["admin", "observer", "dg_admin", "director general", "state_director", "state director"]):
-        return None
-
     # District Collector & DIO Desk are strictly bound to their assigned district
-    if any(k in role for k in ["collector", "dio_desk", "dio"]):
+    if principal.role in _DISTRICT_ROLES:
         user_dist = (principal.district_code or "").upper()
-        if not user_dist or user_dist != district_code.upper():
-            return f"Access Denied: Officer '{principal.username}' ({principal.role}) is assigned to district '{user_dist}', and cannot inspect '{district_code}'."
+        if user_dist not in VALID_DISTRICT_CODES or user_dist != district_code.upper():
+            return (
+                f"Access Denied: Officer '{principal.username}' ({principal.role}) is assigned to "
+                f"district '{user_dist}', and cannot inspect the requested out-of-scope district."
+            )
         return None
 
     # Division Head / Director Konkan is strictly bound to districts within their division
-    if "director_konkan" in role or "division" in role or principal.division:
-        user_div = principal.division or "Konkan"
-        allowed_districts = DIVISION_DISTRICT_MAP.get(user_div, [])
-        if district_code.upper() not in [d.upper() for d in allowed_districts]:
-            return f"Access Denied: Officer '{principal.username}' ({principal.role}) is assigned to division '{user_div}', which does not include '{district_code}'."
+    if principal.role == UserRole.DIVISION_HEAD:
+        user_div = _officer_division(principal)
+        allowed_districts = _resolve_division_district_list(user_div)
+        if district_code.upper() not in allowed_districts:
+            return (
+                f"Access Denied: Officer '{principal.username}' ({principal.role}) is assigned to "
+                f"division '{user_div}', which does not include the requested out-of-scope district."
+            )
         return None
 
+    if principal.role in _STATE_ROLES:
+        return None
     return "Access Denied: Unrecognized role clearance."
 
 
@@ -240,6 +259,35 @@ def build_tool_response(data: Any, status: Optional[str] = None) -> Dict[str, An
 # 10 Governed Read-Only Tools (Pydantic Arguments with extra='forbid')
 # ==============================================================================
 
+PILLAR_MAX_POINTS = {
+    "response_velocity_sla": round(100 * WEIGHT_P1_RESPONSE_VELOCITY_SLA),
+    "evidence_grounding_provenance": round(100 * WEIGHT_P2_EVIDENCE_GROUNDING),
+    "public_sentiment_risk": round(100 * WEIGHT_P3_PUBLIC_SENTIMENT_RISK),
+}
+PILLAR_ALIASES = {
+    "volume": "evidence_grounding_provenance",
+    "sentiment": "public_sentiment_risk",
+    "crisis_sla": "response_velocity_sla",
+}
+
+
+def district_scorecards(**kwargs: Any) -> Dict[str, Any]:
+    """District metrics in points: pillars out of 35, 35 and 30, adding up to an index out of 100."""
+    if kwargs.get("sort_by") in PILLAR_ALIASES:
+        kwargs["sort_by"] = PILLAR_ALIASES[kwargs["sort_by"]]
+    res = tool_query_all_36_districts(**kwargs)
+    for d in res["districts"]:
+        if d["composite_index"] is not None:
+            d["composite_index"] = round(100 * d["composite_index"], 2)
+            d["pillars"] = {name: round(PILLAR_MAX_POINTS[name] * value, 2) for name, value in d["pillars"].items()}
+        d["source_status"] = res["source_status"]
+    overview = res.get("statewide_overview") or {}
+    if overview.get("statewide_avg_composite_index") is not None:
+        average = round(100 * overview["statewide_avg_composite_index"], 2)
+        res["statewide_overview"] = {**overview, "statewide_avg_composite_index": average}
+    return res
+
+
 class LeagueTableArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     division: Optional[str] = Field(default=None, description="Optional division filter (e.g. Konkan, Pune)")
@@ -249,14 +297,15 @@ class LeagueTableArgs(BaseModel):
 
 def tool_league_table(principal: CopilotPrincipal, args: LeagueTableArgs) -> Dict[str, Any]:
     """Fetch ranked leaderboard across Maharashtra districts scoped by caller permissions."""
-    role = principal.role.lower()
     as_of = datetime.now(timezone.utc).isoformat()
-    status = get_source_status()
-    
+
     # Restrict Collector/DIO Desk to their own district
-    if any(k in role for k in ["collector", "dio_desk", "dio"]):
-        d_code = (principal.district_code or "").upper()
-        res = tool_query_all_36_districts(include_metrics=True)
+    if principal.role in _DISTRICT_ROLES:
+        d_code = principal.district_code
+        if d_code not in VALID_DISTRICT_CODES:
+            return _scope_denied("District-scoped officer is missing a valid assigned district.", as_of)
+        res = district_scorecards(include_metrics=True)
+        status = res["source_status"]
         districts = [d for d in res.get("districts", []) if d["district_code"] == d_code]
         for d in districts:
             c = d.get("district_code", "MH-XX")
@@ -270,14 +319,19 @@ def tool_league_table(principal: CopilotPrincipal, args: LeagueTableArgs) -> Dic
             "scope": f"District {d_code} Authorized Scope Only",
             "total_districts": len(districts),
             "districts": districts,
-        })
+        }, status=status)
 
     # Restrict Division Head to their division
     division = args.division
-    if "director_konkan" in role or principal.division:
-        division = principal.division or "Konkan"
+    if principal.role == UserRole.DIVISION_HEAD or principal.division:
+        division = _officer_division(principal)
+        if not _resolve_division_district_list(division):
+            return _scope_denied("Division-scoped officer is missing a valid division.", as_of)
+    elif principal.role not in _STATE_ROLES:
+        return _scope_denied("Unrecognized role clearance.", as_of)
 
-    res = tool_query_all_36_districts(division=division, include_metrics=True, sort_by=args.sort_by or "composite_index")
+    res = district_scorecards(division=division, include_metrics=True, sort_by=args.sort_by or "composite_index")
+    status = res["source_status"]
     districts = res.get("districts", [])
     for d in districts:
         c = d.get("district_code", "MH-XX")
@@ -287,7 +341,7 @@ def tool_league_table(principal: CopilotPrincipal, args: LeagueTableArgs) -> Dic
         d["as_of"] = as_of
         d["source_status"] = status
         d["source_url"] = f"/district/{c}"
-    resp = build_tool_response(res)
+    resp = build_tool_response(res, status=status)
     if args.view:
         resp["view"] = args.view
     return resp
@@ -307,7 +361,8 @@ def tool_district_profile(principal: CopilotPrincipal, args: DistrictProfileArgs
     if err:
         return {"error": "PERMISSION_DENIED", "message": err, "as_of": as_of, "source_status": "live"}
 
-    res = tool_query_all_36_districts(include_metrics=True)
+    res = district_scorecards(include_metrics=True)
+    status = res["source_status"]
     for d in res.get("districts", []):
         if d["district_code"] == code:
             d["evidence_id"] = f"E_{code}"
@@ -336,13 +391,15 @@ def tool_pillar_breakdown(principal: CopilotPrincipal, args: PillarBreakdownArgs
     if err:
         return {"error": "PERMISSION_DENIED", "message": err, "as_of": as_of, "source_status": "live"}
 
-    res = tool_query_all_36_districts(include_metrics=True)
+    res = district_scorecards(include_metrics=True)
+    status = res["source_status"]
     for d in res.get("districts", []):
         if d["district_code"] == code:
             pillars = d.get("pillars", {})
             raw = d.get("raw_metrics", {})
             if args.pillar_name:
                 p_key = args.pillar_name.lower().strip()
+                p_key = PILLAR_ALIASES.get(p_key, p_key)
                 return build_tool_response({
                     "evidence_id": f"E_{code}_{p_key}",
                     "district_code": code,
@@ -380,46 +437,88 @@ class TrendArgs(BaseModel):
     days: Optional[int] = Field(default=30, ge=1, le=90, description="Window in days (1-90)")
 
 
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _daily_event_series(district_code: str, days: int) -> List[Dict[str, Any]]:
+    """Recorded events per IST day for one district; days without events are zero."""
+    today = datetime.now(IST).date()
+    start = today - timedelta(days=days - 1)
+    polarities: Dict[str, List[Optional[float]]] = {
+        (start + timedelta(days=i)).isoformat(): [] for i in range(days)
+    }
+    with sync_db_context() as session:
+        events = session.scalars(
+            select(CanonicalEvent).where(
+                CanonicalEvent.district_code == district_code,
+                CanonicalEvent.first_detected_at >= datetime.combine(start, datetime.min.time(), IST).astimezone(timezone.utc),
+            )
+        )
+        for event in events:
+            detected = event.first_detected_at
+            if detected.tzinfo is None:
+                detected = detected.replace(tzinfo=timezone.utc)
+            day = detected.astimezone(IST).date().isoformat()
+            if day in polarities:
+                polarities[day].append(_polarity_value(event))
+    series = []
+    for day, values in polarities.items():
+        known = [v for v in values if v is not None]
+        series.append({
+            "day": day,
+            "events": len(values),
+            "mean_sentiment": round(sum(known) / len(known), 3) if known else None,
+        })
+    return series
+
+
 def tool_trend(principal: CopilotPrincipal, args: TrendArgs) -> Dict[str, Any]:
-    """Retrieve historical trend line for a district's performance parameter."""
+    """Daily recorded events and sentiment for a district, with its current composite index."""
     code = normalize_district_code(args.district_code) or args.district_code.upper()
     err = verify_district_authorization(principal, code)
     as_of = datetime.now(timezone.utc).isoformat()
-    status = get_source_status()
     if err:
         return {"error": "PERMISSION_DENIED", "message": err, "as_of": as_of, "source_status": "live"}
 
-    # Compute deterministic trend points based on current district score
-    res = tool_query_all_36_districts(include_metrics=True)
-    baseline = 75.0
-    for d in res.get("districts", []):
-        if d["district_code"] == code:
-            baseline = float(d.get("composite_index", 75.0))
-            break
-
-    import random
-    rng = random.Random(code)
-    trend_points = []
     days = args.days or 30
-    for i in range(days):
-        day_offset = days - i
-        fluctuation = rng.uniform(-2.5, 2.5)
-        val = round(max(10.0, min(100.0, baseline + fluctuation)), 2)
-        trend_points.append({"day": f"Day -{day_offset}", "value": val})
+    try:
+        series = _daily_event_series(code, days)
+    except Exception as exc:
+        logger.warning("Trend history unavailable: %s", exc)
+        return {
+            "error": "DATA_UNAVAILABLE",
+            "message": "Daily event history is currently unavailable.",
+            "as_of": as_of,
+            "source_status": "unavailable",
+        }
 
+    metric = "sentiment" if args.metric == "sentiment" else "volume"
+    value_key = "mean_sentiment" if metric == "sentiment" else "events"
+    has_events = any(point["events"] for point in series)
+    points = [{"day": p["day"], "value": p[value_key]} for p in series if p[value_key] is not None]
+    gaps = []
+    if not has_events:
+        gaps.append(f"No events were recorded for this district in the last {days} days.")
+    if args.metric not in ("sentiment", "volume"):
+        gaps.append("Daily history is not recorded for the index, so daily recorded events are shown instead.")
+
+    card = tool_district_profile(principal, DistrictProfileArgs(district_code=code))
+    profile = card.get("data") or {}
     return build_tool_response({
-        "evidence_id": f"E_trend_{code}_{args.metric}",
+        "evidence_id": f"E_trend_{code}_{metric}",
         "district_code": code,
-        "metric": args.metric,
+        "name_en": profile.get("name_en", code),
+        "metric": metric,
         "days": days,
-        "current_value": baseline,
-        "points": trend_points,
-        "source_table": "district_metric_trends",
-        "source_id": f"{code}:{args.metric}",
+        "event_count": sum(p["events"] for p in series),
+        "composite_index": profile.get("composite_index"),
+        "points": points if has_events else [],
+        "gaps": gaps,
+        "source_table": "canonical_events",
+        "source_id": f"{code}:{metric}",
         "as_of": as_of,
-        "source_status": status,
         "source_url": f"/district/{code}",
-    }, status=status)
+    }, status=card["source_status"])
 
 
 class CompareDistrictsArgs(BaseModel):
@@ -439,7 +538,8 @@ def tool_compare_districts(principal: CopilotPrincipal, args: CompareDistrictsAr
             return {"error": "PERMISSION_DENIED", "message": f"Comparison refused: {err}", "as_of": as_of, "source_status": "live"}
         normalized.append(c)
 
-    res = tool_query_all_36_districts(include_metrics=True)
+    res = district_scorecards(include_metrics=True)
+    status = res["source_status"]
     matched = [d for d in res.get("districts", []) if d["district_code"] in normalized]
     for d in matched:
         c = d.get("district_code", "MH-XX")
@@ -463,7 +563,6 @@ class ActiveRumorsArgs(BaseModel):
 def tool_active_rumors(principal: CopilotPrincipal, args: ActiveRumorsArgs) -> Dict[str, Any]:
     """Retrieve unrefuted fact-check tickets and SLA countdowns."""
     as_of = datetime.now(timezone.utc).isoformat()
-    role = principal.role.lower()
     district_code = normalize_district_code(args.district_code) if args.district_code else None
     if args.district_code and not district_code:
         return {
@@ -478,35 +577,20 @@ def tool_active_rumors(principal: CopilotPrincipal, args: ActiveRumorsArgs) -> D
         if err:
             return {"error": "PERMISSION_DENIED", "message": err, "as_of": as_of, "source_status": "unavailable"}
         allowed_codes = [district_code]
-    elif any(key in role for key in ("collector", "dio_desk", "dio")):
-        district_code = normalize_district_code(principal.district_code or "")
-        if not district_code:
-            return {
-                "error": "PERMISSION_DENIED",
-                "message": "District-scoped officer is missing a valid assigned district.",
-                "as_of": as_of,
-                "source_status": "unavailable",
-            }
+    elif principal.role in _DISTRICT_ROLES:
+        district_code = principal.district_code
+        if district_code not in VALID_DISTRICT_CODES:
+            return _scope_denied("District-scoped officer is missing a valid assigned district.", as_of)
         allowed_codes = [district_code]
-    elif "division" in role or principal.division or "director_konkan" in role:
-        division = principal.division or "Konkan"
-        allowed_codes = DIVISION_DISTRICT_MAP.get(division, [])
+    elif principal.role == UserRole.DIVISION_HEAD or principal.division:
+        division = _officer_division(principal)
+        allowed_codes = _resolve_division_district_list(division)
         if not allowed_codes:
-            return {
-                "error": "PERMISSION_DENIED",
-                "message": "Division-scoped officer is missing a valid division.",
-                "as_of": as_of,
-                "source_status": "unavailable",
-            }
-    elif any(key in role for key in ("admin", "observer", "dg_admin", "director general", "state_director")):
+            return _scope_denied("Division-scoped officer is missing a valid division.", as_of)
+    elif principal.role in _STATE_ROLES:
         allowed_codes = [district[0] for district in DISTRICTS]
     else:
-        return {
-            "error": "PERMISSION_DENIED",
-            "message": "Unrecognized role clearance.",
-            "as_of": as_of,
-            "source_status": "unavailable",
-        }
+        return _scope_denied("Unrecognized role clearance.", as_of)
 
     try:
         with sync_db_context() as session:
@@ -554,6 +638,7 @@ def tool_active_rumors(principal: CopilotPrincipal, args: ActiveRumorsArgs) -> D
 
     return build_tool_response({
         "scope": district_code or principal.division or "Authorized Scope",
+        "district_code": district_code,
         "total_tickets": len(tickets),
         "tickets": tickets,
         "source_status": "live",
@@ -565,7 +650,11 @@ class ForecastArgs(BaseModel):
     district_code: str = Field(description="Official district code (e.g. MH-04)")
 
 
+_FORECAST_MAX_AGE_SECONDS = 6 * 60 * 60
+
+
 def _validated_forecast_artifact() -> Optional[Dict[str, Any]]:
+    """Return a current forecast or stale diagnostics without any district data."""
     configured_path = os.getenv("STGNN_FORECAST_ARTIFACT")
     default_dir = Path(__file__).resolve().parents[3] / "artifacts"
     if configured_path:
@@ -578,6 +667,8 @@ def _validated_forecast_artifact() -> Optional[Dict[str, Any]]:
         )
 
     canonical_codes = [district[0] for district in DISTRICTS]
+    now = datetime.now(timezone.utc)
+    stale_age = None
     for path in candidates:
         try:
             artifact = json.loads(path.read_text(encoding="utf-8"))
@@ -588,16 +679,31 @@ def _validated_forecast_artifact() -> Optional[Dict[str, Any]]:
                 or not isinstance(districts, list)
                 or [item.get("district_code") for item in districts] != canonical_codes
                 or any(
-                    not isinstance(item.get("risk_score"), (int, float))
+                    type(item.get("risk_score")) not in (int, float)
                     or not 0 <= item["risk_score"] <= 1
                     for item in districts
                 )
             ):
-                logger.warning("Ignoring invalid StGNN forecast artifact at %s", path)
+                logger.warning("Ignoring invalid StGNN forecast artifact")
+                continue
+            # A copied artifact can have a fresh mtime long after its horizon expires.
+            issued = datetime.fromisoformat(artifact.get("forecast_timestamp", "").replace("Z", "+00:00"))
+            if issued.tzinfo is None or issued > now:
+                continue
+            age = int((now - issued).total_seconds())
+            if age >= _FORECAST_MAX_AGE_SECONDS:
+                stale_age = age if stale_age is None else min(stale_age, age)
                 continue
             return artifact
-        except (OSError, ValueError, TypeError, AttributeError) as exc:
-            logger.warning("Could not read StGNN forecast artifact at %s: %s", path, exc)
+        except (OSError, ValueError, TypeError, AttributeError):
+            logger.warning("Could not read or validate StGNN forecast artifact")
+    if stale_age is not None:
+        return {
+            "error": "FORECAST_UNAVAILABLE",
+            "reason": "stale_artifact",
+            "artifact_age_seconds": stale_age,
+            "max_age_seconds": _FORECAST_MAX_AGE_SECONDS,
+        }
     return None
 
 
@@ -630,15 +736,18 @@ def tool_forecast(principal: CopilotPrincipal, args: ForecastArgs) -> Dict[str, 
 
     forecast = _validated_forecast_artifact()
     source_table = "stgnn_forecast_artifacts"
-    if forecast is None:
+    if forecast is None or forecast.get("error"):
+        diagnostics = forecast or {}
         try:
             forecast = _run_live_forecast()
             source_table = "live_temporal_db"
-        except Exception as exc:
-            logger.warning("Live StGNN forecast is unavailable: %s", exc)
+        except Exception:
+            logger.warning("Live StGNN forecast is unavailable")
             return {
+                **diagnostics,
                 "error": "FORECAST_UNAVAILABLE",
                 "message": "No validated live forecast artifact or usable live model/data is available.",
+                "district_code": code,
                 "as_of": as_of,
                 "source_status": "unavailable",
             }
@@ -657,13 +766,18 @@ def tool_forecast(principal: CopilotPrincipal, args: ForecastArgs) -> Dict[str, 
 
     risk = float(district["risk_score"])
     velocity = "HIGH" if risk >= 0.75 else "MODERATE" if risk >= 0.4 else "LOW"
-    return build_tool_response({
+    authorized_contagion = [
+        nb
+        for nb in _NEIGHBOR_ADJACENCY.get(code, [])
+        if verify_district_authorization(principal, nb) is None
+    ][:3]
+    response = build_tool_response({
         "evidence_id": f"E_forecast_{code}",
         "district_code": code,
         "forecast_window": "6-Hour Predictive Horizon",
         "diffusion_risk_index": risk,
         "spread_velocity": velocity,
-        "predicted_contagion_districts": _NEIGHBOR_ADJACENCY.get(code, [])[:3],
+        "predicted_contagion_districts": authorized_contagion,
         "model": "Eureka-A3TGCN",
         "provenance": "live_temporal_db",
         "source_table": source_table,
@@ -674,6 +788,8 @@ def tool_forecast(principal: CopilotPrincipal, args: ForecastArgs) -> Dict[str, 
         "forecasted_volume_6h": district.get("forecasted_volume_6h"),
         "forecasted_rumors_6h": district.get("forecasted_rumors_6h"),
     }, status="live")
+    response["as_of"] = response["data"]["as_of"]
+    return response
 
 
 class NeighborsArgs(BaseModel):
@@ -697,7 +813,10 @@ def tool_neighbors(principal: CopilotPrincipal, args: NeighborsArgs) -> Dict[str
     all_districts = tool_query_all_36_districts(include_metrics=False).get("districts", [])
     district_dict = {d["district_code"]: d["name_en"] for d in all_districts}
 
-    first_hop = list(_NEIGHBOR_ADJACENCY.get(code, []))
+    first_hop = [
+        neighbor for neighbor in _NEIGHBOR_ADJACENCY.get(code, [])
+        if verify_district_authorization(principal, neighbor) is None
+    ]
     nodes = [{"id": code, "label": district_dict.get(code, code), "type": "target"}]
     edges = []
 
@@ -709,6 +828,8 @@ def tool_neighbors(principal: CopilotPrincipal, args: NeighborsArgs) -> Dict[str
         for n1 in list(first_hop):
             second_hop = _NEIGHBOR_ADJACENCY.get(n1, [])
             for n2 in second_hop:
+                if verify_district_authorization(principal, n2):
+                    continue
                 if n2 != code and n2 not in [node["id"] for node in nodes]:
                     nodes.append({"id": n2, "label": district_dict.get(n2, n2), "type": "neighbor_2"})
                     edges.append({"from": n1, "to": n2, "relation": "BORDERS"})
@@ -736,29 +857,18 @@ class DivisionRollupArgs(BaseModel):
 def tool_division_rollup(principal: CopilotPrincipal, args: DivisionRollupArgs) -> Dict[str, Any]:
     """Aggregate metrics across all districts in an administrative revenue division."""
     div_name = args.division.strip()
-    role = principal.role.lower()
     as_of = datetime.now(timezone.utc).isoformat()
-    status = get_source_status()
 
-    # RBAC: Only State Admin or the specific Division Head can access
-    if "director_konkan" in role or principal.division:
-        user_div = principal.division or "Konkan"
-        if div_name.lower() != user_div.lower():
-            return {
-                "error": "PERMISSION_DENIED",
-                "message": f"Officer is assigned to '{user_div}' division and cannot view '{div_name}'.",
-                "as_of": as_of,
-                "source_status": "live",
-            }
-    elif any(k in role for k in ["collector", "dio_desk", "dio"]):
-        return {
-            "error": "PERMISSION_DENIED",
-            "message": "Division rollup requires Division Head or State DG clearance.",
-            "as_of": as_of,
-            "source_status": "live",
-        }
+    if principal.role != UserRole.DIVISION_HEAD and principal.role not in _STATE_ROLES:
+        return _scope_denied("Division rollup requires Division Head or statewide clearance.", as_of)
+    if principal.role == UserRole.DIVISION_HEAD or principal.division:
+        user_div = _officer_division(principal)
+        requested = set(_resolve_division_district_list(div_name))
+        if not requested or not requested <= set(_resolve_division_district_list(user_div)):
+            return _scope_denied("Requested division is outside the assigned scope.", as_of)
 
-    res = tool_query_all_36_districts(division=div_name, include_metrics=True)
+    res = district_scorecards(division=div_name, include_metrics=True)
+    status = res["source_status"]
     districts = res.get("districts", [])
     if not districts:
         return {"error": "NOT_FOUND", "message": f"No districts found for division '{div_name}'.", "as_of": as_of, "source_status": "unavailable"}
@@ -772,12 +882,14 @@ def tool_division_rollup(principal: CopilotPrincipal, args: DivisionRollupArgs) 
         d["source_status"] = status
         d["source_url"] = f"/district/{c}"
 
-    avg_score = round(sum(d.get("composite_index", 0) for d in districts) / len(districts), 2)
+    scores = [d["composite_index"] for d in districts if d["composite_index"] is not None]
+    avg_score = round(sum(scores) / len(scores), 2) if scores else None
     return build_tool_response({
         "evidence_id": f"E_division_{div_name}",
         "division": div_name,
         "district_count": len(districts),
         "average_composite_index": avg_score,
+        "scored_district_count": len(scores),
         "districts": districts,
         "source_table": "division_rollups",
         "source_id": div_name,

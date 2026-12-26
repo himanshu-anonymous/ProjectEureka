@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import { apiRequestRaw } from '@/api/client';
+import React from 'react';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { UserRole } from '@/types/dashboard';
@@ -8,14 +10,9 @@ import { MOCK_USERS } from '@/lib/serverData';
 
 export const ProfileScreen: React.FC = () => {
   const { userRole, setUserRole, currentUser, login, language, setLanguage } = useDashboardStore();
-  const [saveSuccess, setSaveSuccess] = useState(false);
-
-  const handleSave = () => {
-    setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 2500);
-  };
 
   const handleRoleSwitch = (roleKey: UserRole) => {
+    if (process.env.NODE_ENV !== 'development') return;
     setUserRole(roleKey);
 
     // Sync currentUser to the corresponding mock user persona
@@ -25,10 +22,10 @@ export const ProfileScreen: React.FC = () => {
       login(selectedUser);
 
       // Re-issue JWT session for the selected persona
-      fetch('/api/auth/login', {
+      apiRequestRaw('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: selectedUser.username, pin: '8842' }),
+        body: JSON.stringify({ username: selectedUser.username, pin: 'dev-only-pin' }),
       })
         .then((res) => res.json())
         .then((data) => {
@@ -307,65 +304,67 @@ export const ProfileScreen: React.FC = () => {
 
         {/* Role Delegation & Preferences */}
         <div className="lg:col-span-2 bg-surface border border-slate-200 rounded-lg p-5 space-y-5 text-xs shadow-2xs">
-          {/* Active Role Selector */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <label className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
-                <MaterialIcon name="shield" size="xs" className="text-gov-primary" />
-                <span>
-                  {language === 'mr' ? 'अधिकारी भूमिका बदला / प्रत्यायोजन' : 'Switch Officer Persona / Role Delegation'}
+          {/* Persona switcher, development builds only */}
+          {process.env.NODE_ENV === 'development' && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
+                  <MaterialIcon name="shield" size="xs" className="text-gov-primary" />
+                  <span>
+                    {language === 'mr' ? 'अधिकारी भूमिका बदला / प्रत्यायोजन' : 'Switch Officer Persona / Role Delegation'}
+                  </span>
+                </label>
+                <span className="text-[10px] text-slate-400 font-mono">
+                  {language === 'mr' ? 'सुरक्षा स्तर अनुकरण' : 'Simulate Clearance Tiers'}
                 </span>
-              </label>
-              <span className="text-[10px] text-slate-400 font-mono">
-                {language === 'mr' ? 'सुरक्षा स्तर अनुकरण' : 'Simulate Clearance Tiers'}
-              </span>
-            </div>
+              </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {roles.map((r) => {
-                const isActive = userRole === r.id;
-                return (
-                  <button
-                    type="button"
-                    key={r.id}
-                    onClick={() => handleRoleSwitch(r.id)}
-                    className={`p-3.5 rounded-lg border text-left transition-colors flex flex-col justify-between cursor-pointer ${
-                      isActive
-                        ? 'bg-gov-primary text-white border-gov-primary shadow-xs ring-2 ring-gov-accent/50'
-                        : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50 hover:border-slate-400'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-xs">{language === 'mr' ? r.titleMr : r.titleEn}</span>
-                        {isActive && <span className="w-2 h-2 rounded-full bg-amber-400"></span>}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {roles.map((r) => {
+                  const isActive = userRole === r.id;
+                  return (
+                    <button
+                      type="button"
+                      key={r.id}
+                      onClick={() => handleRoleSwitch(r.id)}
+                      className={`p-3.5 rounded-lg border text-left transition-colors flex flex-col justify-between cursor-pointer ${
+                        isActive
+                          ? 'bg-gov-primary text-white border-gov-primary shadow-xs ring-2 ring-gov-accent/50'
+                          : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50 hover:border-slate-400'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-xs">{language === 'mr' ? r.titleMr : r.titleEn}</span>
+                          {isActive && <span className="w-2 h-2 rounded-full bg-amber-400"></span>}
+                        </div>
+                        <div
+                          className={`text-[10px] mt-0.5 font-medium ${
+                            isActive ? 'text-amber-300' : 'text-slate-500'
+                          }`}
+                        >
+                          <strong>{language === 'mr' ? r.officerMr : r.officer}</strong>
+                        </div>
+                        <p
+                          className={`text-[11px] mt-2 leading-relaxed ${
+                            isActive ? 'text-slate-200' : 'text-slate-600'
+                          }`}
+                        >
+                          {language === 'mr' ? r.descMr : r.descEn}
+                        </p>
                       </div>
-                      <div
-                        className={`text-[10px] mt-0.5 font-medium ${
-                          isActive ? 'text-amber-300' : 'text-slate-500'
-                        }`}
-                      >
-                        <strong>{language === 'mr' ? r.officerMr : r.officer}</strong>
-                      </div>
-                      <p
-                        className={`text-[11px] mt-2 leading-relaxed ${
-                          isActive ? 'text-slate-200' : 'text-slate-600'
-                        }`}
-                      >
-                        {language === 'mr' ? r.descMr : r.descEn}
-                      </p>
-                    </div>
 
-                    <div className="mt-3 pt-2 border-t border-slate-200/40 text-[10px] font-mono">
-                      <span className={isActive ? 'text-amber-200 font-bold' : 'text-slate-500'}>
-                        {language === 'mr' ? r.clearanceMr : r.clearanceEn}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
+                      <div className="mt-3 pt-2 border-t border-slate-200/40 text-[10px] font-mono">
+                        <span className={isActive ? 'text-amber-200 font-bold' : 'text-slate-500'}>
+                          {language === 'mr' ? r.clearanceMr : r.clearanceEn}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Localization Preferences */}
           <div className="space-y-3 pt-2 border-t border-slate-100">
@@ -400,64 +399,16 @@ export const ProfileScreen: React.FC = () => {
 
             {/* Save Preferences Action (Adjacent to Language Selector) */}
             <div className="pt-2 flex items-center justify-between">
-              {saveSuccess ? (
-                <span className="text-emerald-700 font-bold flex items-center gap-1.5 text-xs">
-                  <MaterialIcon name="check_circle" size="xs" className="text-emerald-600" />
-                  <span>
-                    {language === 'mr' ? 'अधिकारी प्राधान्ये जतन केली' : 'Officer preferences verified and saved'}
-                  </span>
-                </span>
-              ) : (
-                <span className="text-slate-400 text-[11px]">
-                  {language === 'mr'
-                    ? 'सेटिंग्ज त्वरित लागू होतात'
-                    : 'Settings take effect immediately'}
-                </span>
-              )}
-
-              <button
-                type="button"
-                onClick={handleSave}
-                className={`px-4 py-2 rounded text-xs font-bold transition-colors shadow-2xs flex items-center gap-1.5 cursor-pointer ${
-                  saveSuccess
-                    ? 'bg-emerald-700 text-white'
-                    : 'bg-gov-primary hover:bg-gov-primary-dark text-white'
-                }`}
-              >
-                {saveSuccess && <MaterialIcon name="check_circle" size="xs" />}
-                <span>
-                  {saveSuccess
-                    ? language === 'mr'
-                      ? 'प्राधान्ये जतन केली'
-                      : 'Preferences Saved'
-                    : language === 'mr'
-                    ? 'अधिकारी प्राधान्ये जतन करा'
-                    : 'Save Officer Preferences'}
-                </span>
-              </button>
-            </div>
-          </div>
-
-          {/* Infrastructure & Audit Footprint */}
-          <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-slate-600 text-[11px] space-y-1">
-            <div className="flex items-center gap-1.5 font-bold text-slate-800">
-              <MaterialIcon name="dns" size="xs" className="text-slate-500" />
-              <span>
-                {language === 'mr' ? 'महा-क्लाउड शासन पायाभूत सुविधा पडताळणी' : 'Maha-Cloud Gov Infrastructure Verification'}
+              <span className="text-slate-400 text-[11px]">
+                {language === 'mr'
+                  ? 'सेटिंग्ज त्वरित लागू होतात'
+                  : 'Settings take effect immediately'}
               </span>
+
+              <NotConnectedButton className="px-4 py-2 rounded text-xs font-bold shadow-2xs flex items-center gap-1.5 bg-gov-primary text-white">
+                <span>{language === 'mr' ? 'अधिकारी प्राधान्ये जतन करा' : 'Save Officer Preferences'}</span>
+              </NotConnectedButton>
             </div>
-            <p className="text-slate-500">
-              {language === 'mr' ? (
-                <>
-                  राज्य डेटा केंद्र (SDC) महानेट टियर-४ क्लाउड संरचनेवर सत्र सत्यापित. सर्व कृती, क्वेरी प्रेषण आणि खंडन मंजुऱ्या अधिकृत SHA-256 डिजिटल ऑडिट नोंदीसह <strong>{officerName}</strong> ({officerId}) साठी नोंदवल्या जातात.
-                </>
-              ) : (
-                <>
-                  Session verified on State Data Centre (SDC) MahNet Tier-4 cloud infrastructure. All actions, query dispatches, and rebuttal authorizations are signed with official SHA-256 digital governance audit logs for{' '}
-                  <strong>{officerName}</strong> ({officerId}).
-                </>
-              )}
-            </p>
           </div>
         </div>
       </div>

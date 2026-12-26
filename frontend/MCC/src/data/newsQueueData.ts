@@ -312,67 +312,6 @@ export function formatVolume(num: number): string {
   return `${num} Reach`;
 }
 
-export function generateRandomQueueItem(idCounter: number): NewsQueueItem {
-  const channel = NEWS_CHANNELS[Math.floor(Math.random() * NEWS_CHANNELS.length)];
-  const template = HEADLINE_TEMPLATES[Math.floor(Math.random() * HEADLINE_TEMPLATES.length)];
-
-  const scoreJitter = Math.floor(Math.random() * 9) - 4; // -4 to +4
-  const finalScore = Math.max(45, Math.min(99, template.baseScore + scoreJitter));
-
-  let scoreLevel: 'Critical' | 'High' | 'Moderate' | 'Routine' = 'Moderate';
-  if (finalScore >= 90) scoreLevel = 'Critical';
-  else if (finalScore >= 75) scoreLevel = 'High';
-  else if (finalScore >= 60) scoreLevel = 'Moderate';
-  else scoreLevel = 'Routine';
-
-  const reachJitter = Math.floor(Math.random() * 30000) - 15000;
-  const finalReach = Math.max(12000, template.baseReach + reachJitter);
-  const impressions = `${(finalReach * 2.8 / 1000).toFixed(1)}K views`;
-
-  const now = new Date();
-
-  const channelUrls: Record<string, string> = {
-    'ABP Majha': 'https://marathi.abplive.com',
-    'TV9 Marathi': 'https://www.tv9marathi.com',
-    'Lokmat': 'https://www.lokmat.com',
-    'Zee 24 Taas': 'https://zeenews.india.com/marathi',
-    'Saam TV': 'https://www.saamtv.com',
-    'Maharashtra Times': 'https://maharashtratimes.com',
-    'Pudhari': 'https://pudhari.news',
-    'News18 Lokmat': 'https://lokmat.news18.com',
-    'Sakal': 'https://www.esakal.com',
-    'PTI Bhasha': 'https://www.ptinews.com',
-    'Regional Digital Wire': 'https://dgipr.maharashtra.gov.in',
-    'Navakal': 'https://navakal.org',
-  };
-
-  const primaryUrl = channelUrls[channel.name] || 'https://dgipr.maharashtra.gov.in';
-
-  return {
-    id: `NQ-${8400 + idCounter}`,
-    source: channel.name,
-    sourceShort: channel.short,
-    url: primaryUrl,
-    sources: [
-      { name: channel.name, nameMr: channel.nameMr, url: primaryUrl, type: channel.type },
-      { name: 'DGIPR Wire', nameMr: 'माहिती कक्ष', url: 'https://dgipr.maharashtra.gov.in', type: 'Official' },
-    ],
-    channelType: channel.type,
-    newsMr: template.newsMr,
-    newsEn: template.newsEn,
-    district: template.district,
-    scoring: finalScore,
-    scoreLevel,
-    sentiment: template.sentiment,
-    verification: template.verification,
-    credibilityScore: channel.credibility,
-    credibilityTier: channel.tier,
-    volumes: formatVolume(finalReach),
-    impressions,
-    timestamp: formatTime(now),
-  };
-}
-
 export const INITIAL_QUEUE_ITEMS: NewsQueueItem[] = [
   {
     id: 'NQ-8401',

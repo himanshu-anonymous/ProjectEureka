@@ -128,6 +128,7 @@ def test_scoring_api_leaderboard_endpoint(api_client, dg_admin_token):
     data = response.json()
     assert data["status"] == "success"
     assert data["total_districts"] == 36
+    assert data["source_status"] == "demo"
     leaderboard = data["leaderboard"]
     assert len(leaderboard) == 36
     assert leaderboard[0]["rank"] == 1
@@ -142,6 +143,7 @@ def test_scoring_api_single_district_endpoint(api_client, dg_admin_token):
 
     dist = response.json()
     assert dist["district"] == "Thane"
+    assert dist["source_status"] == "demo"
     assert dist["district_code"] == "MH-04"
     expected_total = round(
         0.35 * dist["p1_response_velocity_sla"]

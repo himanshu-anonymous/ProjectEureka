@@ -7,7 +7,11 @@ import { ScoreMetricBar } from './ScoreMetricBar';
 import { ScoreDecompositionSkeleton } from '@/components/skeletons/ScoreDecompositionSkeleton';
 import { getDistrictName } from '@/lib/dataLocalization';
 import { getDistrictSentiment } from '@/lib/sentimentEngine';
+import { displayValue } from '@/lib/displayValue';
+import { EmptyFeed } from '@/components/shared/EmptyFeed';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
+import type { DistrictData } from '@/types/dashboard';
 
 export interface ScoreDecompositionProps {
   /** Optional prop to enable cross-panel highlighting when a district is selected from toolbar */
@@ -17,39 +21,43 @@ export interface ScoreDecompositionProps {
 export const ScoreDecomposition: React.FC<ScoreDecompositionProps> = ({
   highlightDistrict,
 }) => {
-  const { districts, selectedDistrictId, selectedPeriod, language, isLoadingData } =
+  const { districts, districtsSource, selectedDistrictId, selectedPeriod, language, isLoadingData } =
     useDashboardStore();
   const t = useTranslation(language);
 
   const isAllDistricts = !selectedDistrictId || selectedDistrictId === 'all';
   const matchedDistrict = districts.find((d) => d.id === selectedDistrictId?.toLowerCase());
 
-  // Statewide view: average the four pillars across the ingested districts so the
-  // panel describes the whole scope instead of borrowing one district's numbers.
+  // Statewide view: average each pillar over the districts that reported it.
   const statewide = useMemo(() => {
     if (districts.length === 0) return undefined;
-    const avg = (pick: (d: (typeof districts)[number]) => number | undefined) =>
-      Math.round(districts.reduce((acc, d) => acc + (pick(d) ?? 0), 0) / (districts.length || 1));
+    const avg = (pick: (d: DistrictData) => number | null | undefined) => {
+      const known = districts.map(pick).filter((value): value is number => typeof value === 'number');
+      return known.length ? Math.round((known.reduce((sum, value) => sum + value, 0) / known.length) * 10) / 10 : null;
+    };
+    const releases = avg((d) => d.releases);
 
     return {
       ...districts[0],
       id: 'all',
       name: 'All Districts',
       nameMr: 'सर्व जिल्हे',
-      rank: 0,
-      releases: districts.reduce((acc, d) => acc + d.releases, 0),
-      avgTAT: avg((d) => d.avgTAT),
+      rank: null,
+      releases: releases === null ? null : districts.reduce((sum, d) => sum + (d.releases ?? 0), 0),
       sentiment: avg((d) => d.sentiment),
       crisisSLA: avg((d) => d.crisisSLA),
       cpi: avg((d) => d.cpi),
       volumeScore: avg((d) => d.volumeScore),
-      tatScore: avg((d) => d.tatScore),
+      tatScore: avg((d) => d.tatScore) ?? undefined,
       sentimentScore: avg((d) => d.sentimentScore),
       crisisScore: avg((d) => d.crisisScore),
     };
   }, [districts]);
 
   const selected = isAllDistricts ? statewide : matchedDistrict;
+  const isDemo = districtsSource === 'demo';
+  // The sample set scores four pillars out of 25. The live report scores three, out of 35, 35 and 30.
+  const pillarMax = isDemo ? { volume: 25, sentiment: 25, crisis: 25 } : { volume: 35, sentiment: 35, crisis: 30 };
 
   const sentimentBreakdown = useMemo(() => {
     return getDistrictSentiment(selected && !isAllDistricts ? selected.id : undefined, selectedPeriod);
@@ -76,19 +84,7 @@ export const ScoreDecomposition: React.FC<ScoreDecompositionProps> = ({
           </h3>
           <p className="text-xs text-slate-500 font-medium">{t.zone3.subtitle}</p>
         </div>
-        <div className="p-8 flex flex-col items-center justify-center text-center gap-2">
-          <MaterialIcon name="bar_chart" size="md" className="text-slate-300" />
-          <p className="text-sm font-semibold text-slate-700">
-            {language === 'mr'
-              ? 'या जिल्ह्याची अद्याप टेलीमेट्री उपलब्ध नाही'
-              : 'No telemetry ingested for this district yet'}
-          </p>
-          <p className="text-xs text-slate-500 max-w-sm">
-            {language === 'mr'
-              ? 'सध्या सक्रिय जिल्ह्यांचा डेटा उपलब्ध आहे. कृपया दुसरा जिल्हा निवडा.'
-              : 'Decomposition is computed for active reporting districts. Choose another district to inspect its score.'}
-          </p>
-        </div>
+        <EmptyFeed source={districtsSource} />
       </div>
     );
   }
@@ -107,7 +103,8 @@ export const ScoreDecomposition: React.FC<ScoreDecompositionProps> = ({
         </div>
 
         <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-          {selected.rank > 0 && (
+          {isDemo && <SampleDataBadge />}
+          {selected.rank !== null && (
             <>
               <span className="text-gov-primary font-bold">
                 #{selected.rank}
@@ -116,7 +113,7 @@ export const ScoreDecomposition: React.FC<ScoreDecompositionProps> = ({
             </>
           )}
           <span className="font-mono font-bold text-gov-primary">
-            {selected.cpi} <span className="font-sans font-medium text-slate-500">/ 100</span>
+            {displayValue(selected.cpi, language)} <span className="font-sans font-medium text-slate-500">/ 100</span>
           </span>
         </div>
       </div>
@@ -129,19 +126,22 @@ export const ScoreDecomposition: React.FC<ScoreDecompositionProps> = ({
           title={t.zone3.volumeTitle}
           subtitle={t.zone3.volumeSub}
           score={selected.volumeScore}
-          valueLabel={`${selected.releases} ${language === 'mr' ? 'पत्रके' : 'releases'}`}
-          gapLabel={`${25 - selected.volumeScore} ${t.zone3.gapSuffix}`}
+          maxScore={pillarMax.volume}
+          valueLabel={displayValue(selected.releases, language, language === 'mr' ? ' पत्रके' : ' releases')}
+          gapSuffix={t.zone3.gapSuffix}
         />
 
         {/* 2. Citizen Resolution Rate */}
-        <ScoreMetricBar
-          icon="check_circle"
-          title={t.zone3.tatTitle}
-          subtitle={t.zone3.tatSub}
-          score={selected.tatScore ?? 0}
-          valueLabel={`${(Math.min(99.8, Math.max(93.5, 100 - ((selected.avgTAT ?? 40) / 25)))).toFixed(1)}% ${language === 'mr' ? 'निवारण' : 'resolved'}`}
-          gapLabel={`${25 - (selected.tatScore ?? 0)} ${t.zone3.gapSuffix}`}
-        />
+        {selected.tatScore !== undefined && (
+          <ScoreMetricBar
+            icon="check_circle"
+            title={t.zone3.tatTitle}
+            subtitle={t.zone3.tatSub}
+            score={selected.tatScore}
+            valueLabel=""
+            gapSuffix={t.zone3.gapSuffix}
+          />
+        )}
 
         {/* 3. Media Sentiment Score (Multi-Channel 4-Stream Composite) */}
         <div className="space-y-1.5 p-2 rounded-md hover:bg-slate-50 transition-colors">
@@ -150,12 +150,13 @@ export const ScoreDecomposition: React.FC<ScoreDecompositionProps> = ({
             title={t.zone3.sentimentTitle}
             subtitle={t.zone3.sentimentSub}
             score={selected.sentimentScore}
-            valueLabel={`${selected.sentiment}%`}
-            gapLabel={`${25 - selected.sentimentScore} ${t.zone3.gapSuffix}`}
+            maxScore={pillarMax.sentiment}
+            valueLabel={displayValue(selected.sentiment, language, '%')}
+            gapSuffix={t.zone3.gapSuffix}
           />
 
           {/* 4-Channel Weighted Breakdown Badges */}
-          <div className="mt-2 pt-2 border-t border-slate-100">
+          {isDemo && <div className="mt-2 pt-2 border-t border-slate-100">
             <div className="text-xs font-semibold text-slate-500 flex items-center gap-1 mb-1.5">
               <MaterialIcon name="bar_chart" size="xs" className="text-slate-400" />
               <span>
@@ -212,7 +213,7 @@ export const ScoreDecomposition: React.FC<ScoreDecompositionProps> = ({
                 </div>
               </div>
             </div>
-          </div>
+          </div>}
         </div>
 
         {/* 4. Crisis SLA */}
@@ -221,12 +222,13 @@ export const ScoreDecomposition: React.FC<ScoreDecompositionProps> = ({
           title={t.zone3.crisisTitle}
           subtitle={t.zone3.crisisSub}
           score={selected.crisisScore}
-          valueLabel={`${selected.crisisSLA}% SLA`}
-          gapLabel={`${25 - selected.crisisScore} ${t.zone3.gapSuffix}`}
+          maxScore={pillarMax.crisis}
+          valueLabel={displayValue(selected.crisisSLA, language, '% SLA')}
+          gapSuffix={t.zone3.gapSuffix}
         />
 
-        {/* 5. 6-Month Historical Governance Index Velocity & Trajectory Chart (Fills lower empty space) */}
-        <div className="mt-3 p-3 bg-slate-50/80 rounded-xl border border-slate-200/90 shadow-2xs flex-1 flex flex-col justify-between">
+        {/* 5. Illustrative trajectory. No score history is stored, so it is sample-only. */}
+        {isDemo && <div className="mt-3 p-3 bg-slate-50/80 rounded-xl border border-slate-200/90 shadow-2xs flex-1 flex flex-col justify-between">
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-1.5">
               <MaterialIcon name="trending_up" size="xs" className="text-[#20A765]" />
@@ -234,9 +236,7 @@ export const ScoreDecomposition: React.FC<ScoreDecompositionProps> = ({
                 {language === 'mr' ? '६-महिन्यांचा कामगिरी कल व प्रगती निर्देशांक' : '6-Month Index Trajectory & Velocity'}
               </span>
             </div>
-            <span className="text-[10px] font-mono font-bold text-[#20A765] bg-emerald-50 px-2 py-0.5 rounded border border-[#20A765]/30">
-              {language === 'mr' ? 'सरासरी वाढ' : 'Avg Velocity'}: +4.8%
-            </span>
+            <SampleDataBadge />
           </div>
 
           {/* SVG Multi-Month Velocity Chart */}
@@ -269,11 +269,11 @@ export const ScoreDecomposition: React.FC<ScoreDecompositionProps> = ({
               />
               {/* Data points */}
               {[
-                { x: 10, y: 65, label: 'May', val: (selected.cpi - 7.2).toFixed(1) },
-                { x: 70, y: 55, label: 'Jun', val: (selected.cpi - 5.4).toFixed(1) },
-                { x: 130, y: 48, label: 'Jul', val: (selected.cpi - 4.1).toFixed(1) },
-                { x: 190, y: 42, label: 'Aug', val: (selected.cpi - 2.8).toFixed(1) },
-                { x: 250, y: 30, label: 'Sep', val: (selected.cpi - 1.2).toFixed(1) },
+                { x: 10, y: 65, label: 'May', val: ((selected.cpi ?? 0) - 7.2).toFixed(1) },
+                { x: 70, y: 55, label: 'Jun', val: ((selected.cpi ?? 0) - 5.4).toFixed(1) },
+                { x: 130, y: 48, label: 'Jul', val: ((selected.cpi ?? 0) - 4.1).toFixed(1) },
+                { x: 190, y: 42, label: 'Aug', val: ((selected.cpi ?? 0) - 2.8).toFixed(1) },
+                { x: 250, y: 30, label: 'Sep', val: ((selected.cpi ?? 0) - 1.2).toFixed(1) },
                 { x: 310, y: 22, label: 'Oct', val: Number(selected.cpi).toFixed(1) },
               ].map((pt, i) => (
                 <g key={pt.label}>
@@ -292,10 +292,10 @@ export const ScoreDecomposition: React.FC<ScoreDecompositionProps> = ({
           <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1.5 border-t border-slate-200/60 mt-1">
             <span>
               {language === 'mr' ? 'कामगिरी निर्देशांक:' : 'Overall Index:'}{' '}
-              <strong className="text-slate-800 font-mono font-bold">{selected.cpi} CPI</strong>
+              <strong className="text-slate-800 font-mono font-bold">{displayValue(selected.cpi, language)} CPI</strong>
             </span>
           </div>
-        </div>
+        </div>}
       </div>
     </div>
   );

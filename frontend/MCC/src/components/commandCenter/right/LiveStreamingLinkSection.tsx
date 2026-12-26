@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { useDashboardStore } from '@/stores/dashboardStore';
 
 export const LiveStreamingLinkSection: React.FC = () => {
@@ -12,18 +13,9 @@ export const LiveStreamingLinkSection: React.FC = () => {
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [streamQuality, setStreamQuality] = useState<'1080p' | '720p'>('1080p');
-  const [elapsedSeconds, setElapsedSeconds] = useState<number>(6138);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
   const playerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!isPlaying) return;
-    const interval = setInterval(() => {
-      setElapsedSeconds((s) => s + 1);
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [isPlaying]);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -42,19 +34,12 @@ export const LiveStreamingLinkSection: React.FC = () => {
     }
   };
 
-  const formatElapsed = (sec: number) => {
-    const h = Math.floor(sec / 3600).toString().padStart(2, '0');
-    const m = Math.floor((sec % 3600) / 60).toString().padStart(2, '0');
-    const s = (sec % 60).toString().padStart(2, '0');
-    return `${h}:${m}:${s}`;
-  };
-
   const sources = [
     {
       id: 'cmo' as const,
       label: isMr ? 'मुख्यमंत्री कक्ष' : 'CMO Briefing',
-      viewers: isMr ? '१४.२ हजार थेट' : '14.2K Live',
-      title: isMr ? 'मा. मुख्यमंत्री पत्रकार परिषद (थेट प्रक्षेपण)' : 'Hon. Chief Minister Press Briefing (Live Telecast)'
+      viewers: isMr ? 'नमुना' : 'Sample',
+      title: isMr ? 'मा. मुख्यमंत्री पत्रकार परिषद ' : 'Hon. Chief Minister Press Briefing'
     },
     {
       id: 'cabinet' as const,
@@ -87,10 +72,7 @@ export const LiveStreamingLinkSection: React.FC = () => {
             </p>
           </div>
         </div>
-        <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-rose-700 whitespace-nowrap">
-          <span className="w-1.5 h-1.5 rounded-full bg-rose-600 animate-pulse shrink-0"></span>
-          <span>{isMr ? 'थेट सुरू' : 'ON AIR'}</span>
-        </span>
+        <SampleDataBadge />
       </div>
 
       {/* Source Selectors */}
@@ -119,7 +101,7 @@ export const LiveStreamingLinkSection: React.FC = () => {
         <div className="flex items-center justify-between text-[10px] font-mono text-white/90 z-10 bg-gradient-to-b from-black/80 to-transparent p-1.5 -m-1.5 rounded-t">
           <div className="flex items-center gap-2">
             <span className="px-1.5 py-0.2 rounded bg-red-600 text-white font-bold text-[9px]">
-              {isPlaying ? (isMr ? 'थेट रिले' : 'LIVE RELAY') : (isMr ? 'थांबवले' : 'PAUSED')}
+              {isPlaying ? (isMr ? 'नमुना' : 'SAMPLE') : (isMr ? 'थांबवले' : 'PAUSED')}
             </span>
             <span className="truncate max-w-[170px] text-slate-200 font-sans font-medium text-[11px]">
               {currentSource.title}
@@ -194,9 +176,6 @@ export const LiveStreamingLinkSection: React.FC = () => {
               <span className={`w-1 rounded-xs bg-red-500 transition-all ${isPlaying && !isMuted ? 'h-1.5' : 'h-0.5'}`}></span>
             </div>
 
-            <span className="font-mono text-[10px] text-slate-300">
-              {formatElapsed(elapsedSeconds)}
-            </span>
           </div>
 
           <div className="flex items-center gap-2 text-[10px] text-slate-400 font-mono">

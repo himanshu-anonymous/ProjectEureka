@@ -9,10 +9,15 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from eureka.alerts.rules_engine import DEFAULT_ALERT_RULES, evaluate_alert_rules
-from eureka.api.auth import TokenData, enforce_district_scope, require_roles
+from eureka.api.auth import (
+    TokenData,
+    enforce_district_scope,
+    require_roles,
+    resolve_division_district_codes,
+)
 from eureka.core.config import get_settings
 from eureka.core.database import sync_db_context
-from eureka.core.reference_data import DISTRICTS, DIVISIONS
+from eureka.core.reference_data import DISTRICTS
 from eureka.models.enums import UserRole
 
 router = APIRouter(prefix="/api/v1/alerts", tags=["Governance Alerts"])
@@ -45,14 +50,10 @@ def _resolve_scoped_districts(user: TokenData, requested_district: Optional[str]
         if not user.district_code:
             raise HTTPException(status_code=403, detail="District-scoped role is missing its district claim.")
         return [enforce_district_scope(user, user.district_code)]
-    div_key = (user.division or "").strip().casefold()
-    division_code = next(
-        (item[0] for item in DIVISIONS if item[0].casefold() == div_key or item[1].casefold() == div_key),
-        None,
-    )
-    if not division_code:
+    codes = resolve_division_district_codes(user.division)
+    if not codes:
         raise HTTPException(status_code=403, detail="Division-scoped role is missing a valid division claim.")
-    return [d[0] for d in DISTRICTS if d[1] == division_code]
+    return codes
 
 
 def _paginate_alerts(evaluation: Dict[str, Any], *, page: int, page_size: int) -> Dict[str, Any]:

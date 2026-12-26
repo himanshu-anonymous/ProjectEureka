@@ -5,6 +5,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { DashboardToolbar } from './DashboardToolbar';
+import { SampleDataNotice } from '@/components/shared/SampleDataNotice';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { CopilotDrawer } from '@/components/copilot/CopilotDrawer';
@@ -23,6 +24,26 @@ import { ReportsSkeleton } from '@/components/skeletons/ReportsSkeleton';
 import { MediaMonitoringSkeleton } from '@/components/skeletons/MediaMonitoringSkeleton';
 import { NotificationsSkeleton } from '@/components/skeletons/NotificationsSkeleton';
 import { ProfileSkeleton } from '@/components/skeletons/ProfileSkeleton';
+
+/** Pages whose content is still built in, not read from the backend. */
+const SAMPLE_DATA_ROUTES = [
+  '/activities',
+  '/advertisements',
+  '/attendance',
+  '/command-center/pipeline-flow',
+  '/command-center/raw-ingestion',
+  '/fact-check',
+  '/live-events',
+  '/live-news',
+  '/media',
+  '/media-intelligence',
+  '/newspaper',
+  '/notifications',
+  '/press-releases',
+  '/publications',
+  '/reports',
+  '/system-monitoring',
+];
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -152,6 +173,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                 : 'overflow-y-auto overflow-x-hidden p-2 sm:p-3 xl:p-4 pb-6 sm:pb-8'
             }`}
           >
+            {SAMPLE_DATA_ROUTES.some((route) => pathname?.startsWith(route)) && <SampleDataNotice className="mb-2" />}
             {isVerifyingAuth || !isAuthenticated ? getRouteSkeleton(pathname || '/') : children}
           </main>
         </div>

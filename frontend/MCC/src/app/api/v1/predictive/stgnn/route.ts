@@ -18,7 +18,7 @@ const STGNN_RSI_GAP_MESSAGE =
 async function probeSingleDistrictCopilotForecast(
   districtCode: string,
   token: string
-): Promise<StgnnDistrictRiskItem & { provenance?: string; as_of?: string } | null> {
+): Promise<StgnnDistrictRiskItem & { provenance?: string; as_of?: string; source_status: string } | null> {
   try {
     const endpoint = getBackendEndpoint('/api/v1/copilot/query');
     const res = await fetch(endpoint.toString(), {
@@ -66,12 +66,13 @@ async function probeSingleDistrictCopilotForecast(
             division: catalog?.division || 'Maharashtra',
             risk_score: score,
             risk_level: riskLevel,
-            forecasted_volume_6h: Number(data.forecasted_volume_6h ?? 0),
-            forecasted_rumors_6h: Number(data.forecasted_rumors_6h ?? 0),
+            forecasted_volume_6h: data.forecasted_volume_6h ?? null,
+            forecasted_rumors_6h: data.forecasted_rumors_6h ?? null,
             spread_velocity: data.spread_velocity,
             predicted_contagion_districts: data.predicted_contagion_districts,
-            provenance: data.provenance || 'live_temporal_db',
+            provenance: data.provenance || 'unknown',
             as_of: data.as_of,
+            source_status: parsed.source_status || 'unavailable',
           };
         }
       }
@@ -112,8 +113,8 @@ export async function GET(request: NextRequest) {
       ...liveRes.data,
       total_districts_monitored: matrix.length,
       district_risk_matrix: matrix,
-      provenance: liveRes.data.provenance || 'local_onnx',
-      source_status: 'live',
+      provenance: liveRes.data.provenance || 'unknown',
+      source_status: liveRes.data.source_status || 'unavailable',
     });
   }
 
@@ -131,8 +132,8 @@ export async function GET(request: NextRequest) {
         forecast_timestamp: probed.as_of || new Date().toISOString(),
         forecast_horizon_hours: 6,
         total_districts_monitored: 1,
-        provenance: probed.provenance || 'live_temporal_db',
-        source_status: 'partial',
+        provenance: probed.provenance || 'unknown',
+        source_status: probed.source_status,
         district_risk_matrix: [probed],
         rsi_gap: STGNN_RSI_GAP_MESSAGE,
         message: `Single-district live forecast retrieved via Copilot tool_forecast for ${probeCode}.`,

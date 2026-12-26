@@ -160,6 +160,17 @@ def test_policy_guardrail_blocks_cross_district_rbac_leak_fail_closed() -> None:
     assert ver.claims == []
 
 
+def test_policy_scans_refusals_for_out_of_scope_names_and_codes() -> None:
+    officer = CopilotPrincipal(username="test", role="District Collector", district_code="MH-03")
+    for mention in ("MH-07", "Pune", "पुणे"):
+        result = NirdeshakPolicyGuardrail().evaluate_and_enforce(
+            response_text=f"Cannot show {mention}", principal=officer, abstained=True
+        )
+        assert "rbac_scope_leak_blocked" in result.guardrail_interventions
+        assert "Access Restricted" in result.response_text
+        assert mention not in result.response_text
+
+
 def test_policy_guardrail_flags_empty_evidence_numeric_and_scrubs_pii() -> None:
     guardrail = NirdeshakPolicyGuardrail()
     admin = CopilotPrincipal(username="dg_admin", role="DG State Admin")

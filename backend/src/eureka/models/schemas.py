@@ -51,7 +51,7 @@ class SourceRegistryRead(BaseSchema):
 
 
 class CSVImportRequest(BaseSchema):
-    csv_file: str  # e.g., "press_releases.csv", "media_clippings.csv"
+    csv_file: str = Field(pattern=r"^[\w.-]+\.csv$")  # e.g., "press_releases.csv", "media_clippings.csv"
     lane: SourceLane = SourceLane.LANE_1_API_GOV
     source_name: Optional[str] = None
 
