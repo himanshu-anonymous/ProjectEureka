@@ -54,6 +54,12 @@ def test_an_unsure_or_missing_sorter_changes_nothing(sorter):
     assert intent_router.match_fast_path("who came", STATE) is None
 
 
+@pytest.mark.parametrize("question", ["पुणे जिल्ह्याचा स्कोर", "नागपुर जिले का हाल", "how is Nashik district"])
+def test_a_named_district_is_never_answered_for_its_division(sorter, question):
+    sorter("division")
+    assert intent_router.match_fast_path(question, STATE)[0] == "district_profile"
+
+
 def test_the_sorter_cannot_open_another_district(sorter):
     sorter("neighbours")
     result = intent_router.match_fast_path("what surrounds Pune", PALGHAR)[2]

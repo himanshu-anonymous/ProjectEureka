@@ -439,7 +439,9 @@ def match_fast_path(
         return "sentiment_overview", found[0].model_dump(mode="json"), found[1]
     if kind == "rumours":
         return _run_rumors(principal, extract_district_from_query(query, principal), preferred_view)
-    if kind == "division" and (division := _extract_division_name(query)):
+    # Pune, Nashik, Nagpur and others name both a district and a division.
+    names_one_district = re.search(r"district\b|जिल्ह|जिल[ाे]", q_lower)
+    if kind == "division" and not names_one_district and (division := _extract_division_name(query)):
         args_v = DivisionRollupArgs(division=division)
         return "division_rollup", args_v.model_dump(), {**tool_division_rollup(principal, args_v), "view": "bar"}
     if named_or_own:
