@@ -339,7 +339,7 @@ def match_fast_path(
         "सद्यस्थिती", "स्थिती", "स्थिति", "कामगिरी", "माहिती", "निर्देशांक", "प्रदर्शन", "स्कोर",
     ]
     is_explicit_rumor = any(t in q_lower for t in explicit_rumor_triggers)
-    is_sla_queue = re.search(r"\bsla\b", q_lower) and (
+    is_sla_queue = re.search(r"(?<![a-z])slas?(?![a-z])", q_lower) and (
         _SLA_QUEUE_RE.search(q_lower) or not any(t in q_lower for t in profile_status_terms)
     )
     if is_explicit_rumor or is_sla_queue:

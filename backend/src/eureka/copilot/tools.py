@@ -837,7 +837,8 @@ def tool_division_rollup(principal: CopilotPrincipal, args: DivisionRollupArgs) 
     # RBAC: Only State Admin or the specific Division Head can access
     if "director_konkan" in role or "division" in role or principal.division:
         user_div = _officer_division(principal)
-        if not user_div or div_name.lower() != user_div.strip().lower() or not _resolve_division_district_list(user_div):
+        requested = set(_resolve_division_district_list(div_name))
+        if not requested or not requested <= set(_resolve_division_district_list(user_div)):
             return {
                 "error": "PERMISSION_DENIED",
                 "message": f"Officer is assigned to '{user_div}' division and cannot view '{div_name}'.",

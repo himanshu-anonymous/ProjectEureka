@@ -6,6 +6,7 @@ from eureka.api.auth import normalize_division_claim, resolve_division_district_
 from eureka.copilot import intent_router, retrieval_tool, tools
 from eureka.copilot.hybrid_retriever import resolve_allowed_districts
 from eureka.copilot.intent_gate import classify_nirdeshak_intent
+from eureka.hermes import agent_tools
 from eureka.core.reference_data import DISTRICTS, DIVISIONS, REVENUE_DIVISIONS, VALID_DISTRICT_CODES
 from eureka.models.enums import UserRole
 
@@ -17,6 +18,7 @@ from eureka.models.enums import UserRole
     "Hi, show pending items, how are you?",
     "धन्यवाद, प्रलंबित तिकिटे दाखवा",
     "आभार, लंबित टिकट दिखाओ",
+    "Thank you so much, show pending tickets",
 ])
 def test_greeting_does_not_hide_a_request(query):
     assert classify_nirdeshak_intent(query).requires_retrieval
@@ -25,6 +27,10 @@ def test_greeting_does_not_hide_a_request(query):
 @pytest.mark.parametrize("query", [
     "Thanks, that helps!",
     "Thank you very much",
+    "Thank you so much",
+    "Thanks a lot sir",
+    "Thank you, that was helpful",
+    "धन्यवाद साहेब, खूप मदत झाली",
     "Hello Nirdeshak, how are you?",
     "Good morning Nirdeshak, ready for today's briefing?",
     "नमस्ते, कैसे हैं?",
@@ -41,6 +47,8 @@ def test_pure_greeting_remains_conversational(query):
     ("Thane overdue SLA tickets and performance", "active_rumors"),
     ("ठाणे प्रलंबित SLA स्थिती दाखवा", "active_rumors"),
     ("ठाणे लंबित SLA टिकट की स्थिति", "active_rumors"),
+    ("Show overdue SLAs in Thane", "active_rumors"),
+    ("ठाणे SLAची प्रलंबित तिकिटे", "active_rumors"),
     ("Thane profile and active rumors", "active_rumors"),
     ("Thane district status and crisis SLA performance", "district_profile"),
     ("ठाणे जिल्ह्याची सद्यस्थिती आणि संकट SLA कामगिरी दाखवा", "district_profile"),
@@ -112,3 +120,37 @@ def test_explicit_director_role_retains_konkan_access():
     assert resolve_allowed_districts(director) == (REVENUE_DIVISIONS["Konkan"], None)
     assert tools.verify_district_authorization(director, "MH-12") is None
     assert tools.verify_district_authorization(director, "MH-10")
+
+
+@pytest.mark.parametrize("query", ["Can you help me?", "Please help me"])
+def test_help_request_is_answered_without_retrieval(query):
+    assert classify_nirdeshak_intent(query).intent_type == "capability_help"
+
+
+@pytest.mark.parametrize("claim", [*(c for c, *_ in DIVISIONS), *(n for _, n, *_ in DIVISIONS)])
+def test_league_table_covers_the_whole_claimed_division(claim):
+    result = agent_tools._query_36_districts_from_csv(division=claim)
+    assert {d["district_code"] for d in result["districts"]} == set(resolve_division_district_codes(claim))
+
+
+def test_unknown_division_filter_matches_nothing():
+    assert agent_tools._query_36_districts_from_csv(division="unknown")["districts"] == []
+    assert len(agent_tools._query_36_districts_from_csv()["districts"]) == 36
+
+
+@pytest.mark.parametrize(("claim", "requested", "allowed"), [
+    ("DIV-NSK", "Nashik", True),
+    ("DIV-KON", "Konkan", True),
+    ("Konkan", "Mumbai", True),
+    ("DIV-PUN", "Pune", False),
+    ("DIV-NSK", "Nagpur", False),
+    ("DIV-NSK", "unknown", False),
+])
+def test_division_rollup_allows_only_districts_inside_the_claim(monkeypatch, claim, requested, allowed):
+    monkeypatch.setattr(tools, "tool_query_all_36_districts", lambda **kw: agent_tools._query_36_districts_from_csv(kw["division"]))
+    head = tools.CopilotPrincipal(username="test", role="Division Head", division=claim)
+    result = tools.tool_division_rollup(head, tools.DivisionRollupArgs(division=requested))
+    assert (result.get("error") != "PERMISSION_DENIED") is allowed
+    if allowed:
+        codes = {d["district_code"] for d in result["data"]["districts"]}
+        assert codes == set(resolve_division_district_codes(requested))

@@ -16,6 +16,7 @@ from typing import Any, Dict, Optional
 from sqlalchemy import select
 
 from eureka.core.database import sync_db_context
+from eureka.core.division_scope import resolve_division_district_codes
 from eureka.core.neo4j_driver import Neo4jGraphService
 from eureka.core.reference_data import validate_district_code
 from eureka.llm.multilingual_translator import translate_and_normalize_indic
@@ -244,6 +245,20 @@ def tool_sync_neo4j_nodes(district_code: str, event_id: str, claim_text: str) ->
         }
 
 
+_DIVISION_ALIASES = {
+    "sambhajinagar": "Chhatrapati Sambhajinagar",
+    "aurangabad": "Chhatrapati Sambhajinagar",
+}
+
+
+def _division_filter_codes(division: Optional[str]) -> Optional[set[str]]:
+    """District codes for a division filter, or None when no filter was given."""
+    name = (division or "").strip()
+    if not name:
+        return None
+    return set(resolve_division_district_codes(_DIVISION_ALIASES.get(name.lower(), name)))
+
+
 def _query_36_districts_from_csv(
     division: Optional[str] = None,
     sort_by: str = "composite_index",
@@ -266,19 +281,7 @@ def _query_36_districts_from_csv(
 
     scored_list = CompositeScoringEngine.compute_district_scores_from_csv()
 
-    div_filter = (division or "").strip().lower()
-    div_map = {
-        "konkan": ["div-mum", "div-kok", "konkan", "mumbai"],
-        "pune": ["div-pun", "pune"],
-        "nashik": ["div-nas", "nashik"],
-        "sambhajinagar": ["div-aur", "div-sam", "sambhajinagar", "aurangabad", "chhatrapati sambhajinagar"],
-        "amravati": ["div-amr", "amravati"],
-        "nagpur": ["div-nag", "nagpur"],
-    }
-    matched_aliases = [div_filter] if div_filter else []
-    for d_name, d_codes in div_map.items():
-        if div_filter and (div_filter in d_name or any(div_filter in c for c in d_codes)):
-            matched_aliases.extend(d_codes)
+    division_codes = _division_filter_codes(division)
 
     from eureka.core.reference_data import DISTRICTS
     ref_map = {d[2].lower(): d for d in DISTRICTS}
@@ -299,10 +302,8 @@ def _query_36_districts_from_csv(
         except (ValueError, TypeError):
             lat, lon = 19.0, 74.0
 
-        if div_filter:
-            matches = any(alias in d_div.lower() for alias in matched_aliases) or any(alias in d_name_en.lower() for alias in matched_aliases)
-            if not matches:
-                continue
+        if division_codes is not None and d_code not in division_codes:
+            continue
 
         results.append({
             "district_code": d_code,
@@ -381,27 +382,9 @@ def tool_query_all_36_districts(
             if not districts:
                 raise ValueError("No districts found in PostgreSQL")
 
-            # If division filter specified, match case-insensitively
-            div_filter = (division or "").strip().lower()
-            if div_filter:
-                div_map = {
-                    "konkan": ["div-mum", "div-kok", "konkan", "mumbai"],
-                    "pune": ["div-pun", "pune"],
-                    "nashik": ["div-nas", "nashik"],
-                    "sambhajinagar": ["div-aur", "div-sam", "sambhajinagar", "aurangabad", "chhatrapati sambhajinagar"],
-                    "amravati": ["div-amr", "amravati"],
-                    "nagpur": ["div-nag", "nagpur"],
-                }
-                matched_aliases = [div_filter]
-                for d_name, d_codes in div_map.items():
-                    if div_filter in d_name or any(div_filter in c for c in d_codes):
-                        matched_aliases.extend(d_codes)
-
-                districts = [
-                    d for d in districts
-                    if any(alias in (d.division_code or "").lower() for alias in matched_aliases)
-                    or any(alias in (d.name_en or "").lower() for alias in matched_aliases)
-                ]
+            division_codes = _division_filter_codes(division)
+            if division_codes is not None:
+                districts = [d for d in districts if d.district_code in division_codes]
 
             # Metric aggregation across media_events
             metrics_by_name = {}

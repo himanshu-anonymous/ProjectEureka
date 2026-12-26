@@ -1075,7 +1075,9 @@ def scheme_grievance_matrix(
                     open_rumors_by_code[c] += 1
     except Exception as exc:
         logger.warning("scheme_grievance_matrix DB fallback: %s", exc)
-        db_status = "demo"
+        events_by_code = {c: [] for c in target_codes}
+        open_rumors_by_code = {c: 0 for c in target_codes}
+        db_status = "unavailable"
 
     matrix_rows: List[Dict[str, Any]] = []
     for c in target_codes:

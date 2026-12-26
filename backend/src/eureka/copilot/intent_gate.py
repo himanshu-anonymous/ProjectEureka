@@ -117,13 +117,18 @@ _GREETING_RE = re.compile(
     r"^(?:hi+|hello+|hey+|namaskar|namaste|good\s+(?:morning|afternoon|evening)|"
     r"thanks|thank\s+you|thx|नमस्कार|नमस्ते|सुप्रभात|शुभ\s+सकाळ|जय\s+महाराष्ट्र|धन्यवाद|आभार)"
     r"(?:\s+(?:there|nirdeshak|sir|madam|team|bot|copilot|जी|साहेब))?"
-    r"(?:\s+(?:how are you|कैसे हैं|कसे आहात|ready for (?:today['’ ]s |the )?briefing))?$",
+    r"(?:\s+(?:how are you|कैसे हैं|कसे आहात|ready for (?:today['’ ]s |the )?briefing))?$"
+    r"|^(?:thanks|thank\s+you|thx|धन्यवाद|आभार)(?:\s+(?:so much|very much|a lot))?"
+    r"(?:\s+(?:nirdeshak|sir|madam|team|साहेब|जी))?"
+    r"(?:\s+(?:that (?:helps|helped|was helpful)|for (?:your|the) help|खूप मदत झाली))?$",
     re.IGNORECASE,
 )
 
 _CAPABILITY_PHRASES = {
     "help",
     "help me",
+    "please help me",
+    "can you help me",
     "what can you do",
     "what do you do",
     "who are you",

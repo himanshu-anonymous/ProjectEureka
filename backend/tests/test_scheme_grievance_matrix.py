@@ -92,3 +92,21 @@ def test_multi_scheme_denies_mixed_scope_before_retrieval(monkeypatch, collector
     result = matrix.scheme_grievance_matrix("JJM and PMFBY", ["MH-03", "MH-07"], collector)
     assert result["error"] == "PERMISSION_DENIED"
     assert "data" not in result
+
+
+def test_failed_ticket_query_discards_events_already_read(monkeypatch, collector):
+    engine = create_engine("sqlite:///:memory:")
+    CanonicalEvent.__table__.create(engine)
+    now = datetime.now(timezone.utc)
+    sessions = sessionmaker(engine)
+    with sessions.begin() as session:
+        session.add(CanonicalEvent(title="PMFBY", summary="Grievance", district_code="MH-03",
+                                   first_detected_at=now, last_updated_at=now))
+    monkeypatch.setattr(matrix, "sync_db_context", sessions)
+    monkeypatch.setattr(hybrid_retriever, "hybrid_retrieve", lambda *a, **kw: {"hits": []})
+    try:
+        result = matrix.scheme_grievance_matrix("crop insurance", user_claims=collector)
+    finally:
+        engine.dispose()
+    assert result["source_status"] == "unavailable"
+    assert result["data"]["total_matching_events"] == 0
