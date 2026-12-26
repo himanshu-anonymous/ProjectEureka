@@ -179,7 +179,7 @@ SHEETS = [
         ],
         "flow": [("head", "loc"), ("url", "loc"), ("line", "loc"), ("head", "task"), ("task", "guard"), ("loc", "one"), ("loc", "many"), ("guard", "lab"),
                  ("one", "can"), ("many", "can"), ("many", "raw"), ("lab", "can"), ("can", "map"), ("can", "tone"), ("can", "score"), ("can", "cop")],
-        "notes": [("Measured on unseen headlines", ["District, 110 hand-labelled headlines: right when tagged 61% before, 83% after. Found 33% before, 67% after.", "Tone, 300 hand-labelled headlines: see TRAINING.md."]),
+        "notes": [("Measured on unseen headlines", ["District, 110 hand-labelled headlines: right when tagged 61% before, 83% after. Found 33% before, 67% after.", "Tone, 300 hand-labelled headlines: right on screen 60% before, 72% after. Opposite reading 30 before, 8 after."]),
                   ("Limits", ["Village names that are not in the list stay statewide.", "The tone of a headline is not the opinion of the public."])],
     },
     {

@@ -89,7 +89,7 @@ export const KPIRibbon: React.FC<KPIRibbonProps> = ({ layout = 'ribbon' }) => {
     return {
       ...summary,
       scopeText,
-      totalReleases: summary.totalReleases || counts?.releases || summary.totalReleases,
+      totalReleases: summary.totalReleases || (counts?.releases ?? summary.totalReleases),
       releasesText: summary.totalReleases ? scopeText : counts ? recent : scopeText,
       sentimentPercent: summary.sentimentPercent ?? (counts?.news ? Math.round((counts.positive / counts.news) * 100) : null),
       sentimentText: summary.sentimentPercent !== null || !counts?.news

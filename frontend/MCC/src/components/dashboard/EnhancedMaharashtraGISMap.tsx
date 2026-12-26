@@ -533,7 +533,7 @@ export const EnhancedMaharashtraGISMap: React.FC<EnhancedMaharashtraGISMapProps>
             {activeMetric === 'activity' ? (language === 'mr' ? 'नोंदी, ३० दिवस' : 'Records, 30 days') : METRIC_LABELS[activeMetric]}:
           </span>
           <div className="flex items-center gap-2">
-            {activeMetric === 'activity' && [0, highestCount].map((count, i) => (
+            {activeMetric === 'activity' && [...new Set([0, 1, Math.round(Math.sqrt(highestCount)), highestCount])].map((count, i) => (
               <span key={i} className="flex items-center gap-1 font-semibold text-[9.5px]">
                 <span className="h-2 w-2 rounded-full shrink-0 shadow-2xs" style={{ backgroundColor: activityShade(count, highestCount) }} />
                 <span>{count}</span>

@@ -113,18 +113,26 @@ describe('live feeds', () => {
     });
   }
 
+  const assertNoFigures = (rows) => {
+    for (const { id, name, nameMr, division, ...figures } of rows) {
+      assert.deepEqual(new Set(Object.values(figures)), new Set([null]), `${id} ${name} ${nameMr} ${division}`);
+    }
+  };
+
   it('keeps an empty district report live even when demo fallback is enabled', async () => {
     process.env.NEXT_PUBLIC_MCC_DEMO_DATA = 'true';
     backendReplies({ status: 'success', evaluated_rows: 0, leaderboard: [] });
     const officer = { user: 'collector_palghar' };
     const list = await read(await districts.GET(await request('/api/districts', officer)));
     assert.equal(list.status, 200);
-    assert.deepEqual(list.body, { success: true, source: 'live_backend', count: 0, data: [] });
+    assert.equal(list.body.source, 'live_backend');
+    assert.deepEqual(list.body.data.map((item) => item.name), ['Palghar']);
+    assertNoFigures(list.body.data);
     const totals = await read(await overview.GET(await request('/api/dashboard/overview', officer)));
     assert.equal(totals.status, 200);
     assert.equal(totals.body.source, 'live_backend');
     assert.deepEqual(totals.body.data, {
-      districtCount: 0, totalReleases: null, sentimentPercent: null, crisisSlaPercent: null,
+      districtCount: 1, totalReleases: null, sentimentPercent: null, crisisSlaPercent: null,
     });
   });
 
@@ -147,7 +155,8 @@ describe('live feeds', () => {
       stub(() => response);
       await useDashboardStore.getState().fetchDistricts();
       const state = useDashboardStore.getState();
-      assert.deepEqual(state.districts, []);
+      assert.equal(state.districts.length, source === 'unavailable' ? 0 : 36);
+      assertNoFigures(state.districts);
       assert.equal(state.districtsSource, source);
       assert.equal(state.districtsFetchedAt === null, source === 'unavailable');
     }

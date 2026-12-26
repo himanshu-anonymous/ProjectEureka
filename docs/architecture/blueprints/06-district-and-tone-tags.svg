@@ -155,7 +155,8 @@
 <text x="50" y="896" font-size="13" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.2">MEASURED ON UNSEEN HEADLINES</text>
 <text x="50" y="918" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- District, 110 hand-labelled headlines: right when tagged 61% before, 83% after. Found</text>
 <text x="50" y="934" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">  33% before, 67% after.</text>
-<text x="50" y="951" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- Tone, 300 hand-labelled headlines: see TRAINING.md.</text>
+<text x="50" y="951" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- Tone, 300 hand-labelled headlines: right on screen 60% before, 72% after. Opposite</text>
+<text x="50" y="968" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">  reading 30 before, 8 after.</text>
 <text x="695" y="896" font-size="13" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.2">LIMITS</text>
 <text x="695" y="918" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- Village names that are not in the list stay statewide.</text>
 <text x="695" y="934" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- The tone of a headline is not the opinion of the public.</text>

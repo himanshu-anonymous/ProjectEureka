@@ -52,10 +52,10 @@ export function rankByActivity(rows: DistrictActivity[], division = 'All Maharas
 
 const SHADES = ['#E2E8F0', '#BFDBFE', '#93C5FD', '#60A5FA', '#2563EB', '#1E3A8A'];
 
-/** Blue shade for a count, relative to the busiest district. Grey means no records. */
+/** Blue shade for a count. Steps grow by multiples, so one very busy district does not hide the others. Grey means no records. */
 export function activityShade(count: number, highest: number): string {
   if (!count || !highest) return SHADES[0];
-  return SHADES[Math.max(1, Math.ceil((count / highest) * (SHADES.length - 1)))];
+  return SHADES[Math.max(1, Math.ceil((Math.log1p(count) / Math.log1p(highest)) * (SHADES.length - 1)))];
 }
 
 /** Headlines for the chosen district first, then the rest in date order. */

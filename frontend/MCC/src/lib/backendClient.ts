@@ -10,7 +10,7 @@ import {
   SourceDetailData,
 } from '@/types/dashboard';
 import { isDemoDataEnabled } from './demoMode';
-import { resolveUserDistrictScope, type UserDistrictScope } from './liveEndpoints';
+import { MAHARASHTRA_36_DISTRICTS, resolveUserDistrictScope, type UserDistrictScope } from './liveEndpoints';
 import {
   BackendHttpError,
   getBackendBaseUrl,
@@ -168,7 +168,14 @@ export async function getLiveDistricts(token: string, officer: OfficerScope): Pr
     .map((item: any, index: number) =>
       mapLeaderboardRow(item, scope.permittedCodes || numberOrNull(item.total_index) === null ? null : index + 1)
     );
-  return { success: true, source: 'live_backend', status: 200, count: data.length, data };
+  // A district without a score is still a district. It is listed with empty figures.
+  const scored = new Set(data.map((district: DistrictData) => district.id));
+  const unscored = MAHARASHTRA_36_DISTRICTS.map(({ name }) => name)
+    .filter((name) => isInScope(name, scope))
+    .map((district) => mapLeaderboardRow({ district }, null))
+    .filter((district) => !scored.has(district.id));
+  const all = [...data, ...unscored];
+  return { success: true, source: 'live_backend', status: 200, count: all.length, data: all };
 }
 
 /** Open crisis tickets for the signed-in officer. */

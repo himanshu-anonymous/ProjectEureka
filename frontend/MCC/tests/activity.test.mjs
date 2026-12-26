@@ -15,6 +15,7 @@ describe('dashboard activity', () => {
     assert.notEqual(activityShade(0, 100), activityShade(1, 100));
     assert.equal(activityShade(0, 0), activityShade(0, 100));
     assert.equal(activityShade(100, 100), '#1E3A8A');
+    assert.notEqual(activityShade(3, 145), activityShade(29, 145));
   });
 
   it('puts headlines for the selected district first and keeps the rest', () => {

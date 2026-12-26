@@ -70,7 +70,7 @@ export const ThreeColumnDashboard: React.FC = () => {
   const { language, selectedDistrictId, setSelectedDistrictId, setSearchDistrict } =
     useDashboardStore();
   const [activeView, setActiveView] = useState<DashboardWorkspaceView>('overview');
-  const [mediaTab, setMediaTab] = useState<MediaConsoleTab>('stream');
+  const [mediaTab, setMediaTab] = useState<MediaConsoleTab>('queue');
   const [centerTab, setCenterTab] = useState<CenterDeckTab>('map');
 
   return (
