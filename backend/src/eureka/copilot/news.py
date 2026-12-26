@@ -15,7 +15,7 @@ from sqlalchemy import or_, select
 
 from eureka.copilot.hybrid_retriever import fold, resolve_allowed_districts
 from eureka.copilot.records import (
-    _IN_MARATHI, _SCORE_WORDS, _local_day, _midnight, _today, args_for_question, parse_period, tool_records_overview, topic_terms, word_root,
+    _IN_MARATHI, _SCORE_WORDS, _local_day, _midnight, _today, args_for_question, known_topics, parse_period, tool_records_overview, topic_terms, word_root,
 )
 from eureka.copilot.tools import COPILOT_TOOLS_MAP, CopilotPrincipal, extract_districts_from_query
 from eureka.core.database import sync_db_context
@@ -179,15 +179,18 @@ def tool_sentiment_overview(principal: CopilotPrincipal, args: SentimentOverview
     }
 
 
-def tone_for_question(query: str, principal: CopilotPrincipal) -> Optional[Tuple[SentimentOverviewArgs, Dict[str, Any]]]:
+def tone_for_question(
+    query: str, principal: CopilotPrincipal, free_wording: bool = False,
+) -> Optional[Tuple[SentimentOverviewArgs, Dict[str, Any]]]:
     """The answer to a sentiment question, or None when no news was ever collected and another tool should try."""
     from eureka.copilot.intent_router import detect_chart_view, normalize_numerals
     from eureka.copilot.policy_guardrail import drop_out_of_scope_excerpts
 
     query = normalize_numerals(query)
     start, end = parse_period(query)
+    terms = topic_terms(_SCORE_WORDS.sub(" ", _TONE_WORDS.sub(" ", query.lower())))
     args = SentimentOverviewArgs(
-        query=" ".join(topic_terms(_SCORE_WORDS.sub(" ", _TONE_WORDS.sub(" ", query.lower())))),
+        query=" ".join(known_topics(terms) if free_wording else terms),
         district_codes=extract_districts_from_query(query, principal), start=start, end=end, view=detect_chart_view(query),
     )
     result = tool_sentiment_overview(principal, args)

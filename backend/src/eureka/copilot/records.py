@@ -166,6 +166,12 @@ def topic_terms(query: str) -> List[str]:
     return list(dict.fromkeys(term for term in terms if len(term) > 1 and not _names_district(term)))[:6]
 
 
+def known_topics(terms: Sequence[str]) -> List[str]:
+    """Only the words that are common subjects. A freely worded question also holds verbs and feelings."""
+    subjects = {word_root(word) for pair in _IN_MARATHI.items() for word in pair}
+    return [term for term in terms if word_root(term) in subjects]
+
+
 def word_root(term: str) -> str:
     """A topic word without its Marathi or Hindi case ending, e.g. पाणीपुरवठ for पाणीपुरवठ्याच्या.
 
@@ -178,7 +184,7 @@ def word_root(term: str) -> str:
     return root if len(root) >= 3 else term
 
 
-def args_for_question(query: str, principal: CopilotPrincipal) -> RecordsOverviewArgs:
+def args_for_question(query: str, principal: CopilotPrincipal, free_wording: bool = False) -> RecordsOverviewArgs:
     from eureka.copilot.intent_router import detect_chart_view, normalize_numerals
 
     query = normalize_numerals(query)
@@ -193,8 +199,9 @@ def args_for_question(query: str, principal: CopilotPrincipal) -> RecordsOvervie
         group = "district"
     else:
         group = "time"
+    terms = topic_terms(query)
     return RecordsOverviewArgs(
-        query=" ".join(topic_terms(query)), district_codes=districts, start=start, end=end, group=group,
+        query=" ".join(known_topics(terms) if free_wording else terms), district_codes=districts, start=start, end=end, group=group,
         view=detect_chart_view(query),
     )
 
@@ -351,12 +358,14 @@ def wants_chart(query: str, args: RecordsOverviewArgs) -> bool:
     )
 
 
-def records_for_question(query: str, principal: CopilotPrincipal) -> Optional[Tuple[RecordsOverviewArgs, Dict[str, Any]]]:
+def records_for_question(
+    query: str, principal: CopilotPrincipal, free_wording: bool = False,
+) -> Optional[Tuple[RecordsOverviewArgs, Dict[str, Any]]]:
     """The releases that answer a question, or None when none do and another tool should try."""
     from eureka.copilot.news import latest_news
     from eureka.copilot.policy_guardrail import drop_out_of_scope_excerpts
 
-    args = args_for_question(query, principal)
+    args = args_for_question(query, principal, free_wording)
     result: Dict[str, Any] = {}
     if principal.role == UserRole.DG_STATE_ADMIN and args.district_codes and NOT_FILED.issuperset(args.district_codes):
         # Mumbai releases are filed as statewide. Their text always names Mumbai as the place of issue, so only titles count.

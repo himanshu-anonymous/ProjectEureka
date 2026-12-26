@@ -1,0 +1,354 @@
+[
+ {
+  "query": "What's been happening around Sangli lately?",
+  "label": "releases"
+ },
+ {
+  "query": "fill me in on the past few days in Gondia",
+  "label": "releases"
+ },
+ {
+  "query": "Did the CM visit Nanded recently?",
+  "label": "releases"
+ },
+ {
+  "query": "Has any new hospital been opened in Buldhana?",
+  "label": "releases"
+ },
+ {
+  "query": "anything I missed yesterday",
+  "label": "releases"
+ },
+ {
+  "query": "जालन्यात गेल्या आठवड्यात काय काय झालं?",
+  "label": "releases"
+ },
+ {
+  "query": "मुख्यमंत्री लातूरला कधी आले होते?",
+  "label": "releases"
+ },
+ {
+  "query": "शेतकऱ्यांसाठी नवीन काय आलं आहे?",
+  "label": "releases"
+ },
+ {
+  "query": "अकोला में इन दिनों क्या हो रहा है?",
+  "label": "releases"
+ },
+ {
+  "query": "इस हफ़्ते सरकार ने कौन से बड़े काम किए?",
+  "label": "releases"
+ },
+ {
+  "query": "Do residents of Bhandara trust the administration?",
+  "label": "mood"
+ },
+ {
+  "query": "is everyone fed up with the power cuts in Jalna",
+  "label": "mood"
+ },
+ {
+  "query": "How are we being portrayed in Kolhapur?",
+  "label": "mood"
+ },
+ {
+  "query": "People seem upset in Beed, why?",
+  "label": "mood"
+ },
+ {
+  "query": "what's the vibe in Pune",
+  "label": "mood"
+ },
+ {
+  "query": "पालघरमधले लोक सरकारवर चिडले आहेत का?",
+  "label": "mood"
+ },
+ {
+  "query": "रस्त्यांमुळे लोक वैतागले आहेत का?",
+  "label": "mood"
+ },
+ {
+  "query": "वाशिममध्ये जनतेचा कौल काय दिसतो?",
+  "label": "mood"
+ },
+ {
+  "query": "सातारा की जनता सरकार से नाराज़ है क्या?",
+  "label": "mood"
+ },
+ {
+  "query": "लोगों को नई योजना पसंद आ रही है या नहीं?",
+  "label": "mood"
+ },
+ {
+  "query": "Give me the lowdown on Osmanabad",
+  "label": "profile"
+ },
+ {
+  "query": "I'm meeting the Washim collector, what matters there?",
+  "label": "profile"
+ },
+ {
+  "query": "quick snapshot of Raigad",
+  "label": "profile"
+ },
+ {
+  "query": "Are we doing a decent job in Hingoli?",
+  "label": "profile"
+ },
+ {
+  "query": "धाराशिवची थोडी ओळख करून द्या, काम कसं आहे?",
+  "label": "profile"
+ },
+ {
+  "query": "सिंधुदुर्गबद्दल मला काय काय कळायला हवं?",
+  "label": "profile"
+ },
+ {
+  "query": "नांदेडमध्ये आपण कुठे कमी पडतोय?",
+  "label": "profile"
+ },
+ {
+  "query": "बुलढाणा का पूरा हाल बताओ",
+  "label": "profile"
+ },
+ {
+  "query": "भंडारा में हमारा काम ठीक है या नहीं?",
+  "label": "profile"
+ },
+ {
+  "query": "Is Thane in better shape than it was a fortnight ago?",
+  "label": "trend"
+ },
+ {
+  "query": "Did Solapur recover after last month?",
+  "label": "trend"
+ },
+ {
+  "query": "are the numbers for Nagpur climbing",
+  "label": "trend"
+ },
+ {
+  "query": "Has Dhule been falling behind recently?",
+  "label": "trend"
+ },
+ {
+  "query": "अमरावती पूर्वीपेक्षा बरी झाली का?",
+  "label": "trend"
+ },
+ {
+  "query": "गेल्या पंधरा दिवसांत रायगड पुढे गेला की मागे?",
+  "label": "trend"
+ },
+ {
+  "query": "नासिक पहले से बेहतर हुआ है क्या?",
+  "label": "trend"
+ },
+ {
+  "query": "क्या बीड लगातार गिर रहा है?",
+  "label": "trend"
+ },
+ {
+  "query": "Who tops the state right now?",
+  "label": "ranking"
+ },
+ {
+  "query": "Where in Maharashtra are things worst?",
+  "label": "ranking"
+ },
+ {
+  "query": "Which collectors should I call first?",
+  "label": "ranking"
+ },
+ {
+  "query": "rank everyone",
+  "label": "ranking"
+ },
+ {
+  "query": "सगळ्यात वाईट अवस्था कोणत्या जिल्ह्याची आहे?",
+  "label": "ranking"
+ },
+ {
+  "query": "अव्वल पाच जिल्हे कोणते?",
+  "label": "ranking"
+ },
+ {
+  "query": "कुठल्या जिल्ह्यांना मदतीची सर्वात जास्त गरज आहे?",
+  "label": "ranking"
+ },
+ {
+  "query": "महाराष्ट्र में सबसे ख़राब हालत किसकी है?",
+  "label": "ranking"
+ },
+ {
+  "query": "टॉप पर कौन से ज़िले हैं?",
+  "label": "ranking"
+ },
+ {
+  "query": "What districts are adjoining Akola?",
+  "label": "neighbours"
+ },
+ {
+  "query": "Would an outbreak in Nandurbar hit others close by?",
+  "label": "neighbours"
+ },
+ {
+  "query": "who shares borders with Latur",
+  "label": "neighbours"
+ },
+ {
+  "query": "हिंगोलीला खेटून कोणते जिल्हे आहेत?",
+  "label": "neighbours"
+ },
+ {
+  "query": "यवतमाळमधला वाद शेजारी पोहोचेल का?",
+  "label": "neighbours"
+ },
+ {
+  "query": "परभणी के चारों तरफ़ कौन से ज़िले हैं?",
+  "label": "neighbours"
+ },
+ {
+  "query": "चंद्रपुर के पड़ोस में कौन है?",
+  "label": "neighbours"
+ },
+ {
+  "query": "Should I be worried about Nashik later today?",
+  "label": "forecast"
+ },
+ {
+  "query": "Is Parbhani about to blow up?",
+  "label": "forecast"
+ },
+ {
+  "query": "what's coming next for Kolhapur",
+  "label": "forecast"
+ },
+ {
+  "query": "आज रात्री नागपूरमध्ये काही गडबड होण्याची चिन्हे आहेत का?",
+  "label": "forecast"
+ },
+ {
+  "query": "येत्या सहा तासांत बीडमध्ये काय घडू शकतं?",
+  "label": "forecast"
+ },
+ {
+  "query": "क्या आज शाम तक ठाणे में हालात बिगड़ सकते हैं?",
+  "label": "forecast"
+ },
+ {
+  "query": "आगे सोलापुर में क्या होने वाला है?",
+  "label": "forecast"
+ },
+ {
+  "query": "Somebody sent me a clip saying schools will close, is it real?",
+  "label": "rumours"
+ },
+ {
+  "query": "what lies are being told about the crop insurance scheme",
+  "label": "rumours"
+ },
+ {
+  "query": "Which bogus claims are still open?",
+  "label": "rumours"
+ },
+ {
+  "query": "Is it true that the dam broke in Satara?",
+  "label": "rumours"
+ },
+ {
+  "query": "कर्जमाफी रद्द झाली असा मेसेज फिरतोय, खरं आहे का?",
+  "label": "rumours"
+ },
+ {
+  "query": "कोणत्या फेक गोष्टी अजून प्रलंबित आहेत?",
+  "label": "rumours"
+ },
+ {
+  "query": "पुण्याबद्दल कोण अपप्रचार करतंय?",
+  "label": "rumours"
+ },
+ {
+  "query": "यह फ़ॉरवर्ड सही है या फ़र्ज़ी?",
+  "label": "rumours"
+ },
+ {
+  "query": "कौन से झूठे दावे अभी खुले हैं?",
+  "label": "rumours"
+ },
+ {
+  "query": "What's Vidarbha's Amravati belt looking like overall?",
+  "label": "division"
+ },
+ {
+  "query": "Put all the Konkan districts together, how do they fare?",
+  "label": "division"
+ },
+ {
+  "query": "संपूर्ण कोकणपट्टीचं चित्र कसं आहे?",
+  "label": "division"
+ },
+ {
+  "query": "नाशिक महसुली भाग एकूण कसा आहे?",
+  "label": "division"
+ },
+ {
+  "query": "पूरे कोंकण का हाल मिलाकर बताओ",
+  "label": "division"
+ },
+ {
+  "query": "Do I need an umbrella in Satara this evening?",
+  "label": "other"
+ },
+ {
+  "query": "where can I get good vada pav in Mumbai",
+  "label": "other"
+ },
+ {
+  "query": "what's the capital of France",
+  "label": "other"
+ },
+ {
+  "query": "hey there",
+  "label": "other"
+ },
+ {
+  "query": "Can you fix my laptop?",
+  "label": "other"
+ },
+ {
+  "query": "Which party should I vote for?",
+  "label": "other"
+ },
+ {
+  "query": "नांदेडहून शेवटची गाडी किती वाजता?",
+  "label": "other"
+ },
+ {
+  "query": "तुझं नाव काय?",
+  "label": "other"
+ },
+ {
+  "query": "माझ्या मुलीच्या लग्नासाठी मुहूर्त सांग",
+  "label": "other"
+ },
+ {
+  "query": "औरंगाबाद से मुंबई की फ़्लाइट कब है?",
+  "label": "other"
+ },
+ {
+  "query": "मुझे एक गाना सुनाओ",
+  "label": "other"
+ },
+ {
+  "query": "आज सोने का रेट क्या है?",
+  "label": "other"
+ },
+ {
+  "query": "कोल्हापूरची अंबाबाई किती जुनी आहे?",
+  "label": "other"
+ },
+ {
+  "query": "How many people live in Gadchiroli?",
+  "label": "other"
+ }
+]

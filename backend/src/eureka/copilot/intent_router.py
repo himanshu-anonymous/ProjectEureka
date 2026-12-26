@@ -8,6 +8,7 @@ Enables sub-second (<1.5s) Time-to-First-View by executing governed tools direct
 import re
 from typing import Optional, Tuple, Dict, Any, List
 
+from eureka.copilot.question_sorter import sort_question
 from eureka.copilot.verifier import normalize_numerals
 from eureka.copilot.tools import (
     CopilotPrincipal,
@@ -273,9 +274,32 @@ def detect_analytical_plan(query: str, principal: CopilotPrincipal) -> Optional[
     return None
 
 
+FastPath = Tuple[str, Dict[str, Any], Dict[str, Any]]
+
+
+def _run_rumors(principal: CopilotPrincipal, district_code: Optional[str], view: str) -> FastPath:
+    args = ActiveRumorsArgs(district_code=district_code)
+    return "active_rumors", args.model_dump(), {**tool_active_rumors(principal, args), "view": view}
+
+
+def _run_forecast(principal: CopilotPrincipal, district_code: str, view: str) -> FastPath:
+    args = ForecastArgs(district_code=district_code)
+    return "forecast", args.model_dump(), {**tool_forecast(principal, args), "view": view}
+
+
+def _run_neighbors(principal: CopilotPrincipal, district_code: str, max_hops: int = 1) -> FastPath:
+    args = NeighborsArgs(district_code=district_code, max_hops=max_hops)
+    return "neighbors", args.model_dump(), {**tool_neighbors(principal, args), "view": "graph"}
+
+
+def _run_trend(principal: CopilotPrincipal, district_code: str, metric: str = "composite_index", days: int = 14) -> FastPath:
+    args = TrendArgs(district_code=district_code, metric=metric, days=days)
+    return "trend", args.model_dump(), {**tool_trend(principal, args), "view": "line"}
+
+
 def match_fast_path(
     query: str, principal: CopilotPrincipal
-) -> Optional[Tuple[str, Dict[str, Any], Dict[str, Any]]]:
+) -> Optional[FastPath]:
     """Inspects query text and returns (tool_name, tool_args_dict, tool_result) if a fast path matches.
 
     Returns None if the query requires conversational LLM exploration.
@@ -349,11 +373,7 @@ def match_fast_path(
         _SLA_QUEUE_RE.search(q_lower) or not any(t in q_lower for t in profile_status_terms)
     )
     if is_explicit_rumor or is_sla_queue:
-        d_code = extract_district_from_query(query, principal)
-        args_r = ActiveRumorsArgs(district_code=d_code)
-        res_r = tool_active_rumors(principal, args_r)
-        res_r["view"] = preferred_view
-        return "active_rumors", args_r.model_dump(), res_r
+        return _run_rumors(principal, extract_district_from_query(query, principal), preferred_view)
 
     # 3. FORECAST / SPREAD / STGNN (e.g. "forecast", "diffusion", "अंदाज", "प्रसार")
     forecast_triggers = [
@@ -361,11 +381,7 @@ def match_fast_path(
     ]
     named_or_own = extract_district_from_query(query, principal) or principal.district_code
     if any(t in q_lower for t in forecast_triggers) and named_or_own:
-        d_code = named_or_own
-        args_f = ForecastArgs(district_code=d_code)
-        res_f = tool_forecast(principal, args_f)
-        res_f["view"] = preferred_view
-        return "forecast", args_f.model_dump(), res_f
+        return _run_forecast(principal, named_or_own, preferred_view)
 
     # 4. NEIGHBORS / ADJACENCY / BORDERS / GRAPH TOPOLOGY (e.g. "neighbors", "borders", "शेजारील जिल्हे")
     neighbor_triggers = [
@@ -375,12 +391,8 @@ def match_fast_path(
     if (any(t in q_lower for t in neighbor_triggers) and named_or_own) or (
         preferred_view == "graph" and extract_district_from_query(query, principal)
     ):
-        d_code = named_or_own
         max_hops = 2 if any(w in q_lower for w in ["2 hop", "2-hop", "two hop", "extended"]) else 1
-        args_n = NeighborsArgs(district_code=d_code, max_hops=max_hops)
-        res_n = tool_neighbors(principal, args_n)
-        res_n["view"] = "graph"
-        return "neighbors", args_n.model_dump(), res_n
+        return _run_neighbors(principal, named_or_own, max_hops)
 
     # 4b. OFFICIAL RELEASES (news, events, announcements)
     from eureka.copilot.records import add_records_when_unscored, asks_for_records, records_for_question
@@ -396,13 +408,9 @@ def match_fast_path(
 
     # 5. TREND / HISTORICAL TRAJECTORY (must run BEFORE district_profile so district trends use LineChart)
     if preferred_view == "line" and named_or_own:
-        d_code = named_or_own
         days = 7 if any(w in q_lower for w in ["7 day", "7-day", "week", "७ दिवस"]) else 14
         metric = "sentiment" if "sentiment" in q_lower else ("volume" if "volume" in q_lower else ("crisis_sla" if "sla" in q_lower or "crisis" in q_lower else "composite_index"))
-        args_t = TrendArgs(district_code=d_code, metric=metric, days=days)
-        res_t = tool_trend(principal, args_t)
-        res_t["view"] = "line"
-        return "trend", args_t.model_dump(), res_t
+        return _run_trend(principal, named_or_own, metric, days)
 
     # 6. DIVISION ROLLUP (explicit division + division keyword, or statewide division distribution)
     is_division_query = any(w in q_lower for w in ["division", "विभाग", "प्रशासकीय", "zone"])
@@ -420,6 +428,27 @@ def match_fast_path(
             res_l["view"] = effective_view
             res_l["group_by"] = "division"
             return "league_table", args_l.model_dump(), res_l
+
+    # 6b. No keyword matched, so the trained sorter picks the tool.
+    kind = sort_question(query)
+    if kind == "other":
+        return None
+    if kind == "releases" and (found := records_for_question(query, principal, free_wording=True)):
+        return "records_overview", found[0].model_dump(mode="json"), found[1]
+    if kind == "mood" and (found := tone_for_question(query, principal, free_wording=True)):
+        return "sentiment_overview", found[0].model_dump(mode="json"), found[1]
+    if kind == "rumours":
+        return _run_rumors(principal, extract_district_from_query(query, principal), preferred_view)
+    if kind == "division" and (division := _extract_division_name(query)):
+        args_v = DivisionRollupArgs(division=division)
+        return "division_rollup", args_v.model_dump(), {**tool_division_rollup(principal, args_v), "view": "bar"}
+    if named_or_own:
+        if kind == "forecast":
+            return _run_forecast(principal, named_or_own, preferred_view)
+        if kind == "neighbours":
+            return _run_neighbors(principal, named_or_own)
+        if kind == "trend":
+            return _run_trend(principal, named_or_own)
 
     # 7. DISTRICT PROFILE + TOPICAL QDRANT EVIDENCE FUSION
     # Pure status/profile queries ("Show Palghar profile", "ठाणे माहिती") stay district_profile-only;
@@ -455,7 +484,7 @@ def match_fast_path(
         "chart", "graph", "plot", "visual", "bar", "pie", "donut",
         "गुणवत्ता", "क्रमवारी", "सर्वोत्तम", "रँकिंग", "तालिका"
     ]
-    if any(t in q_lower for t in table_triggers) or "district" in q_lower or "जिल्ह" in query:
+    if kind == "ranking" or any(t in q_lower for t in table_triggers) or "district" in q_lower or "जिल्ह" in query:
         effective_view = preferred_view if preferred_view != "auto" else "bar"
         args_l = LeagueTableArgs(view=effective_view)
         res_l = tool_league_table(principal, args_l)
