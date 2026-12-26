@@ -24,6 +24,14 @@ def load(name, path):
     return module
 
 
+ALL_ROWS = """
+SELECT coalesce(district, '') AS district, coalesce(event_type, '') AS event_type, count(*) AS records,
+       count(*) FILTER (WHERE turnaround_time_mins <= 60) AS fast, count(*) FILTER (WHERE crisis_resolved) AS resolved,
+       coalesce(sum(sentiment_score), 0) AS sentiment_sum, count(sentiment_score) AS sentiment_rows
+FROM media_events GROUP BY district, event_type
+"""
+
+
 def row(key, district="Pune", event_type="Press Release", minutes=10.0, sentiment=0.5, resolved=None):
     return MediaEvent(
         record_id=key,
@@ -60,7 +68,7 @@ def live_and_stored(connection):
     with Session(connection, join_transaction_mode="create_savepoint") as session:
         stored = media_totals.district_media_totals(session)
         live = {}
-        for item in session.execute(media_totals._live_totals()):
+        for item in session.execute(text(ALL_ROWS)):
             live[(item.district, item.event_type)] = tuple(item[2:])
         table = {
             (item.district, item.event_type): tuple(item[2:])
