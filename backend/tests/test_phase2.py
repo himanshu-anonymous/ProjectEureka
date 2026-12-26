@@ -400,7 +400,9 @@ def test_retrieval_tool_rejects_district_roles_without_scope():
 
 def test_retrieval_demo_fallback_is_marked_as_demo():
     admin = CopilotPrincipal(username="dg_admin", role=UserRole.DG_STATE_ADMIN.value)
-    with patch("eureka.copilot.retrieval_tool.sync_db_context", side_effect=RuntimeError("offline")):
+    with patch("eureka.copilot.retrieval_tool.get_source_status", return_value="live"), patch(
+        "eureka.copilot.retrieval_tool.sync_db_context", side_effect=RuntimeError("offline")
+    ):
         res = tool_search_media_and_text(
             admin,
             SearchMediaAndTextArgs(query="Ladki Bahin Yojana"),
@@ -408,7 +410,75 @@ def test_retrieval_demo_fallback_is_marked_as_demo():
 
     assert res["source_status"] == "demo"
     assert res["data"]["source_status"] == "demo"
-    assert all(item["source_status"] == "demo" for item in res["data"]["snippets"])
+    assert res["data"]["total_results"] == 0
+    assert res["data"]["snippets"] == []
+
+
+@pytest.mark.parametrize("ticket_query_fails", [True, False])
+def test_lexical_snippets_require_a_complete_search(ticket_query_fails):
+    admin = CopilotPrincipal(username="dg_admin", role=UserRole.DG_STATE_ADMIN.value)
+    clippings = MagicMock()
+    clippings.scalars.return_value.all.return_value = [
+        MagicMock(
+            id=101, headline="Water supply", summary="", created_at=None,
+            source_url=None, district_code="MH-04",
+        )
+    ]
+    tickets = RuntimeError("ticket query failed") if ticket_query_fails else MagicMock()
+    with patch("eureka.copilot.retrieval_tool.get_source_status", return_value="live"), patch(
+        "eureka.copilot.retrieval_tool.sync_db_context"
+    ) as db:
+        session = db.return_value.__enter__.return_value
+        session.execute.side_effect = [clippings, tickets]
+        res = tool_search_media_and_text(
+            admin, SearchMediaAndTextArgs(query="water", district_code="MH-04")
+        )
+
+    assert session.execute.call_count == 2
+    data = res["data"]
+    if ticket_query_fails:
+        assert res["source_status"] == data["source_status"] == "demo"
+        assert data["total_results"] == 0
+        assert data["snippets"] == []
+    else:
+        assert res["source_status"] == data["source_status"] == "live"
+        assert data["total_results"] == 1
+        assert data["snippets"][0]["source_id"] == "101"
+        assert data["snippets"][0]["source_status"] == "live"
+
+
+@pytest.mark.parametrize("failed_batch, keep_verified", [
+    ("dense", False),
+    ("hybrid", False),
+    ("hybrid", True),
+])
+def test_partial_hit_batch_preserves_only_completed_results(failed_batch, keep_verified):
+    admin = CopilotPrincipal(username="dg_admin", role=UserRole.DG_STATE_ADMIN.value)
+    hit = {"source_type": "clippings", "source_id": "101", "district_code": "MH-04"}
+    partial = [hit, {**hit, "source_id": "102", "score": "invalid"}]
+    verified = [{**hit, "source_id": "100"}] if keep_verified else []
+    dense_hits = partial if failed_batch == "dense" else verified
+    hybrid_hits = partial if failed_batch == "hybrid" else []
+    with (
+        patch("eureka.copilot.retrieval_tool.get_source_status", return_value="live"),
+        patch("eureka.copilot.retrieval_tool.get_copilot_settings") as settings,
+        patch("eureka.copilot.retrieval_tool.search_verified_evidence", return_value=dense_hits),
+        patch("eureka.copilot.retrieval_tool.revalidate_evidence_hits", return_value=dense_hits),
+        patch("eureka.copilot.hybrid_retriever.hybrid_retrieve", return_value={"hits": hybrid_hits}),
+        patch("eureka.copilot.retrieval_tool.sync_db_context", side_effect=RuntimeError("offline")) as db,
+    ):
+        settings.return_value.COPILOT_EVIDENCE_INDEX_ENABLED = True
+        res = tool_search_media_and_text(admin, SearchMediaAndTextArgs(query="water"))
+
+    data = res["data"]
+    if keep_verified:
+        db.assert_not_called()
+        assert res["source_status"] == data["source_status"] == "live"
+        assert [(s["source_id"], s["source_status"]) for s in data["snippets"]] == [("100", "live")]
+    else:
+        db.assert_called_once()
+        assert res["source_status"] == data["source_status"] == "demo"
+        assert data["snippets"] == []
 
 
 # ============================================================================

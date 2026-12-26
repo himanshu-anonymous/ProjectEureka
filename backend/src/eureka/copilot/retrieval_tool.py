@@ -170,8 +170,11 @@ def tool_search_media_and_text(
                     "district_code": hit["district_code"],
                     "score": float(hit.get("score", 0.0)),
                 })
-            status = "live"
+            if candidate_snippets:
+                status = "live"
         except Exception:
+            candidate_snippets.clear()
+            seen_keys.clear()
             logger.exception("Patched verified evidence search failed; continuing with hybrid_retrieve.")
 
     if not db_patched or dense_patched:
@@ -188,6 +191,8 @@ def tool_search_media_and_text(
                 use_celery_reranker=False,
             )
             if isinstance(hyb, dict) and not hyb.get("error"):
+                # Keep completed verified results separate until the whole batch is valid.
+                hybrid_snippets = []
                 for hit in hyb.get("hits", []):
                     src_tbl = str(hit.get("source_type") or hit.get("source_table") or "canonical_events")
                     src_id = str(hit.get("source_id") or "")
@@ -195,7 +200,7 @@ def tool_search_media_and_text(
                     if key in seen_keys:
                         continue
                     seen_keys.add(key)
-                    candidate_snippets.append({
+                    hybrid_snippets.append({
                         "source_table": src_tbl,
                         "source_id": src_id,
                         "date": hit.get("as_of") or as_of,
@@ -207,7 +212,8 @@ def tool_search_media_and_text(
                         "channels": hit.get("channels", []),
                         "rrf_score": hit.get("rrf_score"),
                     })
-                if candidate_snippets:
+                if hybrid_snippets:
+                    candidate_snippets.extend(hybrid_snippets)
                     status = "live"
         except Exception:
             logger.debug("3-way hybrid_retrieve unavailable; falling back to bounded PostgreSQL lexical search.")
@@ -273,6 +279,8 @@ def tool_search_media_and_text(
             status = "live"
         except Exception:
             logger.exception("Bounded PostgreSQL lexical search failed.")
+            # Rows from a failed database search are not demo evidence.
+            candidate_snippets.clear()
             status = "demo"
 
     # Sort candidates by score descending
