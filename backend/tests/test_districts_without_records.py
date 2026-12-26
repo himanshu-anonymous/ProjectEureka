@@ -60,6 +60,53 @@ def test_no_records_anywhere_gives_no_scores(records):
     assert "No data" in view and "0 of 36" in view and "15.0" not in view
 
 
+def test_partial_district_names_never_create_rankings(records):
+    records("Mumbai", "Pune Rural", "Nagar", "Thane West", "Aurangabad")
+
+    result = agent_tools.tool_query_all_36_districts()
+
+    assert result["source_status"] == "live"
+    assert len(result["districts"]) == 36
+    for row in result["districts"]:
+        assert row["composite_index"] is None
+        assert row["rank"] is None
+        assert row["raw_metrics"]["total_releases"] == 0
+    overview = result["statewide_overview"]
+    assert overview["scored_districts"] == overview["total_releases_logged"] == 0
+    assert overview["statewide_avg_composite_index"] is None
+    assert overview["top_performing_district"] is overview["lowest_performing_district"] is None
+
+
+@pytest.mark.parametrize("name, code", [("MUMBAI CITY", "MH-01"), ("Mumbai Suburban", "MH-02")])
+def test_only_exact_mumbai_district_contributes_to_rank_and_average(records, name, code):
+    records("Mumbai", name, "Greater Mumbai", "Mumbai City South")
+
+    result = agent_tools.tool_query_all_36_districts()
+
+    assert result["source_status"] == "live"
+    first, *others = result["districts"]
+    assert first["district_code"] == code
+    assert first["rank"] == 1
+    assert first["raw_metrics"]["total_releases"] == 1
+    assert all(row["rank"] is None and row["composite_index"] is None for row in others)
+    overview = result["statewide_overview"]
+    assert overview["scored_districts"] == overview["total_releases_logged"] == 1
+    assert overview["statewide_avg_composite_index"] == first["composite_index"]
+
+
+def test_district_name_must_belong_to_its_canonical_code(records):
+    records("Mumbai City", "Mumbai")
+    with agent_tools.sync_db_context() as session:
+        session.get(District, "MH-02").name_en = "Mumbai"
+        session.commit()
+
+    result = agent_tools.tool_query_all_36_districts()
+
+    assert result["source_status"] == "live"
+    assert [row["district_code"] for row in result["districts"] if row["rank"]] == ["MH-01"]
+    assert result["statewide_overview"]["total_releases_logged"] == 1
+
+
 def test_unscored_districts_are_left_out_of_ranks_and_averages(records):
     records("Nashik", "Dhule")
     rollup = tools.tool_division_rollup(STATE, tools.DivisionRollupArgs(division="Nashik"))["data"]

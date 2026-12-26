@@ -18,7 +18,7 @@ from sqlalchemy import select
 from eureka.core.database import sync_db_context
 from eureka.core.division_scope import resolve_division_district_codes
 from eureka.core.neo4j_driver import Neo4jGraphService
-from eureka.core.reference_data import validate_district_code
+from eureka.core.reference_data import DISTRICTS, validate_district_code
 from eureka.llm.multilingual_translator import translate_and_normalize_indic
 from eureka.models.entities import (
     CanonicalEvent,
@@ -245,6 +245,8 @@ def tool_sync_neo4j_nodes(district_code: str, event_id: str, claim_text: str) ->
         }
 
 
+_CANONICAL_DISTRICT_NAMES = {code: name.lower() for code, _, name, _, _ in DISTRICTS}
+
 _DIVISION_ALIASES = {
     "sambhajinagar": "Chhatrapati Sambhajinagar",
     "aurangabad": "Chhatrapati Sambhajinagar",
@@ -313,7 +315,6 @@ def _query_36_districts_from_csv(
 
     division_codes = _division_filter_codes(division)
 
-    from eureka.core.reference_data import DISTRICTS
     ref_map = {d[2].lower(): d for d in DISTRICTS}
 
     results = []
@@ -435,13 +436,9 @@ def tool_query_all_36_districts(
 
             results = []
             for d in districts:
-                name_key = d.name_en.lower()
-                m = metrics_by_name.get(name_key)
-                if not m:
-                    for k, v in metrics_by_name.items():
-                        if k in name_key or name_key in k:
-                            m = v
-                            break
+                # A label such as "Mumbai" cannot identify either Mumbai district.
+                name_key = _CANONICAL_DISTRICT_NAMES.get(d.district_code)
+                m = metrics_by_name.get(name_key) if name_key == d.name_en.lower() else None
 
                 releases = m["releases"] if m else 0
                 fast_releases = m["fast_releases"] if m else 0
