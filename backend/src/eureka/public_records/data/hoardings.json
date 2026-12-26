@@ -1,0 +1,1028 @@
+{
+ "source": "Mira Bhayandar Municipal Corporation",
+ "source_urls": [
+  "https://www.mbmc.gov.in/assets/uploads/file-6974.pdf",
+  "https://www.mbmc.gov.in/assets/uploads/file-6973.pdf"
+ ],
+ "period": "2024-25",
+ "collected": "2026-12-26",
+ "rows": [
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "गोल्डन नेस्ट पोलिस चौकी जवळ, भाईंदर (पूर्व), पहिला हायटेंशन टॉवर लगत",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "म्हात्रे ग्राऊंड झुडीओ शोरुम जवळ, न्यु गोल्डन नेस्ट रोड, भाईंदर (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "हनुमान मंदीराजवळ, स्पोर्टस कॉम्प्लेक्स, न्यु गोल्डन नेस्ट रोड, भाईंदर (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "हनुमान मंदीराजवळ, स्पोर्टस कॉम्प्लेक्स, न्यु गोल्डन नेस्ट रोड, भाईंदर (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "ज्योती पार्क कॉम्प्लेक्स जवळ, न्यु गोल्डन नेस्ट रोड, भाईंदर (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "न्यु प्रतिक्षा इन्क्ल्युव्ह बिल्डिंग जवळ, गोल्डन नेस्ट कडून इंद्रलोक कडे जाताना, भाईंदर (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "न्यु प्रतिक्षा इन्क्ल्युव्ह बिल्डिंग जवळ, इंद्रलोक ते गोल्डन नेस्ट कडे जाताना, भाईंदर (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "पय्याडे हॉटेल जवळ, दिपक हॉस्पिटल समोर, मिरा रोड (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "शिवार गार्डन शौचालया जवळ, मिरा भाईंदर रोड, मिरा रोड (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "ओस्वाल हाऊस जवळ, शिवार गार्डन समोर, मिरा भाईंदर रोड, मिरा रोड (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "ओस्वाल हाऊस जवळ, शिवार गार्डन समोर, मिरा भाईंदर रोड, मिरा रोड (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "लक्ष्मी आर्ट गॅलरी जवळ, मिरा भाईंदर रोड, मिरा रोड (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "श्यामराव विठठल बँकेजवळ, मिरा भाईंदर रोड, मिरा रोड (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "ओस्वाल आर्बिड बिल्डिंग, मॅक्डोनाल्ड समोर, कनकिया रोड, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": 2
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "आयुक्त बंगला जवळ, पाण्याची टाकी जवळ, कनकिया रोड, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": 2
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "एस. के. स्टोन, लतिफ पार्क बिल्डिंग जवळ, मिरा भाईंदर रोड, मिरा रोड (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "पुनम सृष्टी बिल्डिंग जवळ, लतीफ पार्क, एस.के स्टोन चौक, मिरा रोड (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "एस के स्टोन पोलिस चौकी जवळ, काशिमिरा ते गोल्डन नेस्ट रोड",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "महाराजा बॅक्वेट हॉल जवळ, एस के स्टोन पोलिस चौकी जवळ, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": 2
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "न्यु भारत फॉर्गिंग इंजिनिअरींग कंपनी जवळ, मिरा भाईंदर रोड, मिरा रोड (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "टाटा शोरुम, प्लॅटीनियम हाईटस, प्लेझंट पार्क, मिरा भाईंदर रोड, मिरा रोड (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "प्लेझंट पार्क एन्ट्री, डेल्टा कडे जाणाऱ्या रोडवर, हटकेश, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": 2
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "साई बाबा मंदिरासमोरील हायटेंशन टॉवर लगत, सिल्वर पार्क रोड, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "गंगा बिल्डिंग, जांगिड कॉम्प्लेक्स, हायटेंशन टॉवर लगत, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "आर एन ए ब्राडवे, लिबर्टी अपार्ट जवळ, सिल्वर पार्क ते सृष्टी रोडवर, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "मिरा ग्रीन व्हीव अपार्ट, नॅचरल आईसक्रिम जवळ, सिल्वर पार्क ते सृष्टी रोडवर, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "शांती प्लाझा समोर, सेक्टर ११, शांतीनगर, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": 2
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "सेक्टर ४ बस स्टॉप समोर, शांतीनगर स्टेशन रोड, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": 2
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "सेक्टर ११, मिरा रोड टी एम टी बस स्टॉप जवळ, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": 2
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "शांती शॉपिंग सेंटर जवळ, मिरा रोड (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "मिरा रोड (पूर्व) रेल्वे स्टेशन जवळील पे अॅण्ड पार्क लगत",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "मिरा रोड (पूर्व) रेल्वे स्टेशन जवळील पे अॅण्ड पार्क लगत",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "मिरा रोड (पूर्व) रेल्वे स्टेशन जवळील पे अॅण्ड पार्क लगत",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "मिरा रोड (पूर्व) रेल्वे स्टेशन जवळील पे अॅण्ड पार्क लगत",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "शांती शॉपिंग सेंटर जवळ, पुनमसागर ते सृष्टी कडे जाताना, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "शांती शॉपिंग सेंटर जवळ, सृष्टी ते मिरा रोड स्टेशन कडे येताना, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "बी. नं.१३ शांतीविहार, मच्छी मार्केट बस स्टॉप जवळ, पुनमसागर रोड, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": 2
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "योगीजी महाराज उद्यान, कोटक महिंद्रा बँक, हर्ष प्लाझा जवळ, पुनमसागर रोड, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": 2
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "सेक्टर ९ बी-२५, अभिनव शांतीनगर, पुनमसागर कॉम्प्लेक्स, पुनमसागर रोड, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": 2
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "सृष्टी पोलिस चौकी जवळ, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "सृष्टी कॉर्नर जवळ, पेणकरपाडा जाताना, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "रॉयल कॉलेज जवळ, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": 2
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "अशोक सिंघल चौक, नाम्बीयार हाऊस समोर, नॅशनल हायवे जवळ, मिरा रोड (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "अशोक सिंघल चौक, नाम्बीयार हाऊस समोर, नॅशनल हायवे जवळ, मिरा रोड (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "डेल्टा वुड बिल्डिंग समोर, एम आय डी सी रोड, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "डेल्टा वुड बिल्डिंग समोर, एम आय डी सी रोड, मिरा रोड (पूर्व)",
+   "size_ft": "10x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "महेश्वरी रोड, फायर ब्रिगेट ऑफीस जवळ, भाईंदर (प.)",
+   "size_ft": "10x20",
+   "count": 2
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "फॉर्च्युन हाईट समोरील हायटेंशन टॉवर लगत, जी सी सी क्लबरोड, हटकेश, मिरा रोड (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "फॉर्च्युन हाईट समोरील हायटेंशन टॉवर लगत, जी सी सी क्लबरोड, हटकेश, मिरा रोड (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "यु एस ओस्वाल इंग्लिस अॅकडमी, राज लाईफस्टाईल जवळ, जी सी सी क्लबरोड, हटकेश, मिरा रोड (पूर्व)",
+   "size_ft": "20x20",
+   "count": 1
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "इलारा बिल्डिंग, जे पी. नॉर्थ गार्डन सिटीजवळ",
+   "size_ft": "10x20",
+   "count": 2
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "इलारा बिल्डिंग, जे पी. नॉर्थ गार्डन सिटीजवळ",
+   "size_ft": "10x20",
+   "count": 2
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "hoarding",
+   "place": "गोल्डन नेस्ट, भाईंदर (पूर्व)",
+   "size_ft": "20x20",
+   "count": 4
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "backlit board",
+   "place": "मॅक्सेस मॉल ते गोल्डन नेस्ट सर्कल",
+   "size_ft": "3x6",
+   "count": 48
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "municipal",
+   "kind": "backlit board",
+   "place": "ब्रॅण्ड फॅक्टरी ते डेल्टा गार्डन",
+   "size_ft": "3x4",
+   "count": 34
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "काशिमिरा जकात नाक्याशेजारी, काशिमिरा नाका",
+   "size_ft": "40x20",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "जकात नाक्या शेजारी, काशिमीरा",
+   "size_ft": "20x20",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "श्रमसाफल्य को.ऑ.हौ.सो. भिंतीवरती, शितल नगर, मिरारोड",
+   "size_ft": "30x15",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "छत्रपती शिवाजी महाराज मार्गावर, झंकार मॅकनिकल कंपनीच्या आवारात",
+   "size_ft": "40x20 (2)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "छत्रपती शिवाजी महाराज मार्गावर, झंकार मॅकनिकल कंपनीच्या आवारात",
+   "size_ft": "40x20 (2)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "चेना गांव, ब्रिजजवळ, नॅशनल हायवेच्या बाजूस",
+   "size_ft": "40x20 (2)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "चेना गांव, ब्रिजजवळ, नॅशनल हायवेच्या बाजूस",
+   "size_ft": "40x20 (2)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "चेना गांव, ब्रिजजवळ, नॅशनल हायवेच्या बाजूस",
+   "size_ft": "30x20 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "सोनम एकता को.ऑ.हौ.सो. फेस-६, गोल्डन नेस्ट, काशिमीरा रोड",
+   "size_ft": "40x20 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "चेना गांव, घोडबंदर रोड",
+   "size_ft": "30x20 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "चेना गांव, घोडबंदर रोड",
+   "size_ft": "40x20 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "चेना गांव, घोडबंदर रोड",
+   "size_ft": "40x20 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "गांव चेने, सर्वे नं. ५०",
+   "size_ft": "40x30 (2)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "गांव चेने, सर्वे नं. ५०",
+   "size_ft": "40x30 (2), 30x30 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "नवघर गांव, शिवार गार्डन समोर, छत्रपती शिवाजी महाराज मार्ग",
+   "size_ft": "10x20",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "मौजे वरसावे, नॅशनल हायवे, घोडबंदर रोड",
+   "size_ft": "30x30 (2), 40x30",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "मौजे वरसावे, नॅशनल हायवे, घोडबंदर रोड",
+   "size_ft": "30x20 (2)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "मौजे घोडबंदर, वेस्टर्न हॉटेल समोर, लक्ष्मी बाग",
+   "size_ft": "40x30 (2)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "मौजे चेणा, घोडबंदर",
+   "size_ft": "40x30 (2), 40x30 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "महाजन वाडी, ता. ठाणे",
+   "size_ft": "40x20 (2)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "महाजन वाडी, ता. ठाणे",
+   "size_ft": "40x20 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "काशि, ता. ठाणे",
+   "size_ft": "40x20 (2)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "गांव काशी, काशिमीरा, ता. ठाणे",
+   "size_ft": "40x30 (2)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "महाजनवाडी, ता. ठाणे",
+   "size_ft": "40x20 (2)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "महाजनवाडी, ठाकूर मॉल जवळ, वेस्टर्न एक्सप्रेस महामार्ग",
+   "size_ft": "40x20 (2)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "लक्ष्मीबाग, वेस्टर्न एक्सप्रेस हायवे, साई पॅलेस हॉटेलच्या जवळ, काशीमीरा",
+   "size_ft": "25x40 (2)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "सफारी हॉटेल समोर, वेस्टर्न एक्सप्रेस हायवे, काशिमीरा",
+   "size_ft": "40x30 (2)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "मौजे घोडबंदर, ता. ठाणे",
+   "size_ft": "40x30 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "मौजे घोडबंदर",
+   "size_ft": "18x18",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "मिस्किटा वाडी, नॅशनल एक्सप्रेस हायवे जवळ, घोडबंदर",
+   "size_ft": "40x30 (2)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "दोडीया पेट्रोल पंप जवळ, वेस्टर्न एक्सप्रेस हायवे, काशिमीरा",
+   "size_ft": "30x40 (2)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "जयदीप शांतीनगर, सेक्टर १, मिरारोड (पूर्व)",
+   "size_ft": "20x40",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "गार्डन प्लाझा, मिरा-भाईंदर रोड, शिवार गार्डन समोर, मिरारोड (पूर्व)",
+   "size_ft": "30x15",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "वेस्टर्न हॉटेल विरुध्द, लक्ष्मी बागेजवळ, काशिमिरा, मिरारोड (पूर्व)",
+   "size_ft": "30x30, 30x40",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "न्यु साफल्य सोसायटी, शितल नगर, एस.के.स्टोन टॉवर, मिरारोड (पूर्व)",
+   "size_ft": "15x15 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "पुनम सृष्टी जे विंग, लतीफ पार्क, एस.के.स्टोन, मिरारोड (पूर्व)",
+   "size_ft": "15x25",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "घोडबंदर गांव रोड, वेस्टर्न एक्सप्रेस हायवे, दिल्ली दरबार हॉटेल समोर",
+   "size_ft": "40x20 (4)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "घोडबंदर गांव, हरीभक्ती कंपाऊंड",
+   "size_ft": "40x20 (2)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "गीता आर्केड नं.१, चर्च समोर, स्टेशन रोड, मिरारोड (पूर्व)",
+   "size_ft": "30x20",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "घोडबंदर गांव, वेस्टर्न एक्सप्रेस हायवे, दिल्ली दरबार समोर",
+   "size_ft": "40x30",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "अमर वैशाली सोसायटी, सेक्टर ७, अॅक्सीस बँक सर्कल, मिरारोड (पूर्व)",
+   "size_ft": "20x20",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "देवीदास टॉवर इमारतीच्या भिंतीवर, गोडदेव नाका, नवघर रोड, भाईंदर (पूर्व)",
+   "size_ft": "20x15 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "भगवान शांती नगर, सेक्टर ५, जैन मंदीर समोर, मिरारोड (पूर्व)",
+   "size_ft": "20x20",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "सर्वे क्र. १९४/२अ, भाईंदर (पूर्व)",
+   "size_ft": "20x20 (2)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "जय श्री नारायण स्मृती सोसायटी, मांडली तलाव समोर, भाईंदर (प.)",
+   "size_ft": "20x20 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "मौजे भाईंदर, नविन सर्वे क्र. १०४",
+   "size_ft": "30x15 LED (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "मौजे भाईंदर, नविन सर्वे क्र. १०५",
+   "size_ft": "40x20 (1), 20x20 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "अरीहंत शांतीनगर, सेक्टर ७, मिरारोड (पूर्व)",
+   "size_ft": "20x20 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "आनंदमयी शांतीनगर, सेक्टर ११, मिरारोड (पूर्व)",
+   "size_ft": "20x20 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "मिरा-भाईंदर रोड, सर्वे क्र. ४८१/१",
+   "size_ft": "20x20 (2)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "सिंगापूर प्लाझा, मिरारोड",
+   "size_ft": "30x20 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "फॉर्चुन हाईट सोसायटी, जी.सी.सी. क्लब जवळ, हाटकेश",
+   "size_ft": "20x20 (1), 30x20 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "अस्मिता सिंगापूर प्लाझा, इमारतीच्या टेरेसवर",
+   "size_ft": "15x30 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "पुनम सागर, मिरा रोड (पूर्व), इमारतीच्या आवारात",
+   "size_ft": "15x30 (2)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "मौजे भाईंदर, नविन सर्वे क्र. १०५",
+   "size_ft": "40x20 (1), 20x20 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "मौजे मिरे, इसार कार्स, झंकार कंपनी समोर",
+   "size_ft": "30x15 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "मौजे मिरे, इसार कार्स, झंकार कंपनी जवळ",
+   "size_ft": "30x15 (1)",
+   "count": null
+  },
+  {
+   "district_code": "MH-04",
+   "city": "Mira Bhayandar",
+   "land": "private",
+   "kind": "hoarding",
+   "place": "मानस सरोवर सोसायटी, प्लेझंट पार्क, मिरारोड (पूर्व)",
+   "size_ft": "30x15 (1)",
+   "count": null
+  }
+ ]
+}

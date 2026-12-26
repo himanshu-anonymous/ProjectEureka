@@ -60,7 +60,7 @@ from eureka.copilot.intent_gate import (
     build_conversational_response,
     classify_nirdeshak_intent,
 )
-from eureka.copilot import news  # noqa: F401  (registers sentiment_overview)
+from eureka.copilot import news, public_records  # noqa: F401  (register their tools)
 from eureka.copilot.records import add_records_when_unscored
 from eureka.copilot.local_llm_client import LocalLLMClient, NirdeshakBrief, bind_numbers
 from eureka.copilot.trajectory_logger import log_trajectory
@@ -101,7 +101,7 @@ router = APIRouter(prefix="/api/v1/copilot", tags=["Open UI Copilot"])
 _gemma_client = GemmaClient()
 _local_llm_client = LocalLLMClient()
 # These already state their finding from counted records, so a model would only add delay.
-ANSWERED_FROM_COUNTS = {"records_overview", "sentiment_overview"}
+ANSWERED_FROM_COUNTS = {"records_overview", "sentiment_overview", "public_records"}
 _claim_verifier = ClaimVerifier(gemma_client=_gemma_client)
 _policy_guardrail = NirdeshakPolicyGuardrail()
 

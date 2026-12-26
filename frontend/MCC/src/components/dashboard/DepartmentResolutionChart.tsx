@@ -1,113 +1,69 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
-import { ChartContainer, DEFAULT_CHART_TOOLTIP } from '@/components/ui/ChartContainer';
+import { SourceNote } from '@/components/shared/SourceNote';
+import { ChartContainer } from '@/components/ui/ChartContainer';
+import { usePublicRecords } from '@/hooks/usePublicRecords';
 import { useDashboardStore } from '@/stores/dashboardStore';
-import { formatPercent } from '@/utils/formatters';
 
-interface DepartmentMetric {
-  nameEn: string;
-  nameMr: string;
-  slaRate: number;
-  avgTatMin: number;
-}
+const SHOWN = 10;
+const count = (value: number) => value.toLocaleString('en-IN');
 
-const DEPARTMENT_METRICS: DepartmentMetric[] = [
-  { nameEn: 'Public Health', nameMr: 'सार्वजनिक आरोग्य', slaRate: 98.4, avgTatMin: 24 },
-  { nameEn: 'Home / Police', nameMr: 'गृह व पोलीस', slaRate: 97.8, avgTatMin: 28 },
-  { nameEn: 'Urban Dev', nameMr: 'नगर विकास', slaRate: 96.5, avgTatMin: 32 },
-  { nameEn: 'Revenue', nameMr: 'महसूल विभाग', slaRate: 95.2, avgTatMin: 38 },
-  { nameEn: 'Agriculture', nameMr: 'कृषी विभाग', slaRate: 94.6, avgTatMin: 42 },
-  { nameEn: 'Public Works', nameMr: 'सार्वजनिक बांधकाम', slaRate: 93.8, avgTatMin: 46 },
-];
-
+/** Pending citizen complaints by department, from the state grievance portal. */
 export const DepartmentResolutionChart: React.FC = () => {
   const { language } = useDashboardStore();
+  const { records, status } = usePublicRecords();
+  const departments = records?.departments;
 
-  const avgSla = useMemo(
-    () =>
-      DEPARTMENT_METRICS.reduce((acc, d) => acc + d.slaRate, 0) / DEPARTMENT_METRICS.length,
-    []
-  );
-
-  const chartOption = useMemo(() => {
-    const categories = DEPARTMENT_METRICS.map((d) =>
-      language === 'mr' ? d.nameMr : d.nameEn
-    ).reverse();
-    const values = DEPARTMENT_METRICS.map((d) => d.slaRate).reverse();
-    const tats = DEPARTMENT_METRICS.map((d) => d.avgTatMin).reverse();
-
+  const option = useMemo(() => {
+    const rows = [...(departments?.rows ?? [])].sort((a, b) => b.pending - a.pending).slice(0, SHOWN).reverse();
     return {
       tooltip: {
-        ...DEFAULT_CHART_TOOLTIP,
         trigger: 'axis',
         axisPointer: { type: 'shadow' },
-        formatter: (params: Array<{ name: string; value: number; dataIndex: number }>) => {
-          const item = params[0];
-          const tat = tats[item.dataIndex];
-          return `<div style="padding:2px 4px;">
-            <div style="font-weight:bold; margin-bottom:2px;">${item.name}</div>
-            <div style="color:#20A765;">SLA Compliance: <strong>${item.value}%</strong></div>
-            <div style="color:#CBD5E1; font-size:10px;">Avg Response TAT: <strong>${tat} mins</strong></div>
-          </div>`;
+        formatter: ([{ dataIndex }]: Array<{ dataIndex: number }>) => {
+          const row = rows[dataIndex];
+          return `<strong>${row.department}</strong><br/>${language === 'mr' ? 'प्रलंबित' : 'Pending'}: ${count(row.pending)}<br/>${language === 'mr' ? 'निकाली' : 'Resolved'}: ${count(row.resolved)}`;
         },
       },
-      grid: { left: '2%', right: '14%', top: '6%', bottom: '3%', containLabel: true },
-      xAxis: {
-        type: 'value',
-        min: 85,
-        max: 100,
-        axisLine: { show: false },
-        axisTick: { show: false },
-        splitLine: { lineStyle: { color: '#F1F5F9', type: 'dashed' } },
-        axisLabel: { color: '#475569', fontSize: 9, formatter: '{value}%' },
-      },
+      grid: { left: 4, right: 56, top: 4, bottom: 4, containLabel: true },
+      xAxis: { type: 'value', show: false },
       yAxis: {
         type: 'category',
-        data: categories,
-        axisLine: { lineStyle: { color: '#CBD5E1' } },
+        data: rows.map((row) => row.department),
         axisTick: { show: false },
-        axisLabel: { color: '#1E293B', fontSize: 10, fontWeight: 600 },
+        axisLine: { lineStyle: { color: '#CBD5E1' } },
+        axisLabel: { color: '#1E293B', fontSize: 11, width: 170, overflow: 'truncate' },
       },
-      series: [
-        {
-          name: 'SLA Rate',
-          type: 'bar',
-          data: values,
-          barWidth: 10,
-          itemStyle: {
-            borderRadius: [0, 4, 4, 0],
-            color: (params: { dataIndex: number }) => {
-              const palette = ['#0284C7', '#20A765', '#7C3AED', '#D97706', '#15803D', '#1B2A4A'];
-              return palette[params.dataIndex % palette.length];
-            },
-          },
-          label: {
-            show: true,
-            position: 'right',
-            formatter: '{c}%',
-            fontSize: 10,
-            color: '#1E293B',
-            fontWeight: 700,
-          },
-        },
-      ],
+      series: [{
+        type: 'bar',
+        data: rows.map((row) => row.pending),
+        barWidth: 12,
+        itemStyle: { color: '#D97706', borderRadius: [0, 4, 4, 0] },
+        label: { show: true, position: 'right', color: '#1E293B', fontSize: 11, formatter: ({ value }: { value: number }) => count(value) },
+      }],
     };
-  }, [language]);
+  }, [departments, language]);
 
   return (
     <ChartContainer
       className="shrink-0"
-      title={language === 'mr' ? 'विभागीय निवारण व एसएलए कामगिरी' : 'Departmental SLA & Resolution'}
-      indicatorColorClass="bg-[var(--chart-purple)]"
-      badge={<><SampleDataBadge />
-        <span className="text-[10px] font-mono text-purple-800 bg-purple-50 border border-purple-200 px-2 py-0.5 rounded font-bold">
-          Avg {formatPercent(avgSla, 1)} SLA
-        </span>
-      </>}
-      option={chartOption}
-      heightClass="h-48"
+      title={language === 'mr' ? 'विभागनिहाय प्रलंबित तक्रारी (राज्य)' : 'Pending complaints by department (state)'}
+      indicatorColorClass="bg-amber-600"
+      option={option}
+      heightClass="h-72"
+      loading={!departments && status !== 'unavailable'}
+      error={!departments && status === 'unavailable' ? (language === 'mr' ? 'तक्रारींची आकडेवारी उपलब्ध नाही.' : 'Grievance figures are unavailable.') : null}
+      footer={departments && (
+        <div className="space-y-1">
+          <p className="text-xs text-slate-800">
+            {language === 'mr'
+              ? `एकूण ${count(departments.total.total)} तक्रारी: ${count(departments.total.resolved)} निकाली, ${count(departments.total.pending)} प्रलंबित`
+              : `${count(departments.total.total)} complaints in all: ${count(departments.total.resolved)} resolved, ${count(departments.total.pending)} pending`}
+          </p>
+          <SourceNote source={departments.source} url={departments.source_url} period={departments.period} collected={departments.collected} language={language} />
+        </div>
+      )}
     />
   );
 };

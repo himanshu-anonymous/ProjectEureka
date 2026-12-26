@@ -340,6 +340,25 @@ class VerificationProof(Base, UUIDPrimaryKeyMixin):
     case: Mapped["VerificationCase"] = relationship("VerificationCase", back_populates="proofs")
 
 
+class HeadlineCheck(Base):
+    """One headline of the accuracy sample. The program's tags are copied when the sample is drawn. Never train on these."""
+
+    __tablename__ = "headline_checks"
+
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("canonical_events.id", ondelete="RESTRICT"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False, unique=True)
+    program_district: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    program_tone: Mapped[str] = mapped_column(String(10), nullable=False)
+    drawn_by: Mapped[str] = mapped_column(String(100), nullable=False)
+    drawn_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    district: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)  # a code, state, outside or unsure
+    tone: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)  # negative, neutral, positive or unsure
+    checked_by: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class OutboxEvent(Base, UUIDPrimaryKeyMixin):
     """Transactional Outbox table for reliable CDC projection into Neo4j."""
 

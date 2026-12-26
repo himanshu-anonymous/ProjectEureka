@@ -1,0 +1,632 @@
+{
+ "source_url": "https://cdnbbsr.s3waas.gov.in/s398e6f17209029f4ae6dc9d88ec8eac2c/uploads/2025/08/202508121689567600.pdf",
+ "source": "Mantralaya Monthly Reforms Report",
+ "period": "June 2025",
+ "collected": "2026-12-26",
+ "rows": [
+  {
+   "district_code": "MH-01",
+   "office": "collector",
+   "total": 877,
+   "pending": 168
+  },
+  {
+   "district_code": "MH-17",
+   "office": "collector",
+   "total": 1755,
+   "pending": 279
+  },
+  {
+   "district_code": "MH-18",
+   "office": "collector",
+   "total": 1029,
+   "pending": 163
+  },
+  {
+   "district_code": "MH-07",
+   "office": "collector",
+   "total": 6230,
+   "pending": 933
+  },
+  {
+   "district_code": "MH-31",
+   "office": "collector",
+   "total": 1438,
+   "pending": 215
+  },
+  {
+   "district_code": "MH-03",
+   "office": "collector",
+   "total": 1186,
+   "pending": 168
+  },
+  {
+   "district_code": "MH-02",
+   "office": "collector",
+   "total": 1998,
+   "pending": 273
+  },
+  {
+   "district_code": "MH-15",
+   "office": "collector",
+   "total": 964,
+   "pending": 123
+  },
+  {
+   "district_code": "MH-04",
+   "office": "collector",
+   "total": 4115,
+   "pending": 499
+  },
+  {
+   "district_code": "MH-21",
+   "office": "collector",
+   "total": 1392,
+   "pending": 163
+  },
+  {
+   "district_code": "MH-19",
+   "office": "collector",
+   "total": 740,
+   "pending": 84
+  },
+  {
+   "district_code": "MH-23",
+   "office": "collector",
+   "total": 557,
+   "pending": 62
+  },
+  {
+   "district_code": "MH-12",
+   "office": "collector",
+   "total": 320,
+   "pending": 32
+  },
+  {
+   "district_code": "MH-26",
+   "office": "collector",
+   "total": 1200,
+   "pending": 116
+  },
+  {
+   "district_code": "MH-13",
+   "office": "collector",
+   "total": 1218,
+   "pending": 110
+  },
+  {
+   "district_code": "MH-34",
+   "office": "collector",
+   "total": 322,
+   "pending": 29
+  },
+  {
+   "district_code": "MH-09",
+   "office": "collector",
+   "total": 2698,
+   "pending": 241
+  },
+  {
+   "district_code": "MH-32",
+   "office": "collector",
+   "total": 507,
+   "pending": 39
+  },
+  {
+   "district_code": "MH-05",
+   "office": "collector",
+   "total": 1751,
+   "pending": 134
+  },
+  {
+   "district_code": "MH-28",
+   "office": "collector",
+   "total": 1089,
+   "pending": 81
+  },
+  {
+   "district_code": "MH-16",
+   "office": "collector",
+   "total": 542,
+   "pending": 37
+  },
+  {
+   "district_code": "MH-35",
+   "office": "collector",
+   "total": 195,
+   "pending": 13
+  },
+  {
+   "district_code": "MH-06",
+   "office": "collector",
+   "total": 904,
+   "pending": 60
+  },
+  {
+   "district_code": "MH-29",
+   "office": "collector",
+   "total": 2522,
+   "pending": 161
+  },
+  {
+   "district_code": "MH-20",
+   "office": "collector",
+   "total": 1840,
+   "pending": 117
+  },
+  {
+   "district_code": "MH-08",
+   "office": "collector",
+   "total": 1867,
+   "pending": 113
+  },
+  {
+   "district_code": "MH-24",
+   "office": "collector",
+   "total": 209,
+   "pending": 11
+  },
+  {
+   "district_code": "MH-10",
+   "office": "collector",
+   "total": 1256,
+   "pending": 65
+  },
+  {
+   "district_code": "MH-30",
+   "office": "collector",
+   "total": 1107,
+   "pending": 54
+  },
+  {
+   "district_code": "MH-11",
+   "office": "collector",
+   "total": 1543,
+   "pending": 74
+  },
+  {
+   "district_code": "MH-25",
+   "office": "collector",
+   "total": 3471,
+   "pending": 160
+  },
+  {
+   "district_code": "MH-14",
+   "office": "collector",
+   "total": 915,
+   "pending": 35
+  },
+  {
+   "district_code": "MH-33",
+   "office": "collector",
+   "total": 488,
+   "pending": 16
+  },
+  {
+   "district_code": "MH-22",
+   "office": "collector",
+   "total": 1686,
+   "pending": 49
+  },
+  {
+   "district_code": "MH-27",
+   "office": "collector",
+   "total": 2692,
+   "pending": 72
+  },
+  {
+   "district_code": "MH-36",
+   "office": "collector",
+   "total": 654,
+   "pending": 16
+  },
+  {
+   "district_code": "MH-15",
+   "office": "zilla_parishad",
+   "total": 1176,
+   "pending": 201
+  },
+  {
+   "district_code": "MH-20",
+   "office": "zilla_parishad",
+   "total": 1274,
+   "pending": 190
+  },
+  {
+   "district_code": "MH-09",
+   "office": "zilla_parishad",
+   "total": 1862,
+   "pending": 249
+  },
+  {
+   "district_code": "MH-07",
+   "office": "zilla_parishad",
+   "total": 3178,
+   "pending": 375
+  },
+  {
+   "district_code": "MH-19",
+   "office": "zilla_parishad",
+   "total": 712,
+   "pending": 83
+  },
+  {
+   "district_code": "MH-03",
+   "office": "zilla_parishad",
+   "total": 634,
+   "pending": 60
+  },
+  {
+   "district_code": "MH-34",
+   "office": "zilla_parishad",
+   "total": 340,
+   "pending": 32
+  },
+  {
+   "district_code": "MH-12",
+   "office": "zilla_parishad",
+   "total": 544,
+   "pending": 50
+  },
+  {
+   "district_code": "MH-10",
+   "office": "zilla_parishad",
+   "total": 1383,
+   "pending": 125
+  },
+  {
+   "district_code": "MH-08",
+   "office": "zilla_parishad",
+   "total": 2014,
+   "pending": 174
+  },
+  {
+   "district_code": "MH-17",
+   "office": "zilla_parishad",
+   "total": 1228,
+   "pending": 106
+  },
+  {
+   "district_code": "MH-13",
+   "office": "zilla_parishad",
+   "total": 1168,
+   "pending": 99
+  },
+  {
+   "district_code": "MH-31",
+   "office": "zilla_parishad",
+   "total": 1260,
+   "pending": 103
+  },
+  {
+   "district_code": "MH-18",
+   "office": "zilla_parishad",
+   "total": 2040,
+   "pending": 165
+  },
+  {
+   "district_code": "MH-06",
+   "office": "zilla_parishad",
+   "total": 1156,
+   "pending": 82
+  },
+  {
+   "district_code": "MH-29",
+   "office": "zilla_parishad",
+   "total": 1879,
+   "pending": 123
+  },
+  {
+   "district_code": "MH-05",
+   "office": "zilla_parishad",
+   "total": 1930,
+   "pending": 122
+  },
+  {
+   "district_code": "MH-21",
+   "office": "zilla_parishad",
+   "total": 1829,
+   "pending": 107
+  },
+  {
+   "district_code": "MH-11",
+   "office": "zilla_parishad",
+   "total": 1140,
+   "pending": 65
+  },
+  {
+   "district_code": "MH-23",
+   "office": "zilla_parishad",
+   "total": 626,
+   "pending": 32
+  },
+  {
+   "district_code": "MH-24",
+   "office": "zilla_parishad",
+   "total": 307,
+   "pending": 15
+  },
+  {
+   "district_code": "MH-26",
+   "office": "zilla_parishad",
+   "total": 1474,
+   "pending": 72
+  },
+  {
+   "district_code": "MH-30",
+   "office": "zilla_parishad",
+   "total": 1066,
+   "pending": 49
+  },
+  {
+   "district_code": "MH-32",
+   "office": "zilla_parishad",
+   "total": 488,
+   "pending": 22
+  },
+  {
+   "district_code": "MH-14",
+   "office": "zilla_parishad",
+   "total": 757,
+   "pending": 33
+  },
+  {
+   "district_code": "MH-16",
+   "office": "zilla_parishad",
+   "total": 438,
+   "pending": 18
+  },
+  {
+   "district_code": "MH-04",
+   "office": "zilla_parishad",
+   "total": 3092,
+   "pending": 126
+  },
+  {
+   "district_code": "MH-27",
+   "office": "zilla_parishad",
+   "total": 1721,
+   "pending": 63
+  },
+  {
+   "district_code": "MH-25",
+   "office": "zilla_parishad",
+   "total": 5510,
+   "pending": 187
+  },
+  {
+   "district_code": "MH-22",
+   "office": "zilla_parishad",
+   "total": 1393,
+   "pending": 44
+  },
+  {
+   "district_code": "MH-35",
+   "office": "zilla_parishad",
+   "total": 170,
+   "pending": 5
+  },
+  {
+   "district_code": "MH-28",
+   "office": "zilla_parishad",
+   "total": 1026,
+   "pending": 19
+  },
+  {
+   "district_code": "MH-33",
+   "office": "zilla_parishad",
+   "total": 349,
+   "pending": 5
+  },
+  {
+   "district_code": "MH-36",
+   "office": "zilla_parishad",
+   "total": 563,
+   "pending": 5
+  },
+  {
+   "district_code": "MH-26",
+   "office": "police",
+   "total": 229,
+   "pending": 23
+  },
+  {
+   "district_code": "MH-29",
+   "office": "police",
+   "total": 743,
+   "pending": 61
+  },
+  {
+   "district_code": "MH-10",
+   "office": "police",
+   "total": 509,
+   "pending": 38
+  },
+  {
+   "district_code": "MH-19",
+   "office": "police",
+   "total": 287,
+   "pending": 21
+  },
+  {
+   "district_code": "MH-17",
+   "office": "police",
+   "total": 635,
+   "pending": 44
+  },
+  {
+   "district_code": "MH-31",
+   "office": "police",
+   "total": 1830,
+   "pending": 110
+  },
+  {
+   "district_code": "MH-15",
+   "office": "police",
+   "total": 405,
+   "pending": 23
+  },
+  {
+   "district_code": "MH-07",
+   "office": "police",
+   "total": 4996,
+   "pending": 263
+  },
+  {
+   "district_code": "MH-27",
+   "office": "police",
+   "total": 511,
+   "pending": 25
+  },
+  {
+   "district_code": "MH-09",
+   "office": "police",
+   "total": 1141,
+   "pending": 53
+  },
+  {
+   "district_code": "MH-08",
+   "office": "police",
+   "total": 918,
+   "pending": 42
+  },
+  {
+   "district_code": "MH-21",
+   "office": "police",
+   "total": 1320,
+   "pending": 60
+  },
+  {
+   "district_code": "MH-33",
+   "office": "police",
+   "total": 127,
+   "pending": 5
+  },
+  {
+   "district_code": "MH-11",
+   "office": "police",
+   "total": 560,
+   "pending": 22
+  },
+  {
+   "district_code": "MH-13",
+   "office": "police",
+   "total": 440,
+   "pending": 16
+  },
+  {
+   "district_code": "MH-16",
+   "office": "police",
+   "total": 158,
+   "pending": 5
+  },
+  {
+   "district_code": "MH-30",
+   "office": "police",
+   "total": 498,
+   "pending": 14
+  },
+  {
+   "district_code": "MH-14",
+   "office": "police",
+   "total": 296,
+   "pending": 8
+  },
+  {
+   "district_code": "MH-23",
+   "office": "police",
+   "total": 709,
+   "pending": 19
+  },
+  {
+   "district_code": "MH-28",
+   "office": "police",
+   "total": 493,
+   "pending": 12
+  },
+  {
+   "district_code": "MH-32",
+   "office": "police",
+   "total": 128,
+   "pending": 3
+  },
+  {
+   "district_code": "MH-20",
+   "office": "police",
+   "total": 803,
+   "pending": 16
+  },
+  {
+   "district_code": "MH-24",
+   "office": "police",
+   "total": 151,
+   "pending": 3
+  },
+  {
+   "district_code": "MH-25",
+   "office": "police",
+   "total": 3594,
+   "pending": 66
+  },
+  {
+   "district_code": "MH-22",
+   "office": "police",
+   "total": 820,
+   "pending": 14
+  },
+  {
+   "district_code": "MH-36",
+   "office": "police",
+   "total": 236,
+   "pending": 4
+  },
+  {
+   "district_code": "MH-04",
+   "office": "police",
+   "total": 5088,
+   "pending": 80
+  },
+  {
+   "district_code": "MH-03",
+   "office": "police",
+   "total": 203,
+   "pending": 3
+  },
+  {
+   "district_code": "MH-35",
+   "office": "police",
+   "total": 68,
+   "pending": 1
+  },
+  {
+   "district_code": "MH-05",
+   "office": "police",
+   "total": 754,
+   "pending": 8
+  },
+  {
+   "district_code": "MH-34",
+   "office": "police",
+   "total": 98,
+   "pending": 1
+  },
+  {
+   "district_code": "MH-06",
+   "office": "police",
+   "total": 564,
+   "pending": 1
+  },
+  {
+   "district_code": "MH-18",
+   "office": "police",
+   "total": 291,
+   "pending": 0
+  },
+  {
+   "district_code": "MH-12",
+   "office": "police",
+   "total": 56,
+   "pending": 0
+  }
+ ]
+}

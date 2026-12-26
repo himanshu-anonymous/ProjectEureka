@@ -1,0 +1,331 @@
+{
+ "source": "DGIPR office directory",
+ "source_url": "https://dgipr.maharashtra.gov.in/offices",
+ "collected": "2026-12-26",
+ "rows": [
+  {
+   "district_code": null,
+   "office": "कोकण विभाग माहिती कार्यालय",
+   "phone": "27571388",
+   "email": "dd.konkan@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-04",
+   "office": "ठाणे जिल्हा माहिती कार्यालय",
+   "phone": "25342362",
+   "email": "dio.thane@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-05",
+   "office": "रायगड जिल्हा माहिती कार्यालय",
+   "phone": "02141-222019",
+   "email": "dio.raigad@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-06",
+   "office": "रत्नागिरी जिल्हा माहिती कार्यालय",
+   "phone": "02352-222325",
+   "email": "dio.ratnagiri@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-03",
+   "office": "पालघर जिल्हा माहिती कार्यालय",
+   "phone": "02525-255333",
+   "email": null
+  },
+  {
+   "district_code": "MH-03",
+   "office": "डहाणू उपमाहिती कार्यालय",
+   "phone": "02528-222857",
+   "email": null
+  },
+  {
+   "district_code": "MH-21",
+   "office": "नाशिक विभाग माहिती कार्यालय",
+   "phone": "0253-2469912",
+   "email": "dd.nashik@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-21",
+   "office": "नाशिक जिल्हा माहिती कार्यालय",
+   "phone": "0253-2578686",
+   "email": "dio.nashik@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-25",
+   "office": "अहिल्यानगर जिल्हा माहिती कार्यालय",
+   "phone": "0241-2427373",
+   "email": "dio.ahmadnagar@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-23",
+   "office": "धुळे जिल्हा माहिती कार्यालय",
+   "phone": "02562-237329",
+   "email": "dio.dhule@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-22",
+   "office": "जळगांव जिल्हा माहिती कार्यालय",
+   "phone": "0257-2229628",
+   "email": "dio.jalgaon@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-24",
+   "office": "नंदुरबार जिल्हा माहिती कार्यालय",
+   "phone": "02564-210014",
+   "email": "dio.nandurbar@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-21",
+   "office": "मालेगांव उपमाहिती कार्यालय",
+   "phone": "02554-250755",
+   "email": null
+  },
+  {
+   "district_code": "MH-22",
+   "office": "चाळीसगांव उपमाहिती कार्यालय",
+   "phone": "02589-222508",
+   "email": null
+  },
+  {
+   "district_code": "MH-25",
+   "office": "शिर्डी उपमाहिती कार्यालय",
+   "phone": "02423-255030",
+   "email": null
+  },
+  {
+   "district_code": "MH-07",
+   "office": "पुणे विभाग माहिती कार्यालय",
+   "phone": "020-26123435",
+   "email": "dd.pune@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-07",
+   "office": "पुणे जिल्हा माहिती कार्यालय",
+   "phone": "020-26122302",
+   "email": "dio.pune@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-08",
+   "office": "सातारा जिल्हा माहिती कार्यालय",
+   "phone": "02162-237441",
+   "email": "dio.satara@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-09",
+   "office": "सोलापूर जिल्हा माहिती कार्यालय",
+   "phone": "0217-2731041",
+   "email": "dio.solapur@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-07",
+   "office": "बारामती उपमाहिती कार्यालय",
+   "phone": "02112-224066",
+   "email": null
+  },
+  {
+   "district_code": "MH-09",
+   "office": "सोलापूर जिल्हा माहिती कार्यालय",
+   "phone": "02186-223406",
+   "email": null
+  },
+  {
+   "district_code": "MH-10",
+   "office": "कोल्हापूर विभाग माहिती कार्यालय",
+   "phone": "0231-2662600",
+   "email": "dd.kolhapur@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-10",
+   "office": "कोल्हापूर जिल्हा माहिती कार्यालय",
+   "phone": "0231-2656146",
+   "email": "dio.kolhapur@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-12",
+   "office": "सिंधुदुर्ग जिल्हा माहिती कार्यालय",
+   "phone": "02362-228859",
+   "email": "dio.sindhudurg@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-11",
+   "office": "सांगली जिल्हा माहिती कार्यालय",
+   "phone": "0233-2602059",
+   "email": "dio.sangli@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-17",
+   "office": "छत्रपती संभाजीनगर विभागीय माहिती कार्यालय",
+   "phone": "0240-2331085",
+   "email": "dir.aurangabad@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-17",
+   "office": "छत्रपती संभाजीनगर जिल्हा माहिती कार्यालय",
+   "phone": "0240-2331285",
+   "email": "dio.aurangabad@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-19",
+   "office": "परभणी जिल्हा माहिती कार्यालय",
+   "phone": "02452-220047",
+   "email": "dio.parbhani@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-18",
+   "office": "जालना जिल्हा माहिती कार्यालय",
+   "phone": "02482-225104",
+   "email": "dio.jalna@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-20",
+   "office": "बीड जिल्हा माहिती कार्यालय",
+   "phone": "02442-222327",
+   "email": "dio.beed@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-17",
+   "office": "छत्रपती संभाजीनगर माहिती केंद्र",
+   "phone": "0240-2334220",
+   "email": null
+  },
+  {
+   "district_code": "MH-13",
+   "office": "लातूर विभाग माहिती कार्यालय",
+   "phone": "02382-248000",
+   "email": "dd.latur@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-13",
+   "office": "लातूर जिल्हा माहिती कार्यालय",
+   "phone": "02382-243166",
+   "email": "dio.latur@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-15",
+   "office": "नांदेड जिल्हा माहिती कार्यालय",
+   "phone": "02462-250137",
+   "email": "dio.nanded@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-14",
+   "office": "धाराशिव जिल्हा माहिती कार्यालय",
+   "phone": "02472-222744",
+   "email": "dio.osmanabad@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-16",
+   "office": "हिंगोली जिल्हा माहिती कार्यालय",
+   "phone": "02456 222635",
+   "email": "dio.hingoli@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-26",
+   "office": "अमरावती विभाग माहिती कार्यालय",
+   "phone": "0721-2551499",
+   "email": "dd.amravati@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-26",
+   "office": "अमरावती जिल्हा माहिती कार्यालय",
+   "phone": "0721-2551842",
+   "email": "dio.amravati@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-29",
+   "office": "यवतमाळ जिल्हा माहिती कार्यालय",
+   "phone": "07232-244443",
+   "email": "dio.yavatmal@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-30",
+   "office": "अकोला जिल्हा माहिती कार्यालय",
+   "phone": "0724-2420567",
+   "email": "dio.akola@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-27",
+   "office": "बुलडाणा जिल्हा माहिती कार्यालय",
+   "phone": "07262-242341",
+   "email": "dio.buldana@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-28",
+   "office": "वाशिम जिल्हा माहिती कार्यालय",
+   "phone": "07252-232666",
+   "email": "dio.washim@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-27",
+   "office": "खामगांव उपमाहिती कार्यालय",
+   "phone": "07263-252510",
+   "email": null
+  },
+  {
+   "district_code": "MH-29",
+   "office": "उमरखेड उपमाहिती कार्यालय",
+   "phone": "07231-237258",
+   "email": null
+  },
+  {
+   "district_code": "MH-31",
+   "office": "नागपूर विभाग माहिती कार्यालय",
+   "phone": "0712-2560652",
+   "email": "dir.nagpur@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-31",
+   "office": "नागपूर जिल्हा माहिती कार्यालय",
+   "phone": "0712-2561979",
+   "email": "dio.nagpur@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-32",
+   "office": "वर्धा जिल्हा माहिती कार्यालय",
+   "phone": "07152-243820",
+   "email": "dio.wardha@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-36",
+   "office": "चंद्रपूर जिल्हा माहिती कार्यालय",
+   "phone": "07172-252515",
+   "email": "dio.chandrapur@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-34",
+   "office": "गोंदिया  जिल्हा माहिती कार्यालय",
+   "phone": "07182-237760",
+   "email": "dio.gondia@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-33",
+   "office": "भंडारा जिल्हा माहिती कार्यालय",
+   "phone": "07184-252257",
+   "email": "dio.bhandara@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-35",
+   "office": "गडचिरोली जिल्हा माहिती कार्यालय",
+   "phone": "07132-222194",
+   "email": "dio.gadchiroli@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": "MH-31",
+   "office": "सिताबर्डी माहिती केंद्र",
+   "phone": "0712-2560379",
+   "email": null
+  },
+  {
+   "district_code": null,
+   "office": "नवी दिल्ली महाराष्ट्र परिचय केंद्र",
+   "phone": "011-23365332",
+   "email": "mic.delhi@dgipr.maharashtra.gov.in"
+  },
+  {
+   "district_code": null,
+   "office": "गोवा महाराष्ट्र परिचय केंद्र",
+   "phone": "0832-2226404",
+   "email": "mic.goa@dgipr.maharashtra.gov.in"
+  }
+ ]
+}

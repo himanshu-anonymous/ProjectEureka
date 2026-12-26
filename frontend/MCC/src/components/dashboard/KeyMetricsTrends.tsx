@@ -5,6 +5,7 @@ import { useDashboardStore } from '@/stores/dashboardStore';
 import { DISTRICT_DETAILS_BY_ID } from '@/data/maharashtraDistrictsData';
 import { displayValue, noDataLabel } from '@/lib/displayValue';
 import { EmptyFeed } from '@/components/shared/EmptyFeed';
+import { OfficeContact } from '@/components/shared/OfficeContact';
 import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { Skeleton } from '@/components/shared/Skeleton';
 import {
@@ -321,6 +322,7 @@ export const KeyMetricsTrends: React.FC = () => {
                 </div>
 
                 <div className="text-right shrink-0">
+                  <SampleDataBadge />
                   <div className="text-sm font-black font-mono text-amber-900 leading-none">
                     {displayValue(currentDistrict.cpi, language)}
                   </div>
@@ -341,26 +343,7 @@ export const KeyMetricsTrends: React.FC = () => {
                   </span>
                 </div>
 
-                {currentDetails?.dioOffice && (
-                  <>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500 font-medium">
-                        {language === 'mr' ? 'थेट संपर्क:' : 'Direct Phone:'}
-                      </span>
-                      <span className="font-mono font-bold text-amber-900">
-                        {currentDetails.dioOffice.phone}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500 font-medium">
-                        {language === 'mr' ? 'कार्यालय ईमेल:' : 'Official Email:'}
-                      </span>
-                      <span className="font-mono font-bold text-slate-800 truncate max-w-[150px]">
-                        {currentDetails.dioOffice.email}
-                      </span>
-                    </div>
-                  </>
-                )}
+                <OfficeContact district={currentDistrict.name} />
               </div>
             </div>
           )}

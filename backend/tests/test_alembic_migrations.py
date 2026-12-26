@@ -158,7 +158,7 @@ def test_01_clean_upgrade_to_head(alembic_cfg, pg_engine):
     with pg_engine.connect() as conn:
         ver_res = conn.execute(text("SELECT version_num FROM alembic_version;")).fetchall()
         assert len(ver_res) == 1
-        assert ver_res[0][0] == "010_verification_cases"
+        assert ver_res[0][0] == "011_headline_checks"
 
 
 def test_02_all_40_orm_tables_exist(pg_engine):
@@ -260,7 +260,7 @@ def test_t01_stamped_005_mixed_provenance_upgrade_006(alembic_cfg, pg_engine):
 
     with pg_engine.connect() as conn:
         ver = conn.execute(text("SELECT version_num FROM alembic_version;")).scalar()
-        assert ver == "010_verification_cases"
+        assert ver == "011_headline_checks"
 
         # Check that pre-existing record survived
         cnt = conn.execute(text("SELECT count(*) FROM divisions WHERE division_code = 'DIV-T01';")).scalar()
@@ -570,7 +570,7 @@ def test_t18b_init_databases_idempotent(pg_engine):
 
     with pg_engine.connect() as conn:
         ver = conn.execute(text("SELECT version_num FROM alembic_version;")).scalar()
-        assert ver == "010_verification_cases"
+        assert ver == "011_headline_checks"
 
         # Check seeded sources
         src_count = conn.execute(text("SELECT count(*) FROM source_registry;")).scalar()

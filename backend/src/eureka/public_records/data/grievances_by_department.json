@@ -1,0 +1,343 @@
+{
+ "source_url": "https://grievances.maharashtra.gov.in/en/dashboard",
+ "source": "Aaple Sarkar grievance portal",
+ "period": "All complaints up to 26 December 2026",
+ "collected": "2026-12-26",
+ "total": {
+  "total": 842769,
+  "resolved": 719395,
+  "pending": 123374
+ },
+ "rows": [
+  {
+   "department": "Agriculture",
+   "total": 25809,
+   "resolved": 23621,
+   "pending": 2188
+  },
+  {
+   "department": "Animal Husbandry, Dairy Development and Fisheries",
+   "total": 2800,
+   "resolved": 2678,
+   "pending": 122
+  },
+  {
+   "department": "Co-operation",
+   "total": 20767,
+   "resolved": 14725,
+   "pending": 6042
+  },
+  {
+   "department": "Cooperation-Marketing",
+   "total": 2791,
+   "resolved": 769,
+   "pending": 2022
+  },
+  {
+   "department": "Cooperation-Textile",
+   "total": 189,
+   "resolved": 156,
+   "pending": 33
+  },
+  {
+   "department": "Cultural Affairs",
+   "total": 1338,
+   "resolved": 455,
+   "pending": 883
+  },
+  {
+   "department": "Department of Electronics Information Technology and Artificial Intelligence",
+   "total": 3435,
+   "resolved": 1057,
+   "pending": 2378
+  },
+  {
+   "department": "Energy",
+   "total": 29252,
+   "resolved": 25722,
+   "pending": 3530
+  },
+  {
+   "department": "Environment",
+   "total": 4414,
+   "resolved": 3712,
+   "pending": 702
+  },
+  {
+   "department": "Finance",
+   "total": 5762,
+   "resolved": 3703,
+   "pending": 2059
+  },
+  {
+   "department": "Food and Drugs Administration Department",
+   "total": 0,
+   "resolved": 0,
+   "pending": 0
+  },
+  {
+   "department": "Food, Civil Supplies and Consumer Protection",
+   "total": 11960,
+   "resolved": 7921,
+   "pending": 4039
+  },
+  {
+   "department": "GAD Aviation",
+   "total": 135,
+   "resolved": 65,
+   "pending": 70
+  },
+  {
+   "department": "GAD-Directorate General of Information and Public Relations (DGIPR)",
+   "total": 494,
+   "resolved": 382,
+   "pending": 112
+  },
+  {
+   "department": "GAD-Election",
+   "total": 2094,
+   "resolved": 260,
+   "pending": 1834
+  },
+  {
+   "department": "GAD-Freedom Fighter/ Ex-Servicemen Welfare",
+   "total": 672,
+   "resolved": 558,
+   "pending": 114
+  },
+  {
+   "department": "GAD-Organization & Methods (O&M)",
+   "total": 2706,
+   "resolved": 1651,
+   "pending": 1055
+  },
+  {
+   "department": "GAD-Protocol",
+   "total": 178,
+   "resolved": 93,
+   "pending": 85
+  },
+  {
+   "department": "GAD-Reservation policy",
+   "total": 1097,
+   "resolved": 968,
+   "pending": 129
+  },
+  {
+   "department": "GAD-Services",
+   "total": 1124,
+   "resolved": 590,
+   "pending": 534
+  },
+  {
+   "department": "Higher and Technical Education",
+   "total": 9046,
+   "resolved": 6739,
+   "pending": 2307
+  },
+  {
+   "department": "Home-Jails",
+   "total": 449,
+   "resolved": 274,
+   "pending": 175
+  },
+  {
+   "department": "Home-Police",
+   "total": 152734,
+   "resolved": 145916,
+   "pending": 6818
+  },
+  {
+   "department": "Home-State Excise",
+   "total": 3846,
+   "resolved": 3466,
+   "pending": 380
+  },
+  {
+   "department": "Home-Transport & Ports",
+   "total": 25299,
+   "resolved": 22516,
+   "pending": 2783
+  },
+  {
+   "department": "Housing",
+   "total": 19468,
+   "resolved": 16780,
+   "pending": 2688
+  },
+  {
+   "department": "Industry",
+   "total": 5918,
+   "resolved": 4602,
+   "pending": 1316
+  },
+  {
+   "department": "Labour",
+   "total": 14430,
+   "resolved": 12129,
+   "pending": 2301
+  },
+  {
+   "department": "Law and Judiciary",
+   "total": 5452,
+   "resolved": 4275,
+   "pending": 1177
+  },
+  {
+   "department": "Marathi Language",
+   "total": 548,
+   "resolved": 545,
+   "pending": 3
+  },
+  {
+   "department": "Medical Education",
+   "total": 7146,
+   "resolved": 5518,
+   "pending": 1628
+  },
+  {
+   "department": "Minorities Development",
+   "total": 741,
+   "resolved": 561,
+   "pending": 180
+  },
+  {
+   "department": "Parliamentary Affairs",
+   "total": 192,
+   "resolved": 137,
+   "pending": 55
+  },
+  {
+   "department": "Person with Disability department",
+   "total": 1444,
+   "resolved": 662,
+   "pending": 782
+  },
+  {
+   "department": "Planning",
+   "total": 1763,
+   "resolved": 935,
+   "pending": 828
+  },
+  {
+   "department": "Planning-Employment Guarantee Scheme (EGS)/NREGA",
+   "total": 4678,
+   "resolved": 4420,
+   "pending": 258
+  },
+  {
+   "department": "Public Health",
+   "total": 16234,
+   "resolved": 13319,
+   "pending": 2915
+  },
+  {
+   "department": "Public Works",
+   "total": 23794,
+   "resolved": 21561,
+   "pending": 2233
+  },
+  {
+   "department": "Revenue, Registration & Stamps",
+   "total": 80599,
+   "resolved": 71942,
+   "pending": 8657
+  },
+  {
+   "department": "Revenue-Forest",
+   "total": 8492,
+   "resolved": 6437,
+   "pending": 2055
+  },
+  {
+   "department": "Revenue-Relief & Rehabilitation",
+   "total": 25898,
+   "resolved": 12925,
+   "pending": 12973
+  },
+  {
+   "department": "Rural Development",
+   "total": 98973,
+   "resolved": 88729,
+   "pending": 10244
+  },
+  {
+   "department": "School Education",
+   "total": 25647,
+   "resolved": 21585,
+   "pending": 4062
+  },
+  {
+   "department": "Skill Development & Entrepreneurship",
+   "total": 2214,
+   "resolved": 1649,
+   "pending": 565
+  },
+  {
+   "department": "Social Justice and Special Assistance",
+   "total": 7509,
+   "resolved": 5953,
+   "pending": 1556
+  },
+  {
+   "department": "Sports Department",
+   "total": 0,
+   "resolved": 0,
+   "pending": 0
+  },
+  {
+   "department": "Tourism Department Mantaralaya",
+   "total": 450,
+   "resolved": 64,
+   "pending": 386
+  },
+  {
+   "department": "Tribal Development",
+   "total": 2460,
+   "resolved": 1598,
+   "pending": 862
+  },
+  {
+   "department": "UD1-Urban Planning",
+   "total": 12976,
+   "resolved": 12236,
+   "pending": 740
+  },
+  {
+   "department": "UD2-Urban Local Bodies",
+   "total": 131252,
+   "resolved": 112564,
+   "pending": 18688
+  },
+  {
+   "department": "Vimukta Jatis , Nomadic Tribes , Other Backword Classes and Special Backward Classes Welfare Department",
+   "total": 3159,
+   "resolved": 2229,
+   "pending": 930
+  },
+  {
+   "department": "Water Conservation",
+   "total": 3957,
+   "resolved": 3630,
+   "pending": 327
+  },
+  {
+   "department": "Water Resources",
+   "total": 4798,
+   "resolved": 3048,
+   "pending": 1750
+  },
+  {
+   "department": "Water Supply and Sanitation",
+   "total": 4176,
+   "resolved": 3993,
+   "pending": 183
+  },
+  {
+   "department": "Women and Child Development",
+   "total": 20010,
+   "resolved": 17372,
+   "pending": 2638
+  }
+ ]
+}

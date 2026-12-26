@@ -1,159 +1,85 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
-import { ChartContainer, DEFAULT_CHART_TOOLTIP } from '@/components/ui/ChartContainer';
+import { SourceNote } from '@/components/shared/SourceNote';
+import { ChartContainer } from '@/components/ui/ChartContainer';
+import { usePublicRecords } from '@/hooks/usePublicRecords';
+import { districtOfCode } from '@/lib/activity';
+import { codeOfDistrict, pendingByDistrict, type GrievanceOffice } from '@/lib/publicRecords';
 import { useDashboardStore } from '@/stores/dashboardStore';
-import { formatNumber, formatPercent } from '@/utils/formatters';
 
-interface IntakeChannelMetric {
-  channelEn: string;
-  channelMr: string;
-  volume: number;
-  resolvedPct: number;
-  avgTatHours: number;
-  color: string;
-}
+const SHOWN = 10;
+const OFFICES: Record<GrievanceOffice, { en: string; mr: string }> = {
+  collector: { en: 'Collector', mr: 'जिल्हाधिकारी' },
+  zilla_parishad: { en: 'Zilla Parishad', mr: 'जिल्हा परिषद' },
+  police: { en: 'Police', mr: 'पोलीस' },
+};
+const count = (value: number) => value.toLocaleString('en-IN');
 
-const INTAKE_CHANNELS: IntakeChannelMetric[] = [
-  {
-    channelEn: 'Aaple Sarkar Portal',
-    channelMr: 'आपले सरकार पोर्टल',
-    volume: 14250,
-    resolvedPct: 97.4,
-    avgTatHours: 18,
-    color: '#0284C7',
-  },
-  {
-    channelEn: 'CM Helpline 1800',
-    channelMr: 'मुख्यमंत्री हेल्पलाईन १८००',
-    volume: 8920,
-    resolvedPct: 98.6,
-    avgTatHours: 6,
-    color: '#20A765',
-  },
-  {
-    channelEn: 'WhatsApp Citizen Bot',
-    channelMr: 'व्हॉट्सॲप बॉट',
-    volume: 19840,
-    resolvedPct: 96.2,
-    avgTatHours: 2,
-    color: '#15803D',
-  },
-  {
-    channelEn: 'Social Media Desk',
-    channelMr: 'सोशल मीडिया डेस्क',
-    volume: 6410,
-    resolvedPct: 95.8,
-    avgTatHours: 4,
-    color: '#D97706',
-  },
-  {
-    channelEn: 'CM Relief & Jan Samvaad',
-    channelMr: 'जनसंवाद व सहाय्यता',
-    volume: 4320,
-    resolvedPct: 99.2,
-    avgTatHours: 12,
-    color: '#7C3AED',
-  },
-];
-
+/** Complaints pending in the chosen district by office, or the ten districts with the most pending. */
 export const CitizenGrievanceVelocityChart: React.FC = () => {
-  const { language } = useDashboardStore();
+  const { language, selectedDistrictId } = useDashboardStore();
+  const { records, status } = usePublicRecords();
+  const figures = records?.district_grievances;
+  const district = districtOfCode(codeOfDistrict(selectedDistrictId) ?? null);
 
-  const avgResolved = useMemo(
-    () => INTAKE_CHANNELS.reduce((acc, c) => acc + c.resolvedPct, 0) / INTAKE_CHANNELS.length,
-    []
-  );
+  const bars = useMemo(() => {
+    const rows = figures?.rows ?? [];
+    if (district) {
+      return rows.filter((row) => row.district_code === district.code).map((row) => ({ ...row, name: OFFICES[row.office][language === 'mr' ? 'mr' : 'en'] })).reverse();
+    }
+    return pendingByDistrict(rows).slice(0, SHOWN).reverse().map((row) => {
+      const place = districtOfCode(row.district_code);
+      return { ...row, name: (language === 'mr' ? place?.nameMr : place?.name) ?? row.district_code };
+    });
+  }, [figures, district, language]);
 
-  const chartOption = useMemo(() => {
-    const categories = INTAKE_CHANNELS.map((d) =>
-      language === 'mr' ? d.channelMr : d.channelEn
-    ).reverse();
-    const resolvedData = INTAKE_CHANNELS.map((d) => d.resolvedPct).reverse();
-    const tatData = INTAKE_CHANNELS.map((d) => d.avgTatHours).reverse();
-    const colors = INTAKE_CHANNELS.map((d) => d.color).reverse();
-
-    return {
-      tooltip: {
-        ...DEFAULT_CHART_TOOLTIP,
-        trigger: 'axis',
-        axisPointer: { type: 'shadow' },
-        formatter: (params: Array<{ name: string; value: number; dataIndex: number }>) => {
-          const item = params[0];
-          const tat = tatData[item.dataIndex];
-          return `<div style="padding:2px 4px;">
-            <div style="font-weight:bold; margin-bottom:2px;">${item.name}</div>
-            <div style="color:#20A765;">Resolution Rate: <strong>${item.value}%</strong></div>
-            <div style="color:#CBD5E1; font-size:10px;">Avg Response TAT: <strong>${tat} hrs</strong></div>
-          </div>`;
-        },
+  const option = useMemo(() => ({
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: ([{ dataIndex }]: Array<{ dataIndex: number }>) => {
+        const bar = bars[dataIndex];
+        return `<strong>${bar.name}</strong><br/>${language === 'mr' ? 'प्रलंबित' : 'Pending'}: ${count(bar.pending)} / ${count(bar.total)}`;
       },
-      grid: { left: '2%', right: '14%', top: '6%', bottom: '3%', containLabel: true },
-      xAxis: {
-        type: 'value',
-        min: 90,
-        max: 100,
-        axisLine: { show: false },
-        axisTick: { show: false },
-        splitLine: { lineStyle: { color: '#F1F5F9', type: 'dashed' } },
-        axisLabel: { color: '#475569', fontSize: 9, formatter: '{value}%' },
-      },
-      yAxis: {
-        type: 'category',
-        data: categories,
-        axisLine: { lineStyle: { color: '#CBD5E1' } },
-        axisTick: { show: false },
-        axisLabel: { color: '#1E293B', fontSize: 10, fontWeight: 600 },
-      },
-      series: [
-        {
-          name: 'Resolution Rate',
-          type: 'bar',
-          data: resolvedData,
-          barWidth: 10,
-          itemStyle: {
-            borderRadius: [0, 4, 4, 0],
-            color: (params: { dataIndex: number }) => colors[params.dataIndex],
-          },
-          label: {
-            show: true,
-            position: 'right',
-            formatter: '{c}%',
-            fontSize: 10,
-            color: '#1E293B',
-            fontWeight: 700,
-          },
-        },
-      ],
-    };
-  }, [language]);
+    },
+    grid: { left: 4, right: 72, top: 4, bottom: 4, containLabel: true },
+    xAxis: { type: 'value', show: false },
+    yAxis: {
+      type: 'category',
+      data: bars.map((bar) => bar.name),
+      axisTick: { show: false },
+      axisLine: { lineStyle: { color: '#CBD5E1' } },
+      axisLabel: { color: '#1E293B', fontSize: 11 },
+    },
+    series: [{
+      type: 'bar',
+      data: bars.map((bar) => bar.pending),
+      barMaxWidth: 14,
+      itemStyle: { color: '#2563EB', borderRadius: [0, 4, 4, 0] },
+      label: { show: true, position: 'right', color: '#1E293B', fontSize: 11, formatter: ({ value }: { value: number }) => count(value) },
+    }],
+  }), [bars, language]);
 
+  const place = district && (language === 'mr' ? district.nameMr : district.name);
   return (
     <ChartContainer
       className="shrink-0"
-      title={language === 'mr' ? 'नागरी तक्रार निवारण व चॅनेल वेग' : 'Citizen Grievance & Intake Velocity'}
-      indicatorColorClass="bg-emerald-600"
-      badge={<><SampleDataBadge />
-        <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
-          {formatPercent(avgResolved, 1)} Avg
-        </span>
-      </>}
-      option={chartOption}
-      renderer="svg"
-      heightClass="h-44"
-      footer={
-        <div className="flex items-center justify-between gap-2 text-[10px] text-[var(--text-secondary)] font-medium flex-wrap">
-          <span>
-            {language === 'mr'
-              ? 'विहित वेळेत निवारण उद्दिष्ट: ९५%'
-              : 'Target Mandate: ≥95% within SLA'}
-          </span>
-          <span className="text-[var(--text-primary)] font-bold font-mono">
-            {formatNumber(53740)} / {formatNumber(55180)} Closed
-          </span>
-        </div>
+      title={
+        place
+          ? (language === 'mr' ? `${place}: प्रलंबित तक्रारी` : `Pending complaints: ${place}`)
+          : (language === 'mr' ? 'सर्वाधिक प्रलंबित तक्रारींचे जिल्हे' : 'Districts with the most pending complaints')
       }
+      badge={figures && <span className="text-[11px] font-semibold text-slate-700">{figures.period}</span>}
+      indicatorColorClass="bg-blue-600"
+      option={option}
+      renderer="svg"
+      heightClass={district ? 'h-28' : 'h-56'}
+      loading={!figures && status !== 'unavailable'}
+      error={!figures && status === 'unavailable' ? (language === 'mr' ? 'तक्रारींची आकडेवारी उपलब्ध नाही.' : 'Grievance figures are unavailable.') : null}
+      empty={Boolean(figures) && !bars.length}
+      emptyTitle={language === 'mr' ? 'या जिल्ह्याची आकडेवारी प्रकाशित नाही' : 'No figures are published for this district'}
+      footer={figures && <SourceNote source={figures.source} url={figures.source_url} period={figures.period} collected={figures.collected} language={language} />}
     />
   );
 };

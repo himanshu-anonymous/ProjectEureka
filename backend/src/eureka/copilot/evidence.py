@@ -192,6 +192,12 @@ def build_evidence_pack_from_tool_data(
 
         _add_headlines(pack, data.get("news") or [], as_of, source_status)
 
+    elif tool_name == "public_records":
+        from eureka.copilot.public_records import public_records_evidence
+
+        for item in public_records_evidence(data):
+            pack.add_item(**item, as_of=as_of, source_status=source_status)
+
     elif tool_name == "sentiment_overview":
         for tone, count in data["counts"].items():
             pack.add_item(

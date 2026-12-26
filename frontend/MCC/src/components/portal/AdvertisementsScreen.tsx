@@ -4,7 +4,9 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
 import { useDashboardStore } from '@/stores/dashboardStore';
+import { OfficialHoardings } from '@/components/dashboard/OfficialHoardings';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { STATE_ADVERTISEMENTS_DATA, StateAdvertisement } from '@/data/advertisementsData';
 import { ALL_HOARDINGS, HoardingRecord, DISTRICT_DETAILS_BY_ID } from '@/data/maharashtraDistrictsData';
 import { GISMap } from '@/components/leadership/GISMap/GISMap';
@@ -542,6 +544,7 @@ export const AdvertisementsScreen: React.FC = () => {
 
           {/* LOCATION-SPECIFIC HOARDINGS LISTING ACCORDING TO CLICKED PLACE */}
           <div id="district-hoardings-view" className="space-y-3">
+            <OfficialHoardings district={selectedDistrict} />
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white p-3.5 sm:p-4 rounded-xl border border-slate-700 shadow-sm">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 bg-amber-400 text-slate-950 rounded-lg shrink-0">
@@ -551,21 +554,22 @@ export const AdvertisementsScreen: React.FC = () => {
                   <h4 className="text-sm sm:text-base font-bold tracking-tight text-white">
                     {selectedDistrict === 'all'
                       ? (language === 'mr'
-                        ? 'महाराष्ट्र राज्य — १४० प्रमाणित फलक (सर्व ३६ जिल्हे)'
-                        : 'Maharashtra State — 140 Verified Outdoor Sites (All 36 Districts)')
+                        ? 'नमुना फलक: सर्व ३६ जिल्हे'
+                        : 'Sample hoardings: all 36 districts')
                       : (language === 'mr'
-                        ? `${selectedDistrict} जिल्ह्यातील सर्व होर्डिंग्ज व प्रसिद्धी आदेश`
-                        : `${selectedDistrict} District Verified Outdoor Hoardings & Release Orders`)}
+                        ? `नमुना फलक: ${selectedDistrict}`
+                        : `Sample hoardings: ${selectedDistrict}`)}
                   </h4>
                   <span className="text-[11px] text-slate-300">
                     {language === 'mr'
-                      ? `या ठिकाणी एकूण ${filteredHoardings.length} डिजिटल व प्रत्यक्ष फलक कार्यरत असून नियमित तपासणी झालेली आहे`
-                      : `Currently tracking ${filteredHoardings.length} certified outdoor billboard installations with active GPS telemetry`}
+                      ? 'ठिकाणे, छायाचित्रे व आदेश काल्पनिक आहेत. अधिकृत यादी वर आहे.'
+                      : 'These places, photos and orders are made up. The official list is above.'}
                   </span>
                 </div>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
+                <SampleDataBadge size="sm" />
                 <span className="text-xs font-mono font-bold bg-amber-400 text-slate-950 px-3 py-1 rounded-lg">
                   {filteredHoardings.length} {language === 'mr' ? 'स्थानके' : 'Sites'}
                 </span>
@@ -952,13 +956,14 @@ export const AdvertisementsScreen: React.FC = () => {
 
               {/* Location Hoardings Grid below map */}
               <div className="space-y-3">
+                <OfficialHoardings district={selectedDistrict} />
                 <div className="flex items-center justify-between bg-slate-900 text-white p-3 rounded-xl">
                   <div className="flex items-center gap-2">
                     <MaterialIcon name="pin_drop" size="xs" className="text-amber-400" />
                     <span className="text-xs font-bold">
                       {selectedDistrict === 'all'
-                        ? (language === 'mr' ? 'सर्व १४० होर्डिंग्ज फलक' : 'All 140 Verified Outdoor Sites')
-                        : `${selectedDistrict} ${language === 'mr' ? 'जिल्हा — फलक नोंदवही' : 'District — Hoardings Ledger'}`}
+                        ? (language === 'mr' ? 'नमुना फलक' : 'Sample hoardings')
+                        : `${selectedDistrict}: ${language === 'mr' ? 'नमुना फलक' : 'sample hoardings'}`}
                     </span>
                   </div>
                   <span className="text-[11px] font-mono bg-amber-400 text-slate-950 px-2 py-0.5 rounded font-bold">

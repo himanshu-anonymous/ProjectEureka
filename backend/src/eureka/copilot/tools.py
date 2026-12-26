@@ -971,8 +971,21 @@ COPILOT_TOOLS_MAP = {
 
 
 def get_copilot_function_declarations() -> List[Dict[str, Any]]:
-    """Return OpenAPI function calling specifications for the 18 governed tools."""
+    """Return OpenAPI function calling specifications for the 19 governed tools."""
     return [
+        {
+            "name": "public_records",
+            "description": "Published grievance counts by department or district, and official hoarding lists. Not for scheme matrices or scores.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "subject": {"type": "string", "enum": ["grievances", "hoardings"]},
+                    "district_codes": {"type": "array", "items": {"type": "string"}, "description": "District codes such as MH-04, or empty for all"},
+                    "by_district": {"type": "boolean", "description": "Compare districts instead of departments"},
+                },
+                "required": ["subject"],
+            },
+        },
         {
             "name": "sentiment_overview",
             "description": "Count collected news headlines by tone and list the headlines behind it. Use for public mood and its reasons.",

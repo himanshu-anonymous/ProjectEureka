@@ -2,6 +2,10 @@
 
 import React, { useState } from 'react';
 import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
+import { SourceNote } from '@/components/shared/SourceNote';
+import { usePublicRecords } from '@/hooks/usePublicRecords';
+import { platformOf } from '@/lib/publicRecords';
+import type { Language } from '@/types/dashboard';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { useTranslation } from '@/lib/translations';
 
@@ -96,6 +100,27 @@ const MULTI_PLATFORM_STREAM: SocialPost[] = [
   },
 ];
 
+const OfficialAccounts: React.FC<{ language: Language }> = ({ language }) => {
+  const { records } = usePublicRecords();
+  if (!records) return null;
+  const { accounts } = records;
+  return (
+    <section className="space-y-2" aria-label={language === 'mr' ? 'अधिकृत खाती' : 'Official accounts'}>
+      <h4 className="text-xs font-bold text-slate-900">{language === 'mr' ? 'अधिकृत खाती' : 'Official accounts'}</h4>
+      <ul className="flex flex-wrap gap-1.5">
+        {accounts.rows.map(({ owner, url }) => (
+          <li key={url}>
+            <a href={url} target="_blank" rel="noopener noreferrer" className="inline-block rounded-lg border border-slate-300 px-2 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-50">
+              {owner} · {platformOf(url)}
+            </a>
+          </li>
+        ))}
+      </ul>
+      <SourceNote source={accounts.source} collected={accounts.collected} language={language} />
+    </section>
+  );
+};
+
 export interface SocialMediaAnalysisProps {
   layout?: 'default' | 'column';
 }
@@ -161,6 +186,7 @@ export const SocialMediaAnalysis: React.FC<SocialMediaAnalysisProps> = ({ layout
 
       {/* Split Stream Layout with Spacious 2xl Breakpoint */}
       <div className="p-4 sm:p-5 flex flex-col gap-4">
+        <OfficialAccounts language={language} />
         <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4 relative">
           {/* Stream 1: Twitter / X */}
           {(activeTab === 'all' || activeTab === 'x') && (
@@ -171,7 +197,7 @@ export const SocialMediaAnalysis: React.FC<SocialMediaAnalysisProps> = ({ layout
                   <span>{t.leadership.socialStreamX}</span>
                 </span>
                 <span className="font-mono text-[10px] text-slate-500">
-                  {language === 'mr' ? 'थेट एपीआय' : 'Live API'}
+                  {language === 'mr' ? 'नमुना पोस्ट' : 'Sample posts'}
                 </span>
               </div>
 
@@ -192,8 +218,8 @@ export const SocialMediaAnalysis: React.FC<SocialMediaAnalysisProps> = ({ layout
                   </p>
                   <div className="text-[10px] font-mono text-slate-500 pt-0.5 flex justify-between">
                     <span>{language === 'mr' ? post.engagementMr : post.engagementEn}</span>
-                    <span className="text-emerald-700 font-semibold">
-                      {language === 'mr' ? 'प्रमाणित' : 'Verified'}
+                    <span className="text-amber-800 font-semibold">
+                      {language === 'mr' ? 'नमुना' : 'Sample'}
                     </span>
                   </div>
                 </div>
@@ -211,7 +237,7 @@ export const SocialMediaAnalysis: React.FC<SocialMediaAnalysisProps> = ({ layout
                   <span className="truncate">FB / Insta / YouTube / LinkedIn</span>
                 </span>
                 <span className="font-mono text-[10px] text-slate-500 whitespace-nowrap shrink-0">
-                  {language === 'mr' ? 'एकत्रित संकलन' : 'Unified Aggregator'}
+                  {language === 'mr' ? 'नमुना पोस्ट' : 'Sample posts'}
                 </span>
               </div>
 
@@ -232,8 +258,8 @@ export const SocialMediaAnalysis: React.FC<SocialMediaAnalysisProps> = ({ layout
                     </p>
                     <div className="text-[10px] font-mono text-slate-500 pt-0.5 flex justify-between">
                       <span>{language === 'mr' ? post.engagementMr : post.engagementEn}</span>
-                      <span className="text-emerald-700 font-semibold">
-                        {language === 'mr' ? 'अधिकृत प्रसारण' : 'Official Relay'}
+                      <span className="text-amber-800 font-semibold">
+                        {language === 'mr' ? 'नमुना' : 'Sample'}
                       </span>
                     </div>
                   </div>
@@ -247,13 +273,8 @@ export const SocialMediaAnalysis: React.FC<SocialMediaAnalysisProps> = ({ layout
         <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-500 flex-wrap gap-2">
           <span>
             {language === 'mr'
-              ? 'सोशल मीडिया संनियंत्रण कक्ष'
-              : 'Social Media Listening Wing'}
-          </span>
-          <span className="font-mono text-gov-primary font-bold">
-            {language === 'mr'
-              ? 'एकूण पोहोच: ३.३ दशलक्ष नागरिक संवाद आज'
-              : 'Total Reach: 3.3M Citizen Impressions Today'}
+              ? 'X व Meta कडून परवानगी मिळाल्यावर खऱ्या पोस्ट येथे दिसतील.'
+              : 'Real posts will appear here once X and Meta approve access.'}
           </span>
         </div>
       </div>

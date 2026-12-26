@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import { OfficeContact } from '@/components/shared/OfficeContact';
 import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { DistrictReleases } from './DistrictReleases';
 import { useDashboardStore } from '@/stores/dashboardStore';
@@ -337,23 +338,8 @@ export const DistrictsScreen: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="p-2.5 rounded-lg border border-slate-100 bg-white">
-                      <span className="text-[10px] text-slate-400 block font-semibold uppercase">Email</span>
-                      <a
-                        href={`mailto:${currentDistrictDetails.dioOffice.email}`}
-                        className="font-mono text-gov-blue hover:underline text-[11px] truncate block"
-                      >
-                        {currentDistrictDetails.dioOffice.email}
-                      </a>
-                    </div>
-
-                    <div className="p-2.5 rounded-lg border border-slate-100 bg-white">
-                      <span className="text-[10px] text-slate-400 block font-semibold uppercase">Phone</span>
-                      <span className="font-mono text-slate-800 text-[11px] block">
-                        {currentDistrictDetails.dioOffice.phone}
-                      </span>
-                    </div>
+                  <div className="p-2.5 rounded-lg border border-slate-100 bg-white">
+                    <OfficeContact district={currentDistrictDetails.name} />
                   </div>
 
                   <div className="p-2.5 rounded-lg border border-slate-100 bg-white space-y-1.5 text-xs">

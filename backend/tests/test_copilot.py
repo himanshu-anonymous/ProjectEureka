@@ -467,8 +467,11 @@ def test_viewspec_builder_and_fallback():
 # ============================================================================
 
 def test_all_10_tools_declared_and_mapped():
-    """Verify all 18 governed read-only tools are present in catalog and declarations."""
+    """Verify all 19 governed read-only tools are present in catalog and declarations."""
+    import eureka.copilot.router  # noqa: F401  (registers every tool)
+
     expected_tools = {
+        "public_records",
         "records_overview",
         "sentiment_overview",
         "league_table",

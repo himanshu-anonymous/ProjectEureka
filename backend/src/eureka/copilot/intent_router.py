@@ -316,6 +316,12 @@ def match_fast_path(
     if _is_abstained_query(norm_query, q_lower):
         return None
 
+    # 0b. PUBLISHED GRIEVANCE COUNTS AND HOARDING LISTS
+    from eureka.copilot.public_records import public_records_for_question
+
+    if found := public_records_for_question(norm_query, principal):
+        return "public_records", found[0].model_dump(mode="json"), found[1]
+
     # 1. COMPARE INTENTS (multi-district via district_tagger, >=2 districts)
     found_codes = extract_districts_from_query(query, principal)
     if len(found_codes) >= 2 and not _releases_answer(norm_query):

@@ -458,6 +458,15 @@ class ViewSpecBuilder:
                 district_code=codes[0] if len(codes) == 1 else None, components=tone_components(tool_result, language),
             )
 
+        if tool_name == "public_records":
+            from eureka.copilot.public_records import public_records_components
+
+            codes = data["district_codes"]
+            return ViewSpec(
+                title="Published records", as_of=as_of, source_status=status, fallback=fallback,
+                district_code=codes[0] if len(codes) == 1 else None, components=public_records_components(tool_result, language),
+            )
+
         if tool_name == "records_overview":
             codes = data["district_codes"]
             heading = records_heading(data, language)

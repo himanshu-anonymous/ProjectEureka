@@ -21,6 +21,7 @@ import {
   type VerificationStatus,
 } from '@/api/endpoints';
 import { useDashboardStore } from '@/stores/dashboardStore';
+import { HeadlineCheck } from './HeadlineCheck';
 
 const STATES: VerificationStatus[] = ['UNVERIFIED', 'VERIFIED', 'DISPUTED'];
 const CARD = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm';
@@ -40,7 +41,7 @@ const TEXT = {
     kind: 'Type of proof', document: 'Official paper (PDF)', image: 'Photo, scan or screenshot', link: 'Web link', reference: 'Order or letter number',
     statement: 'Statement from an official', quote: 'The exact line that proves it', issuer: 'Issued by', number: 'Order or letter number', contact: 'Name and post of the person',
     date: 'Date', url: 'Link (https://…)', upload: 'File, up to 10 MB', optional: 'optional', pass: 'Passed', warn: 'Check', fail: 'Failed',
-    officers: 'Verification officers', officerHint: 'Only the officers listed here can change a verification status.', username: 'Officer username', addOfficer: 'Add officer', published: 'published', withdrawn: 'cancelled',
+    officers: 'Verification officers', officerHint: 'Only the officers listed here can change a verification status.', username: 'Officer username', addOfficer: 'Add officer', published: 'published', withdrawn: 'cancelled', proofView: 'Verify content', checkView: 'Check 200 headlines',
   },
   mr: {
     title: 'पुरावा पडताळणी कक्ष', intro: 'पुरावा जोडून त्याची फेरतपासणी झाल्यावरच स्थिती बदलते.', loading: 'लोड होत आहे…', search: 'बातम्या शोधा',
@@ -52,7 +53,7 @@ const TEXT = {
     kind: 'पुराव्याचा प्रकार', document: 'अधिकृत कागदपत्र (PDF)', image: 'छायाचित्र, स्कॅन किंवा स्क्रीनशॉट', link: 'वेब लिंक', reference: 'आदेश किंवा पत्र क्रमांक',
     statement: 'अधिकाऱ्याचे निवेदन', quote: 'पुरावा देणारी नेमकी ओळ', issuer: 'जारी करणारे कार्यालय', number: 'आदेश किंवा पत्र क्रमांक', contact: 'व्यक्तीचे नाव व पद',
     date: 'दिनांक', url: 'लिंक (https://…)', upload: 'फाइल, 10 MB पर्यंत', optional: 'ऐच्छिक', pass: 'योग्य', warn: 'तपासा', fail: 'अयोग्य',
-    officers: 'पडताळणी अधिकारी', officerHint: 'या यादीतील अधिकारीच पडताळणी स्थिती बदलू शकतात.', username: 'अधिकाऱ्याचे वापरकर्ता नाव', addOfficer: 'अधिकारी जोडा', published: 'प्रकाशित', withdrawn: 'रद्द',
+    officers: 'पडताळणी अधिकारी', officerHint: 'या यादीतील अधिकारीच पडताळणी स्थिती बदलू शकतात.', username: 'अधिकाऱ्याचे वापरकर्ता नाव', addOfficer: 'अधिकारी जोडा', published: 'प्रकाशित', withdrawn: 'रद्द', proofView: 'मजकूर पडताळणी', checkView: '200 बातम्यांची तपासणी',
   },
 };
 type Labels = (typeof TEXT)['en'];
@@ -264,6 +265,7 @@ export const VerificationDesk: React.FC = () => {
   const language = useDashboardStore((store) => store.language);
   const text: Labels = language === 'mr' ? TEXT.mr : TEXT.en;
   const [rights, setRights] = useState<VerificationRights>();
+  const [view, setView] = useState<'proof' | 'check'>('proof');
   const [state, setState] = useState<VerificationStatus>('UNVERIFIED');
   const [search, setSearch] = useState('');
   const [items, setItems] = useState<VerificationItem[]>();
@@ -328,7 +330,14 @@ export const VerificationDesk: React.FC = () => {
       {!rights && !problem && <p className="text-xs text-slate-500">{text.loading}</p>}
       {rights?.can_manage && <Officers text={text} onChange={loadRights} />}
       {rights && !canVerify && <p className={`${CARD} text-xs text-slate-700`}>{text.notOfficer}</p>}
-      {rights && canVerify && (
+      {canVerify && rights.can_manage && (
+        <div className="flex gap-2" role="group" aria-label={text.title}>
+          <button type="button" aria-pressed={view === 'proof'} onClick={() => setView('proof')} className={view === 'proof' ? PRIMARY : SECONDARY}>{text.proofView}</button>
+          <button type="button" aria-pressed={view === 'check'} onClick={() => setView('check')} className={view === 'check' ? PRIMARY : SECONDARY}>{text.checkView}</button>
+        </div>
+      )}
+      {canVerify && view === 'check' && <HeadlineCheck language={language} />}
+      {rights && canVerify && view === 'proof' && (
         <div className="grid gap-4 lg:grid-cols-2">
           <section className={`${CARD} space-y-3`}>
             <div className="flex flex-wrap gap-2" role="group" aria-label={text.title}>

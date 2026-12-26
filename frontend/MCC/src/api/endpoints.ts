@@ -2,6 +2,7 @@
 
 import { apiRequest, apiRequestRaw, apiSafe, DISTRICT_FEED_TIMEOUT_MS, type ApiSafeResult } from './client.ts';
 import type { Activity } from '../lib/activity.ts';
+import type { PublicRecords, VideoChannel } from '../lib/publicRecords.ts';
 import type {
   ActiveAlertsResponse,
   PrintClippingRequestPayload,
@@ -153,6 +154,15 @@ export function getActivity(signal?: AbortSignal): Promise<Activity> {
   return apiRequest('/api/v1/activity', { signal });
 }
 
+/** Published grievance, hoarding and office records with their sources. */
+export function getPublicRecords(signal?: AbortSignal): Promise<PublicRecords> {
+  return apiRequest('/api/v1/public-records', { signal });
+}
+
+export function getOfficialVideos(signal?: AbortSignal): Promise<{ channels: VideoChannel[] }> {
+  return apiRequest('/api/v1/public-records/videos', { signal, timeoutMs: 20_000 });
+}
+
 const VERIFICATION = '/api/v1/verification';
 /** A recheck opens the linked pages, which can be slow. */
 const RECHECK_TIMEOUT_MS = 90_000;
@@ -207,6 +217,37 @@ export function addVerificationOfficer(username: string): Promise<{ username: st
 
 export function removeVerificationOfficer(username: string): Promise<void> {
   return apiRequest(`${VERIFICATION}/officers/${encodeURIComponent(username)}`, { method: 'DELETE' });
+}
+
+export interface HeadlineAnswer {
+  district: string;
+  tone: string;
+}
+
+export interface HeadlineChecks {
+  total: number;
+  done: number;
+  size: number;
+  available?: number;
+  next: { id: string; title: string; summary: string; outlet: string | null; source_url: string | null; published_at: string } | null;
+  result: {
+    tone: { checked: number; right: number | null; opposite: number };
+    district: { checked: number; named: number; right_when_named: number | null; found: number | null };
+    finished_at: string;
+    checked_by: number;
+  } | null;
+}
+
+export function getHeadlineChecks(): Promise<HeadlineChecks> {
+  return apiRequest(`${VERIFICATION}/headline-checks`);
+}
+
+export function drawHeadlineChecks(): Promise<{ total: number }> {
+  return apiRequest(`${VERIFICATION}/headline-checks`, { method: 'POST' });
+}
+
+export function saveHeadlineCheck(id: string, answer: HeadlineAnswer): Promise<{ id: string }> {
+  return apiRequest(`${VERIFICATION}/headline-checks/${id}`, { method: 'POST', body: answer });
 }
 
 // ===== Crisis & OCR =====
