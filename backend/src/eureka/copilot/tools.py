@@ -15,9 +15,10 @@ import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 from sqlalchemy import select
 
+from eureka.api.auth import parse_user_role
 from eureka.hermes.agent_tools import tool_query_all_36_districts
 from eureka.hermes.feedback_loop import _polarity_value
 from eureka.scoring.scoring_engine import (
@@ -31,9 +32,29 @@ from eureka.core.division_scope import (
     DIVISION_DISTRICT_MAP as DIVISION_DISTRICT_MAP,
     resolve_division_district_codes as _resolve_division_district_list,
 )
-from eureka.core.reference_data import BORDERS, DISTRICTS, DISTRICT_ALIASES, VALID_DISTRICT_CODES
+from eureka.core.exceptions import DataValidationError
+from eureka.core.reference_data import BORDERS, DISTRICTS, DISTRICT_ALIASES, VALID_DISTRICT_CODES, validate_district_code
+from eureka.models.enums import UserRole
 from eureka.models.orm import CanonicalEvent, FactCheckTicket
 
+
+
+_DISTRICT_ROLES = {UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK}
+_STATE_ROLES = {UserRole.DG_STATE_ADMIN, "Cabinet Observer", "State Director", "Director General"}
+_COPILOT_ALIASES = {
+    "role_dg_state_admin": UserRole.DG_STATE_ADMIN.value,
+    "state admin": UserRole.DG_STATE_ADMIN.value,
+    "role_division_head": UserRole.DIVISION_HEAD.value,
+    "director konkan division": UserRole.DIVISION_HEAD.value,
+    "role_dio_desk": UserRole.DIO_DESK.value,
+    "dio": UserRole.DIO_DESK.value,
+    "role_cabinet_observer": "Cabinet Observer",
+    "cabinet_observer": "Cabinet Observer",
+    "cabinet observer": "Cabinet Observer",
+    "state_director": "State Director",
+    "state director": "State Director",
+    "director general": "Director General",
+}
 
 
 class CopilotPrincipal(BaseModel):
@@ -43,10 +64,33 @@ class CopilotPrincipal(BaseModel):
     district_code: Optional[str] = None
     division: Optional[str] = None
 
+    @model_validator(mode="after")
+    def _normalize_scope(self) -> "CopilotPrincipal":
+        # Retrieval and tools share this principal. Never pass a partial role match downstream.
+        key = self.role.strip().lower()
+        try:
+            self.role = parse_user_role(key).value
+        except ValueError:
+            self.role = _COPILOT_ALIASES.get(key, "Unrecognized")
+        if key == "director_konkan" and not self.division:
+            self.division = "Konkan"
+        if self.role in _DISTRICT_ROLES:
+            try:
+                self.district_code = validate_district_code(self.district_code)
+            except DataValidationError:
+                self.district_code = None
+        return self
+
 
 def _officer_division(principal: CopilotPrincipal) -> Optional[str]:
-    """Only the explicit Director Konkan role carries an implicit assignment."""
-    return principal.division or ("Konkan" if principal.role.lower() == "director_konkan" else None)
+    """A division claim can narrow a recognized role, never grant a role."""
+    if principal.role == UserRole.DIVISION_HEAD or principal.role in _STATE_ROLES:
+        return principal.division
+    return None
+
+
+def _scope_denied(message: str, as_of: str) -> Dict[str, Any]:
+    return {"error": "PERMISSION_DENIED", "message": message, "as_of": as_of, "source_status": "unavailable"}
 
 
 logger = logging.getLogger(__name__)
@@ -164,16 +208,10 @@ def verify_district_authorization(principal: CopilotPrincipal, district_code: st
     
     Returns None if authorized; returns an error refusal string if unauthorized.
     """
-    role = principal.role.lower()
-
-    # State Admin, State Director, & Cabinet Observer have statewide access
-    if any(k in role for k in ["admin", "observer", "dg_admin", "director general", "state_director", "state director"]):
-        return None
-
     # District Collector & DIO Desk are strictly bound to their assigned district
-    if any(k in role for k in ["collector", "dio_desk", "dio"]):
+    if principal.role in _DISTRICT_ROLES:
         user_dist = (principal.district_code or "").upper()
-        if not user_dist or user_dist != district_code.upper():
+        if user_dist not in VALID_DISTRICT_CODES or user_dist != district_code.upper():
             return (
                 f"Access Denied: Officer '{principal.username}' ({principal.role}) is assigned to "
                 f"district '{user_dist}', and cannot inspect the requested out-of-scope district."
@@ -181,16 +219,18 @@ def verify_district_authorization(principal: CopilotPrincipal, district_code: st
         return None
 
     # Division Head / Director Konkan is strictly bound to districts within their division
-    if "director_konkan" in role or "division" in role or principal.division:
+    if principal.role == UserRole.DIVISION_HEAD:
         user_div = _officer_division(principal)
         allowed_districts = _resolve_division_district_list(user_div)
-        if district_code.upper() not in [d.upper() for d in allowed_districts]:
+        if district_code.upper() not in allowed_districts:
             return (
                 f"Access Denied: Officer '{principal.username}' ({principal.role}) is assigned to "
                 f"division '{user_div}', which does not include the requested out-of-scope district."
             )
         return None
 
+    if principal.role in _STATE_ROLES:
+        return None
     return "Access Denied: Unrecognized role clearance."
 
 
@@ -257,13 +297,13 @@ class LeagueTableArgs(BaseModel):
 
 def tool_league_table(principal: CopilotPrincipal, args: LeagueTableArgs) -> Dict[str, Any]:
     """Fetch ranked leaderboard across Maharashtra districts scoped by caller permissions."""
-    role = principal.role.lower()
     as_of = datetime.now(timezone.utc).isoformat()
-    status = get_source_status()
-    
+
     # Restrict Collector/DIO Desk to their own district
-    if any(k in role for k in ["collector", "dio_desk", "dio"]):
-        d_code = (principal.district_code or "").upper()
+    if principal.role in _DISTRICT_ROLES:
+        d_code = principal.district_code
+        if d_code not in VALID_DISTRICT_CODES:
+            return _scope_denied("District-scoped officer is missing a valid assigned district.", as_of)
         res = district_scorecards(include_metrics=True)
         status = res["source_status"]
         districts = [d for d in res.get("districts", []) if d["district_code"] == d_code]
@@ -283,15 +323,12 @@ def tool_league_table(principal: CopilotPrincipal, args: LeagueTableArgs) -> Dic
 
     # Restrict Division Head to their division
     division = args.division
-    if "director_konkan" in role or "division" in role or principal.division:
+    if principal.role == UserRole.DIVISION_HEAD or principal.division:
         division = _officer_division(principal)
         if not _resolve_division_district_list(division):
-            return {
-                "error": "PERMISSION_DENIED",
-                "message": "Division-scoped officer is missing a valid division.",
-                "as_of": as_of,
-                "source_status": "unavailable",
-            }
+            return _scope_denied("Division-scoped officer is missing a valid division.", as_of)
+    elif principal.role not in _STATE_ROLES:
+        return _scope_denied("Unrecognized role clearance.", as_of)
 
     res = district_scorecards(division=division, include_metrics=True, sort_by=args.sort_by or "composite_index")
     status = res["source_status"]
@@ -526,7 +563,6 @@ class ActiveRumorsArgs(BaseModel):
 def tool_active_rumors(principal: CopilotPrincipal, args: ActiveRumorsArgs) -> Dict[str, Any]:
     """Retrieve unrefuted fact-check tickets and SLA countdowns."""
     as_of = datetime.now(timezone.utc).isoformat()
-    role = principal.role.lower()
     district_code = normalize_district_code(args.district_code) if args.district_code else None
     if args.district_code and not district_code:
         return {
@@ -541,35 +577,20 @@ def tool_active_rumors(principal: CopilotPrincipal, args: ActiveRumorsArgs) -> D
         if err:
             return {"error": "PERMISSION_DENIED", "message": err, "as_of": as_of, "source_status": "unavailable"}
         allowed_codes = [district_code]
-    elif any(key in role for key in ("collector", "dio_desk", "dio")):
-        district_code = normalize_district_code(principal.district_code or "")
-        if not district_code:
-            return {
-                "error": "PERMISSION_DENIED",
-                "message": "District-scoped officer is missing a valid assigned district.",
-                "as_of": as_of,
-                "source_status": "unavailable",
-            }
+    elif principal.role in _DISTRICT_ROLES:
+        district_code = principal.district_code
+        if district_code not in VALID_DISTRICT_CODES:
+            return _scope_denied("District-scoped officer is missing a valid assigned district.", as_of)
         allowed_codes = [district_code]
-    elif "division" in role or principal.division or "director_konkan" in role:
+    elif principal.role == UserRole.DIVISION_HEAD or principal.division:
         division = _officer_division(principal)
         allowed_codes = _resolve_division_district_list(division)
         if not allowed_codes:
-            return {
-                "error": "PERMISSION_DENIED",
-                "message": "Division-scoped officer is missing a valid division.",
-                "as_of": as_of,
-                "source_status": "unavailable",
-            }
-    elif any(key in role for key in ("admin", "observer", "dg_admin", "director general", "state_director")):
+            return _scope_denied("Division-scoped officer is missing a valid division.", as_of)
+    elif principal.role in _STATE_ROLES:
         allowed_codes = [district[0] for district in DISTRICTS]
     else:
-        return {
-            "error": "PERMISSION_DENIED",
-            "message": "Unrecognized role clearance.",
-            "as_of": as_of,
-            "source_status": "unavailable",
-        }
+        return _scope_denied("Unrecognized role clearance.", as_of)
 
     try:
         with sync_db_context() as session:
@@ -792,7 +813,10 @@ def tool_neighbors(principal: CopilotPrincipal, args: NeighborsArgs) -> Dict[str
     all_districts = tool_query_all_36_districts(include_metrics=False).get("districts", [])
     district_dict = {d["district_code"]: d["name_en"] for d in all_districts}
 
-    first_hop = list(_NEIGHBOR_ADJACENCY.get(code, []))
+    first_hop = [
+        neighbor for neighbor in _NEIGHBOR_ADJACENCY.get(code, [])
+        if verify_district_authorization(principal, neighbor) is None
+    ]
     nodes = [{"id": code, "label": district_dict.get(code, code), "type": "target"}]
     edges = []
 
@@ -804,6 +828,8 @@ def tool_neighbors(principal: CopilotPrincipal, args: NeighborsArgs) -> Dict[str
         for n1 in list(first_hop):
             second_hop = _NEIGHBOR_ADJACENCY.get(n1, [])
             for n2 in second_hop:
+                if verify_district_authorization(principal, n2):
+                    continue
                 if n2 != code and n2 not in [node["id"] for node in nodes]:
                     nodes.append({"id": n2, "label": district_dict.get(n2, n2), "type": "neighbor_2"})
                     edges.append({"from": n1, "to": n2, "relation": "BORDERS"})
@@ -831,28 +857,15 @@ class DivisionRollupArgs(BaseModel):
 def tool_division_rollup(principal: CopilotPrincipal, args: DivisionRollupArgs) -> Dict[str, Any]:
     """Aggregate metrics across all districts in an administrative revenue division."""
     div_name = args.division.strip()
-    role = principal.role.lower()
     as_of = datetime.now(timezone.utc).isoformat()
-    status = get_source_status()
 
-    # RBAC: Only State Admin or the specific Division Head can access
-    if "director_konkan" in role or "division" in role or principal.division:
+    if principal.role != UserRole.DIVISION_HEAD and principal.role not in _STATE_ROLES:
+        return _scope_denied("Division rollup requires Division Head or statewide clearance.", as_of)
+    if principal.role == UserRole.DIVISION_HEAD or principal.division:
         user_div = _officer_division(principal)
         requested = set(_resolve_division_district_list(div_name))
         if not requested or not requested <= set(_resolve_division_district_list(user_div)):
-            return {
-                "error": "PERMISSION_DENIED",
-                "message": f"Officer is assigned to '{user_div}' division and cannot view '{div_name}'.",
-                "as_of": as_of,
-                "source_status": "live",
-            }
-    elif any(k in role for k in ["collector", "dio_desk", "dio"]):
-        return {
-            "error": "PERMISSION_DENIED",
-            "message": "Division rollup requires Division Head or State DG clearance.",
-            "as_of": as_of,
-            "source_status": "live",
-        }
+            return _scope_denied("Requested division is outside the assigned scope.", as_of)
 
     res = district_scorecards(division=div_name, include_metrics=True)
     status = res["source_status"]
