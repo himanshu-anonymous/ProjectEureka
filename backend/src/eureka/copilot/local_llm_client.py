@@ -24,6 +24,20 @@ from eureka.copilot.verifier import normalize_numerals
 
 logger = logging.getLogger("eureka.copilot.local_llm_client")
 
+# The CPU model reads about 115 tokens a second and writes about 14, so both ends are kept short.
+MAX_PROMPT_ITEMS = 16
+MAX_BRIEF_TOKENS = 400
+_BRIEF_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "answer": {"type": "string"},
+        "cited_ids": {"type": "array", "items": {"type": "string"}},
+        "abstained": {"type": "boolean"},
+    },
+    "required": ["answer", "cited_ids", "abstained"],
+    "additionalProperties": False,
+}
+
 
 class NirdeshakBrief(BaseModel):
     """Strictly validated structured synthesis output from sovereign local LLM."""
@@ -508,14 +522,15 @@ class LocalLLMClient:
             f"Language: {language.upper()}\n"
             f"{pref_block}"
             f"Officer Query: {query}\n\n"
-            f"Verified EvidencePack:\n{evidence_pack.format_for_prompt()}\n\n"
+            f"Verified EvidencePack:\n{evidence_pack.format_for_prompt(MAX_PROMPT_ITEMS)}\n\n"
             "Output ONLY the JSON object."
         )
 
         payload = {
             "model": model_name,
             "temperature": 0.0,
-            "max_tokens": min(1024, int(settings.COPILOT_MAX_OUTPUT_TOKENS)),
+            "max_tokens": min(MAX_BRIEF_TOKENS, int(settings.COPILOT_MAX_OUTPUT_TOKENS)),
+            "response_format": {"type": "json_schema", "json_schema": {"name": "brief", "schema": _BRIEF_SCHEMA}},
             "messages": [
                 {"role": "system", "content": system_msg},
                 {"role": "user", "content": user_msg},

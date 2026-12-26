@@ -971,8 +971,22 @@ COPILOT_TOOLS_MAP = {
 
 
 def get_copilot_function_declarations() -> List[Dict[str, Any]]:
-    """Return OpenAPI function calling specifications for the 16 governed tools."""
+    """Return OpenAPI function calling specifications for the 17 governed tools."""
     return [
+        {
+            "name": "records_overview",
+            "description": "Count and list DGIPR's official releases by district, date and topic. Use for news, events and announcements, not scores.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Topic words, or empty for all releases"},
+                    "district_codes": {"type": "array", "items": {"type": "string"}, "description": "District codes such as MH-07, or empty for all"},
+                    "start": {"type": "string", "description": "First day, YYYY-MM-DD"},
+                    "end": {"type": "string", "description": "Last day, YYYY-MM-DD"},
+                    "group": {"type": "string", "enum": ["time", "district", "heatmap"], "description": "What the chart compares"},
+                },
+            },
+        },
         {
             "name": "league_table",
             "description": "Fetch ranked performance leaderboard across Maharashtra districts, optionally filtered by revenue division.",

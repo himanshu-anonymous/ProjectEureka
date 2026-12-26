@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 DEFAULT_EMBEDDINGS_MODEL_DIR = "/models/embeddings"
 DEFAULT_EMBEDDING_DIMENSION = 768
 DEFAULT_MAX_LENGTH = 512
+# ONNX Runtime keeps its largest buffer, and 100 long texts at once held about 7 GB per worker process.
+EMBED_BATCH_SIZE = 8
 
 
 def format_e5_inputs(texts: Sequence[str], input_type: str = "passage") -> List[str]:
@@ -146,6 +148,12 @@ class LocalOnnxEmbedder:
         self._ensure_loaded()
 
         formatted = format_e5_inputs(text_list, input_type=input_type)
+        vectors: List[List[float]] = []
+        for start in range(0, len(formatted), EMBED_BATCH_SIZE):
+            vectors.extend(self._embed_batch(formatted[start:start + EMBED_BATCH_SIZE]))
+        return vectors
+
+    def _embed_batch(self, formatted: List[str]) -> List[List[float]]:
         encoded = self._tokenizer.encode_batch(formatted)
         input_ids = np.asarray([item.ids for item in encoded], dtype=np.int64)
         attention_mask = np.asarray([item.attention_mask for item in encoded], dtype=np.int64)

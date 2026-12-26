@@ -5,6 +5,7 @@ import {
   getDistrictClippings,
   getDistrictSocial,
   getDistrictTv,
+  getDistrictReleases,
 } from '@/lib/backendClient';
 import { mapDistrictSectionError } from '@/lib/districtSectionClient';
 import { resolveFastApiAuth } from '@/lib/backendAuth';
@@ -36,6 +37,8 @@ export async function GET(
       data = await getDistrictSocial(code, token);
     } else if (s === 'tv') {
       data = await getDistrictTv(code, token);
+    } else if (s === 'releases') {
+      data = await getDistrictReleases(code, token);
     } else {
       return NextResponse.json(
         { status: 'error', message: `Unknown district section '${section}'` },

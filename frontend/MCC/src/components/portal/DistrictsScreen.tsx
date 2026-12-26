@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
+import { DistrictReleases } from './DistrictReleases';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { EnhancedMaharashtraGISMap } from '@/components/dashboard/EnhancedMaharashtraGISMap';
@@ -96,6 +97,7 @@ export const DistrictsScreen: React.FC = () => {
 
         {/* Right Column: Respective Hoardings, District History & DIO Office Card */}
         <div className="lg:col-span-5 space-y-5">
+          <DistrictReleases district={currentDistrictDetails.name} language={language} />
           {/* Dynamic District Detail Panel */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col justify-between">
             {/* Panel Top Tabs */}

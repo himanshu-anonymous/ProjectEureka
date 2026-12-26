@@ -351,6 +351,10 @@ export async function getDistrictTv(
   return fetchBackendOrThrow(`/api/v1/districts/${districtCode}/tv`, token);
 }
 
+export async function getDistrictReleases(districtCode: string, token?: string): Promise<Record<string, unknown>> {
+  return fetchBackendOrThrow(`/api/v1/districts/${districtCode}/releases`, token);
+}
+
 /** Returns null when the record does not exist, and throws when the source store cannot be read. */
 export async function getSourceDetail(
   sourceType: string,

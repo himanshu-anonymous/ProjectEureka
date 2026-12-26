@@ -21,6 +21,12 @@ import {
   Heading,
   Text,
 } from './OpenUILibrary';
+import { Heatmap, MapView, RecordList, SwitchableChart } from './RecordCharts';
+
+const DISTRICT_QUESTION: Record<string, (name: string) => string> = {
+  mr: (name) => `${name} जिल्ह्यातील ताज्या बातम्या`,
+  hi: (name) => `${name} जिले के ताज़ा समाचार`,
+};
 
 interface Message {
   id: string;
@@ -233,9 +239,11 @@ export const CopilotDrawer: React.FC = () => {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Auto-scroll to bottom of chat
+  // Keep the latest question at the top, so its answer is read from the start.
+  const lastQuestionRef = useRef<HTMLDivElement>(null);
+  const lastQuestionId = messages.findLast((m) => m.role === 'user')?.id;
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    (lastQuestionRef.current ?? messagesEndRef.current)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [messages, statusMessage]);
 
   const getEffectiveToken = () => {
@@ -348,7 +356,13 @@ export const CopilotDrawer: React.FC = () => {
           } else if (eventType === 'chunk') {
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === assistantMsgId ? { ...m, content: payload.replace ? payload.text : m.content + payload.text } : m
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      content: payload.replace ? payload.text : m.content + payload.text,
+                      viewSpec: payload.view_spec ?? m.viewSpec,
+                    }
+                  : m
               )
             );
           } else if (eventType === 'done') {
@@ -363,7 +377,7 @@ export const CopilotDrawer: React.FC = () => {
                       asOf: payload.as_of,
                       fallback: payload.fallback,
                       engine: payload.engine,
-                      modelId: payload.model_id,
+                      modelId: payload.model_used === false ? undefined : payload.model_id,
                       viewSpec: payload.view_spec,
                       confidence: payload.confidence,
                       abstained: payload.abstained,
@@ -656,53 +670,38 @@ export const CopilotDrawer: React.FC = () => {
     if (c.component === 'DataTable') {
       return <DataTable key={idx} columns={c.columns} rows={c.rows} caption={c.caption} />;
     }
-    if (c.component === 'PieChart') {
+    if (c.component === 'PieChart' || c.component === 'BarChart' || c.component === 'LineChart') {
       return (
-        <PieChart
-          key={idx}
-          title={c.title}
-          categories={c.categories}
-          values={c.values}
-          variant={c.variant || 'donut'}
-          data={c.data}
-          onExplain={() => setExplainedTool({ tool: 'PieChart', data: c.data || c.values })}
-        >
+        <SwitchableChart key={idx} spec={c} language={language} onExplain={(tool) => setExplainedTool({ tool, data: c.data || c.values })}>
           {c.text_summary && <Text content={c.text_summary} />}
-        </PieChart>
+        </SwitchableChart>
       );
     }
-    if (c.component === 'BarChart') {
+    if (c.component === 'MapView') {
       return (
-        <BarChart
+        <MapView
           key={idx}
           title={c.title}
-          xKey={c.x_key || c.xKey}
-          yKey={c.y_key || c.yKey}
-          categories={c.categories}
-          values={c.values}
-          series={c.series}
+          valueLabel={c.value_label}
           data={c.data}
-          onExplain={() => setExplainedTool({ tool: 'BarChart', data: c.data })}
-        >
-          {c.text_summary && <Text content={c.text_summary} />}
-        </BarChart>
+          table={c.table_alternative}
+          language={language}
+          onSelect={(place) => handleSendQuery(DISTRICT_QUESTION[language]?.(place.name) ?? `Latest releases in ${place.name}`)}
+        />
       );
     }
-    if (c.component === 'LineChart') {
+    if (c.component === 'Heatmap') {
       return (
-        <LineChart
-          key={idx}
-          title={c.title}
-          xKey={c.x_key || c.xKey}
-          yKey={c.y_key || c.yKey}
-          categories={c.categories}
-          values={c.values}
-          series={c.series}
-          data={c.data}
-          onExplain={() => setExplainedTool({ tool: 'LineChart', data: c.data })}
-        >
-          {c.text_summary && <Text content={c.text_summary} />}
-        </LineChart>
+        <Heatmap key={idx} title={c.title} columns={c.columns} rows={c.rows} values={c.values} table={c.table_alternative} language={language} />
+      );
+    }
+    if (c.component === 'RecordList') return <RecordList key={idx} title={c.title} items={c.items} />;
+    if (c.component === 'Card') {
+      return (
+        <div key={idx} className="p-3.5 rounded-xl border border-slate-200 bg-white shadow-sm space-y-2">
+          <div className="text-xs font-bold text-slate-800 border-b border-slate-100 pb-1.5">{c.title}</div>
+          {c.children?.map((sub: any, sIdx: number) => renderViewSpecComponent(sub, sIdx))}
+        </div>
       );
     }
     if (c.component === 'GraphView') {
@@ -788,7 +787,9 @@ export const CopilotDrawer: React.FC = () => {
         {/* ViewSpec Render if available, plus verified evidence claims; else OpenUI Lang markup parser */}
         {(msg.viewSpec && msg.viewSpec.components) ? (
           <div className="space-y-3">
-            {msg.claims && msg.claims.length > 0 && !msg.abstained && (
+            {/* Release counts already have their own summary and list, unless a model wrote one. */}
+            {msg.claims && msg.claims.length > 0 && !msg.abstained &&
+              (msg.modelId || !msg.viewSpec.components.some((c: any) => c.component === 'RecordList')) && (
               <div className="rounded-lg border border-blue-200/80 bg-blue-50/50 p-3 space-y-1 text-xs text-slate-800">
                 <div className="text-[11px] font-bold text-blue-900">Verified Governance Findings</div>
                 <ul className="list-disc list-inside space-y-1">
@@ -851,7 +852,7 @@ export const CopilotDrawer: React.FC = () => {
             <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 pt-1 border-t border-slate-200/60">
               <div>
                 <span className="text-slate-400 font-medium">Model: </span>
-                <span className="font-mono text-slate-800">{msg.modelId?.replace('models/', '') || 'gemma-4-26b'}</span>
+                <span className="font-mono text-slate-800">{msg.modelId?.replace('models/', '') || (language === 'mr' ? 'डेटाबेस (AI शिवाय)' : 'Database, no AI model')}</span>
               </div>
               <div>
                 <span className="text-slate-400 font-medium">Timings: </span>
@@ -1024,9 +1025,6 @@ export const CopilotDrawer: React.FC = () => {
                 <div>
                   <h3 className="text-xs font-bold tracking-tight text-white flex items-center gap-2">
                     <span>DGIPR Nirdeshak (निर्देशाक)</span>
-                    <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                      {messages.slice().reverse().find((m) => m.modelId)?.modelId?.replace('models/', '') || 'gemma-4-26b'}
-                    </span>
                   </h3>
                   <p className="text-[11px] text-slate-400">
                     Governed Read-Only Intelligence • User: {currentUser?.name || 'Officer'}
@@ -1099,7 +1097,9 @@ export const CopilotDrawer: React.FC = () => {
             {/* Chat Messages Body */}
             <div className="flex-1 overflow-y-auto p-4 space-y-4 flex flex-col">
               {messages.map((m) => (
-                <React.Fragment key={m.id}>{renderMessageContent(m)}</React.Fragment>
+                <div key={m.id} ref={m.id === lastQuestionId ? lastQuestionRef : undefined} className="flex flex-col scroll-mt-2">
+                  {renderMessageContent(m)}
+                </div>
               ))}
 
               {/* Live Status Pipeline Indicator */}

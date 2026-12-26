@@ -76,9 +76,39 @@ class LineChartSpec(BaseComponentSpec):
     title: str
     x_key: str
     y_key: str
+    series_keys: Optional[List[str]] = Field(default=None, description="Columns to draw when there is more than one line")
     data: List[Dict[str, Any]]
     text_summary: str = Field(description="Accessible summary for screen readers & GIGW 3.0")
     table_alternative: DataTableSpec
+
+
+class MapViewSpec(BaseComponentSpec):
+    """Maharashtra map shaded by one count per district."""
+
+    component: Literal["MapView"] = "MapView"
+    title: str
+    value_label: str
+    data: List[Dict[str, Any]]
+    text_summary: str
+    table_alternative: DataTableSpec
+
+
+class HeatmapSpec(BaseComponentSpec):
+    component: Literal["Heatmap"] = "Heatmap"
+    title: str
+    columns: List[str]
+    rows: List[str]
+    values: List[List[int]]
+    text_summary: str
+    table_alternative: DataTableSpec
+
+
+class RecordListSpec(BaseComponentSpec):
+    """Dated records with a link to each source."""
+
+    component: Literal["RecordList"] = "RecordList"
+    title: str
+    items: List[Dict[str, Any]]
 
 
 class PieChartSpec(BaseComponentSpec):
@@ -144,6 +174,9 @@ AnyComponentSpec = Union[
     LineChartSpec,
     PieChartSpec,
     GraphViewSpec,
+    MapViewSpec,
+    HeatmapSpec,
+    RecordListSpec,
     CalloutSpec,
     HeadingSpec,
     TextSpec,
@@ -250,6 +283,13 @@ def render_component_to_openui(comp: AnyComponentSpec) -> str:
             f'  {tbl_comp}\n'
             f'</GraphView>'
         )
+
+    if c_type in ("MapView", "Heatmap"):
+        # Clients without the full view get the same figures as a table.
+        return f"{comp.text_summary}\n\n{render_component_to_openui(comp.table_alternative)}"
+
+    if c_type == "RecordList":
+        return "\n".join([f"### {comp.title}", *(f"- {item['date']} · {item['title']}" for item in comp.items)])
 
     if c_type == "Stack":
         st = comp  # type: StackSpec
@@ -405,6 +445,26 @@ class ViewSpecBuilder:
                     HeadingSpec(level=2, text=f"{title} — {district}" if district else title),
                     CalloutSpec(type="warning", message=message),
                 ],
+            )
+
+        from eureka.copilot.records_view import records_components, records_heading, unscored_components
+
+        if tool_name == "records_overview":
+            codes = data["district_codes"]
+            heading = records_heading(data, language)
+            return ViewSpec(
+                title=heading.text, as_of=as_of, source_status=status, fallback=fallback,
+                district_code=codes[0] if len(codes) == 1 else None,
+                components=[heading, *records_components(tool_result, language)],
+            )
+
+        records = tool_result.get("records")
+        if records and tool_name in ("league_table", "district_profile", "pillar_breakdown"):
+            heading = records_heading(records["data"], language)
+            return ViewSpec(
+                title=heading.text, as_of=as_of, source_status=status, fallback=fallback,
+                district_code=nested.get("district_code"),
+                components=[heading, *unscored_components(records, language)],
             )
 
         if tool_name == "league_table":
@@ -683,6 +743,8 @@ class ViewSpecBuilder:
             ]
             if view_mode != "table" and chart_items:
                 comps.append(chart_spec)
+            if records:
+                comps = [comps[0], *unscored_components(records, language)]
             comps.append(table_spec)
 
             if spillover_list:

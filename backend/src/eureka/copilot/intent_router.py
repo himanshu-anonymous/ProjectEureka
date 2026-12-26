@@ -193,6 +193,12 @@ def _is_abstained_query(norm_query: str, q_lower: str) -> bool:
     return False
 
 
+def _releases_answer(query: str) -> bool:
+    from eureka.copilot.records import asks_for_records, releases_loaded
+
+    return asks_for_records(query) and releases_loaded()
+
+
 def detect_analytical_plan(query: str, principal: CopilotPrincipal) -> Optional[Dict[str, Any]]:
     """Detect multi-district comparative or extreme analytical query plans."""
     if not query:
@@ -206,7 +212,7 @@ def detect_analytical_plan(query: str, principal: CopilotPrincipal) -> Optional[
     districts = extract_districts_from_query(query, principal)
     d_code = districts[0] if districts else principal.district_code
 
-    if len(districts) >= 2:
+    if len(districts) >= 2 and not _releases_answer(norm_query):
         return {
             "intent": "comparative_multi_district",
             "districts": districts[:5],
@@ -288,7 +294,7 @@ def match_fast_path(
 
     # 1. COMPARE INTENTS (multi-district via district_tagger, >=2 districts)
     found_codes = extract_districts_from_query(query, principal)
-    if len(found_codes) >= 2:
+    if len(found_codes) >= 2 and not _releases_answer(norm_query):
         from eureka.copilot.analytical_tools import compare_districts as extreme_compare_districts
 
         target_codes = found_codes[:5]
@@ -376,6 +382,12 @@ def match_fast_path(
         res_n["view"] = "graph"
         return "neighbors", args_n.model_dump(), res_n
 
+    # 4b. OFFICIAL RELEASES (news, events, announcements)
+    from eureka.copilot.records import add_records_when_unscored, asks_for_records, records_for_question
+
+    if asks_for_records(norm_query) and (found := records_for_question(query, principal)):
+        return "records_overview", found[0].model_dump(mode="json"), found[1]
+
     # 5. TREND / HISTORICAL TRAJECTORY (must run BEFORE district_profile so district trends use LineChart)
     if preferred_view == "line" and named_or_own:
         d_code = named_or_own
@@ -428,6 +440,7 @@ def match_fast_path(
                     res_p["retrieval_source_status"] = ret_res.get("source_status", "live")
             except Exception:
                 res_p.setdefault("topical_snippets", [])
+        add_records_when_unscored(res_p, query, principal, [d_code])
         return "district_profile", args_p.model_dump(), res_p
 
     # 8. LEADERBOARD / LEAGUE TABLE & GENERAL VISUAL CHARTS
@@ -441,6 +454,7 @@ def match_fast_path(
         args_l = LeagueTableArgs(view=effective_view)
         res_l = tool_league_table(principal, args_l)
         res_l["view"] = effective_view
+        add_records_when_unscored(res_l, query, principal)
         return "league_table", args_l.model_dump(), res_l
 
     return None

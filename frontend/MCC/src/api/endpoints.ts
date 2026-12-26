@@ -87,6 +87,16 @@ export function getDistrictPointsLost(signal?: AbortSignal): Promise<ApiEnvelope
   });
 }
 
+export interface DistrictReleasesResponse {
+  total: number;
+  by_period: Array<{ period: string; count: number }>;
+  hits: Array<{ title: string; date: string; source_url: string | null }>;
+}
+
+export function getDistrictReleases(code: string, signal?: AbortSignal): Promise<DistrictReleasesResponse> {
+  return apiRequest<DistrictReleasesResponse>(`/api/v1/districts/${code}/releases`, { signal });
+}
+
 // ===== Crisis & OCR =====
 
 export function getIncidents(params: {

@@ -85,11 +85,11 @@ class EvidencePack(BaseModel):
     def to_map(self) -> Dict[str, Dict[str, Any]]:
         return {it.id: it.model_dump() for it in self.items}
 
-    def format_for_prompt(self) -> str:
+    def format_for_prompt(self, limit: Optional[int] = None) -> str:
         if not self.items:
             return "No verified evidence items available in evidence pack."
         lines = []
-        for it in self.items:
+        for it in self.items[:limit]:
             parts = [f"[{it.id}] Entity: {it.entity}"]
             if it.metric and it.value is not None:
                 parts.append(f"Metric: {it.metric} = {it.value}")
@@ -145,7 +145,43 @@ def build_evidence_pack_from_tool_data(
         )
         return pack
 
-    if tool_name == "league_table":
+    records = tool_data.get("records")
+    if records:
+        pack.extend(build_evidence_pack_from_tool_data("records_overview", records, scope=scope).items)
+
+    if tool_name == "records_overview":
+        from eureka.copilot.records_view import records_place
+
+        about = f" about {data['topic']}" if data["topic"] else ""
+        span = f"{data['start']} to {data['end']}"
+        counts = [(records_place(data), "all", data["total"])] + [
+            (f"{entry['name_en']} ({entry['district_code']})", entry["district_code"], entry["count"])
+            for entry in data["by_district"][:5]
+            if entry["count"] and len(data["by_district"]) > 1
+        ]
+        for place, source_id, count in counts:
+            pack.add_item(
+                entity=f"{place}{about}, {span}",
+                metric="official_releases",
+                value=count,
+                source_table="canonical_events",
+                source_id=f"releases:{source_id}",
+                as_of=as_of,
+                source_status=source_status,
+            )
+        for hit in data["hits"][:5]:
+            pack.add_item(
+                entity=f"Official release, {hit['date']}, {hit['district_code'] or 'Statewide'}",
+                metric="title",
+                value=hit["title"],
+                source_table="canonical_events",
+                source_id=hit["source_id"],
+                as_of=as_of,
+                source_status=source_status,
+                source_url=hit["source_url"],
+            )
+
+    elif tool_name == "league_table":
         districts = data.get("districts", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
         group_by = tool_data.get("group_by") or (data.get("group_by") if isinstance(data, dict) else None)
         if group_by == "division" and districts:

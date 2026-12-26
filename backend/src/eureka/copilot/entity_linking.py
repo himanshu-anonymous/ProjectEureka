@@ -266,8 +266,8 @@ def _initialize_alias_catalog():
         ALIAS_CATALOG.append((alias.lower(), code, name, "outlet", {"code": code, "name_en": name}))
 
 
-def link_entities(text: str, threshold: float = 0.65) -> List[EntityLinkResult]:
-    """Scan query or text for recognized entities using exact, substring, and trigram fuzzy matching."""
+def link_entities(text: str, threshold: float = 0.65, fuzzy: bool = True) -> List[EntityLinkResult]:
+    """Scan query or text for recognized entities using exact, substring, and optional trigram fuzzy matching."""
     _initialize_alias_catalog()
 
     if not text:
@@ -290,7 +290,7 @@ def link_entities(text: str, threshold: float = 0.65) -> List[EntityLinkResult]:
 
         # 1. Exact match in full text or boundary match
         pattern = r"(?<!\w)" + re.escape(alias_norm) + r"(?!\w)"
-        if re.search(pattern, norm_text):
+        if alias_norm in norm_text and re.search(pattern, norm_text):
             res = EntityLinkResult(
                 canonical_id=canonical_id,
                 name=name,
@@ -318,6 +318,9 @@ def link_entities(text: str, threshold: float = 0.65) -> List[EntityLinkResult]:
             )
             if canonical_id not in results_by_canonical or results_by_canonical[canonical_id].score < 0.92:
                 results_by_canonical[canonical_id] = res
+            continue
+
+        if not fuzzy:
             continue
 
         # 3. Trigram fuzzy matching against n-grams of similar length

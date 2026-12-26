@@ -92,6 +92,7 @@ def detect_language(text: str) -> str:
         
         m_count = sum(1 for w in marathi_markers if w in text)
         h_count = sum(1 for w in hindi_markers if w in text)
+        h_count += len(set(text.split()) & {"के", "में", "को", "और", "दिखाओ", "बताओ", "समाचार", "पिछले", "ताज़ा"})
         
         if m_count >= h_count:
             return "mr"

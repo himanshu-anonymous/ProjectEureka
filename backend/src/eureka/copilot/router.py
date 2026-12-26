@@ -60,6 +60,7 @@ from eureka.copilot.intent_gate import (
     build_conversational_response,
     classify_nirdeshak_intent,
 )
+from eureka.copilot.records import add_records_when_unscored
 from eureka.copilot.local_llm_client import LocalLLMClient, NirdeshakBrief, bind_numbers
 from eureka.copilot.trajectory_logger import log_trajectory
 from eureka.copilot.viewspec import ViewSpec, ViewSpecBuilder, CalloutSpec, TextSpec, forecast_labels
@@ -399,6 +400,7 @@ async def copilot_query(
         reranker_used: Optional[bool] = None
         reranker_model: Optional[str] = None
         local_llm_used = False
+        remote_llm_used = False
         handled_by_intent_gate = False
         hybrid_rag_direct = False
 
@@ -634,7 +636,13 @@ async def copilot_query(
                     if isinstance(hybrid_res, dict) and hybrid_res.get("hits"):
                         view_payload["hybrid_hits"] = cite_hits(evidence_pack, hybrid_res["hits"])
 
-                    final_view_spec = ViewSpecBuilder.build_from_tool_result(primary_tool, view_payload, fallback=False)
+                    if primary_tool == "extreme_compare_districts":
+                        await asyncio.to_thread(
+                            add_records_when_unscored, view_payload, user_query, principal, analytical_plan["districts"]
+                        )
+                    final_view_spec = ViewSpecBuilder.build_from_tool_result(
+                        primary_tool, view_payload, fallback=False, language=lang
+                    )
                     md_summary, synth_claims = _build_analytical_markdown_and_claims(
                         analytical_plan,
                         primary_tool,
@@ -658,7 +666,7 @@ async def copilot_query(
                     await asyncio.to_thread(_enforce_policy)
                     if first_byte_ms is None:
                         first_byte_ms = max(0.1, round((time.time() - start_time) * 1000, 2))
-                    yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'analytical_planner'})}\n\n"
+                    yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'analytical_planner', 'view_spec': final_view_spec.model_dump()})}\n\n"
 
                     # Bounded optional upgrade (<=2.5s): upstream 503/timeout keeps full comparative analysis intact
                     if settings.COPILOT_UI_ENGINE == "c1" and not policy_res.abstained:
@@ -736,7 +744,7 @@ async def copilot_query(
                     await asyncio.to_thread(_enforce_policy)
                     if first_byte_ms is None:
                         first_byte_ms = max(0.1, round((time.time() - start_time) * 1000, 2))
-                    yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'fast_path'})}\n\n"
+                    yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'fast_path', 'view_spec': final_view_spec.model_dump()})}\n\n"
 
                     # 2d Background upgrade with bounded 4.5s / 3.5s deadline
                     if settings.COPILOT_UI_ENGINE == "c1" and not policy_res.abstained:
@@ -810,6 +818,7 @@ async def copilot_query(
                                         fp_ver = await _claim_verifier.verify_claims(claims_obj, evidence_pack, language=lang, user_query=user_query)
                                         if not fp_ver.abstained and fp_ver.claims:
                                             ver_result = fp_ver
+                                            remote_llm_used = True
                                             valid_narrative = " ".join(f"{c.text} {' '.join(f'[{ev}]' for ev in c.evidence)}" for c in fp_ver.claims if c.status == 'verified')
                                             upgraded_markup = f"{final_markup}\n\n<Callout type=\"info\" message={json.dumps(valid_narrative.strip(), ensure_ascii=False)} />"
                                             final_markup = upgraded_markup
@@ -932,6 +941,7 @@ async def copilot_query(
                 parts = candidates[0].get("content", {}).get("parts", [])
                 if not parts:
                     break
+                remote_llm_used = True
 
                 # Check for function calls (handle ALL functionCall parts concurrently)
                 fn_parts = [p for p in parts if "functionCall" in p]
@@ -1488,6 +1498,7 @@ async def copilot_query(
                 "as_of": primary_data.get("as_of", datetime.now(timezone.utc).isoformat()) if isinstance(primary_data, dict) else datetime.now(timezone.utc).isoformat(),
                 "engine": "c1" if (settings.COPILOT_UI_ENGINE == "c1" and not fallback_used) else ("deterministic" if fallback_used else "markup"),
                 "model_id": effective_model_id,
+                "model_used": local_llm_used or remote_llm_used or (settings.COPILOT_UI_ENGINE == "c1" and not fallback_used),
                 "machine_generated": True,
                 "source_status": primary_data.get("source_status", "live") if isinstance(primary_data, dict) else "live",
                 "intent_type": nirdeshak_intent.intent_type,

@@ -6,6 +6,7 @@ Provides role-scoped read-only endpoints for:
 - /api/v1/districts/{code}/clippings
 - /api/v1/districts/{code}/social
 - /api/v1/districts/{code}/tv
+- /api/v1/districts/{code}/releases (official releases from the news archive)
 - /api/v1/hoardings (Statewide field publicity, with district/scheme/department filters)
 - /api/v1/ticker (Statewide live news ticker items)
 - /api/v1/sources/{source_type}/{source_id} (In-app source document detail viewer)
@@ -13,7 +14,7 @@ Provides role-scoped read-only endpoints for:
 
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -361,6 +362,32 @@ def get_district_clippings(
             }
             for c in items
         ],
+    }
+
+
+@router.get("/districts/{code}/releases")
+def get_district_releases(code: str, current_user: TokenData = Depends(get_current_user)) -> Dict[str, Any]:
+    from eureka.copilot.records import RecordsOverviewArgs, tool_records_overview
+    from eureka.copilot.tools import CopilotPrincipal
+
+    norm_code = normalize_district_code(code)
+    enforce_district_scope(norm_code, current_user)
+    end = datetime.now(timezone.utc).date()
+    result = tool_records_overview(
+        CopilotPrincipal(
+            username=current_user.username, role=current_user.role,
+            district_code=current_user.district_code, division=current_user.division,
+        ),
+        RecordsOverviewArgs(district_codes=[norm_code], start=end - timedelta(days=364)),
+    )
+    if result.get("error") == "PERMISSION_DENIED":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=result["message"])
+    if "error" in result:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=result["message"])
+    data = result["data"]
+    return {
+        "status": "success", "district_code": norm_code, "provenance": "live", "as_of": result["as_of"],
+        **{key: data[key] for key in ("total", "start", "end", "step", "by_period", "hits")},
     }
 
 

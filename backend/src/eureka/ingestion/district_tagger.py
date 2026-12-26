@@ -307,7 +307,7 @@ def extract_district_codes_from_text(
                 candidates.append((score, start, -term_len, code))
 
         # Include exact entity-linker district matches only when not already covered by a longer span.
-        for linked in link_entities(text):
+        for linked in link_entities(text, fuzzy=False):
             if linked.category != "district" or linked.match_type != "exact":
                 continue
             try:
