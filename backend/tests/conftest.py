@@ -9,10 +9,11 @@ import pytest
 # Ensure Open UI Copilot is enabled by default during backend test execution
 os.environ.setdefault("COPILOT_ENABLED", "true")
 
-# Add project-eureka/src to sys.path
-eureka_src = Path(__file__).resolve().parent.parent / "src"
-if str(eureka_src) not in sys.path:
-    sys.path.insert(0, str(eureka_src))
+# Make eureka and evals importable from any working directory
+backend_dir = Path(__file__).resolve().parent.parent
+for path in (backend_dir, backend_dir / "src"):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
 
 
 @pytest.fixture(autouse=True)
