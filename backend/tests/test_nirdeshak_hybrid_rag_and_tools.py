@@ -539,7 +539,7 @@ def test_hybrid_rag_rrf_dedup_graceful_reranker_fallback_and_rbac(monkeypatch, t
 # ---------------------------------------------------------------------------
 
 
-def test_all_five_extreme_analytical_tools_and_rbac(monkeypatch):
+def test_all_five_extreme_analytical_tools_and_rbac(monkeypatch, scored_districts):
     engine, SessionLocal = _make_sqlite_session()
     now = datetime.now(timezone.utc)
     try:

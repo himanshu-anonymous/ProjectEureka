@@ -585,7 +585,7 @@ def test_pie_chart_validation_with_number_grounding():
     assert is_valid is True, f"Validation failed unexpectedly: {errors}"
 
 
-def test_fast_path_and_viewspec_pie_intent():
+def test_fast_path_and_viewspec_pie_intent(scored_districts):
     """Fast-path query with 'pie chart' sets view=pie and produces a PieChart component in ViewSpec."""
     from eureka.copilot.intent_router import match_fast_path
     from eureka.copilot.tools import CopilotPrincipal
@@ -829,7 +829,7 @@ def test_role_scoping_holds():
     assert verify_district_authorization(div_head_konkan, "MH-12") is None
 
 
-def test_visual_graphs_all_tools_and_routes(monkeypatch):
+def test_visual_graphs_all_tools_and_routes(monkeypatch, scored_districts):
     """Verify trend, compare_districts, division_rollup, neighbors, forecast, and district_profile emit visual OpenUI charts."""
     from eureka.copilot.intent_router import match_fast_path
     from eureka.copilot.tools import CopilotPrincipal
