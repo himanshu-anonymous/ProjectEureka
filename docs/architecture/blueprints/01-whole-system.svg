@@ -120,7 +120,7 @@
 <text x="761" y="282" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">10</text>
 <circle cx="1005" cy="270" r="5.5" fill="#6BF2A8"/>
 <text x="781" y="282" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">PostgreSQL 16</text>
-<text x="752" y="304" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">The main record. 44 tables</text>
+<text x="752" y="304" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">The main record. 45 tables</text>
 <rect x="738" y="400" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M743 416V405H754M1004 475H1015V464" fill="none" stroke="#9CC3EA"/>
 <circle cx="761" cy="425" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>

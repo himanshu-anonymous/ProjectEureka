@@ -16,8 +16,8 @@ export const SampleDataNotice: React.FC<{ className?: string }> = ({ className =
       <SampleDataBadge size="sm" />
       <span>
         {language === 'mr'
-          ? 'या पानावरील माहिती व आकडे नमुना आहेत. हे पान अद्याप थेट स्रोताशी जोडलेले नाही. अधिकृत कामासाठी वापरू नका.'
-          : 'The content and figures on this page are samples. The page is not connected to a live source yet. Do not use it for official work.'}
+          ? 'या पानावरील माहिती व आकडे नमुना आहेत. ज्या भागात स्रोत दिला आहे तेवढीच माहिती खरी आहे. इतर माहिती अधिकृत कामासाठी वापरू नका.'
+          : 'The content and figures on this page are samples, except where a panel names its source. Do not use the samples for official work.'}
       </span>
     </div>
   );

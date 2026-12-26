@@ -22,7 +22,7 @@ SHEETS = [
                 ("score", "Scoring and alerts", ["Every 15 and every 5 minutes"], "live"),
             ]),
             ("Stores", [
-                ("pg", "PostgreSQL 16", ["The main record. 44 tables"], "live"),
+                ("pg", "PostgreSQL 16", ["The main record. 45 tables"], "live"),
                 ("neo", "Neo4j", ["36 districts, 146 border links, events"], "live"),
                 ("qd", "Qdrant", ["Meaning index of approved evidence"], "live"),
                 ("redis", "Redis", ["Job queues and short-lived cache"], "live"),

@@ -162,9 +162,9 @@ def test_01_clean_upgrade_to_head(alembic_cfg, pg_engine):
 
 
 def test_02_all_40_orm_tables_exist(pg_engine):
-    """Verify that all 44 ORM tables (42 OrmBase + 2 DbBase) exist in PostgreSQL."""
+    """Verify that all 45 ORM tables (43 OrmBase + 2 DbBase) exist in PostgreSQL."""
     expected_tables = set(Base.metadata.tables.keys()) | set(DbBase.metadata.tables.keys())
-    assert len(expected_tables) == 44, f"Expected 44 ORM tables, got {len(expected_tables)}"
+    assert len(expected_tables) == 45, f"Expected 45 ORM tables, got {len(expected_tables)}"
 
     with pg_engine.connect() as conn:
         inspector = sa.inspect(conn)

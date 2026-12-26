@@ -39,7 +39,7 @@ const CENTER_TABS: Array<{ id: CenterDeckTab; en: string; mr: string }> = [
   { id: 'map', en: 'GIS Map', mr: 'नकाशा' },
   { id: 'leaderboard', en: 'Leaderboard', mr: 'जिल्हा तक्ता' },
   { id: 'score', en: 'CPI Pillars', mr: 'गुण रचना' },
-  { id: 'department', en: 'Dept SLA', mr: 'विभाग SLA' },
+  { id: 'department', en: 'Grievances', mr: 'तक्रारी' },
 ];
 
 export const CenterDeckCard: React.FC<CenterDeckCardProps> = ({
@@ -52,7 +52,7 @@ export const CenterDeckCard: React.FC<CenterDeckCardProps> = ({
     map: language === 'mr' ? '३६ जिल्हे GIS नकाशा' : '36-District GIS Map',
     leaderboard: language === 'mr' ? '३६ जिल्हे क्रमवारी तक्ता' : '36-District Roster Table',
     score: language === 'mr' ? 'गुण रचना (३५/३५/३०)' : 'Score Decomposition (35/35/30)',
-    department: language === 'mr' ? 'विभागीय तक्रार निवारण' : 'Department Resolution',
+    department: language === 'mr' ? 'विभागनिहाय तक्रारी' : 'Grievances by department',
   };
 
   return (
