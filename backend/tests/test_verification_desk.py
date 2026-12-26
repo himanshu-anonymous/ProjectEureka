@@ -235,12 +235,16 @@ def test_the_old_review_route_cannot_change_verification():
 
 def test_text_of_an_official_paper_is_read(desk):
     page = f"BT /F1 12 Tf 20 100 Td ({QUOTE}) Tj ET".encode()
-    paper = (
-        b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
-        b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n"
-        b"4 0 obj<</Length " + str(len(page)).encode() + b">>stream\n" + page + b"\nendstream endobj\n"
-        b"5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF"
-    )
+    parts = [
+        b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+        b"<</Length %d>>stream\n%s\nendstream" % (len(page), page), b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+    ]
+    paper, index = b"%PDF-1.4\n", b"xref\n0 6\n0000000000 65535 f \n"
+    for number, part in enumerate(parts, start=1):
+        index += b"%010d 00000 n \n" % len(paper)
+        paper += b"%d 0 obj%sendobj\n" % (number, part)
+    paper += index + b"trailer<</Root 1 0 R/Size 6>>\nstartxref\n%d\n%%%%EOF" % len(paper)
     case = open_case(desk)
     added = call(desk, "POST", f"{case}/proofs", data={**LETTER, "kind": "document"}, files={"file": ("order.pdf", paper)})
     assert added.status_code == 201, added.text
