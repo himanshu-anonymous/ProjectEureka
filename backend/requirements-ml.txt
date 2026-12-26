@@ -41,7 +41,7 @@ torch-geometric>=2.8.1
 torch-geometric-temporal>=0.54.0
 
 # ONNX & Triton Client Inference
-onnx>=1.15.0
+onnx>=1.24.0
 onnxruntime>=1.17.0
 tritonclient[grpc]>=2.40.0
 
