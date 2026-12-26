@@ -60,6 +60,7 @@ from eureka.copilot.intent_gate import (
     build_conversational_response,
     classify_nirdeshak_intent,
 )
+from eureka.copilot import news  # noqa: F401  (registers sentiment_overview)
 from eureka.copilot.records import add_records_when_unscored
 from eureka.copilot.local_llm_client import LocalLLMClient, NirdeshakBrief, bind_numbers
 from eureka.copilot.trajectory_logger import log_trajectory
@@ -99,6 +100,8 @@ router = APIRouter(prefix="/api/v1/copilot", tags=["Open UI Copilot"])
 # Global client singletons
 _gemma_client = GemmaClient()
 _local_llm_client = LocalLLMClient()
+# These already state their finding from counted records, so a model would only add delay.
+ANSWERED_FROM_COUNTS = {"records_overview", "sentiment_overview"}
 _claim_verifier = ClaimVerifier(gemma_client=_gemma_client)
 _policy_guardrail = NirdeshakPolicyGuardrail()
 
@@ -740,6 +743,8 @@ async def copilot_query(
                             logger.debug("Fast-path subgraph merge skipped: %s", sg_err)
 
                         ver_result.evidence_pack_ids = [it.id for it in evidence_pack.items]
+                        if any(it.source_status == "unverified" for it in evidence_pack.items):
+                            ver_result.confidence = "Low"
                     final_markup = final_view_spec.to_openui_lang()
                     await asyncio.to_thread(_enforce_policy)
                     if first_byte_ms is None:
@@ -764,7 +769,7 @@ async def copilot_query(
                         except Exception as c1_err:
                             fallback_used = True
                             logger.info("C1 upgrade skipped or timed out: %s", c1_err)
-                    elif not policy_res.abstained:
+                    elif not policy_res.abstained and f_tool not in ANSWERED_FROM_COUNTS:
                         if _local_llm_client.is_configured() and evidence_pack.items:
                             t_local_start = time.time()
                             brief = await _local_llm_client.synthesize_brief(

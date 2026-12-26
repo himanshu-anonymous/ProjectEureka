@@ -447,7 +447,16 @@ class ViewSpecBuilder:
                 ],
             )
 
-        from eureka.copilot.records_view import records_components, records_heading, unscored_components
+        from eureka.copilot.records_view import (
+            records_components, records_heading, search_components, tone_components, unscored_components,
+        )
+
+        if tool_name == "sentiment_overview":
+            codes = data["district_codes"]
+            return ViewSpec(
+                title="Public mood", as_of=as_of, source_status=status, fallback=fallback,
+                district_code=codes[0] if len(codes) == 1 else None, components=tone_components(tool_result, language),
+            )
 
         if tool_name == "records_overview":
             codes = data["district_codes"]
@@ -621,35 +630,23 @@ class ViewSpecBuilder:
                 table_spec,
             )
 
-            comps: List[AnyComponentSpec] = [
-                HeadingSpec(level=2, text=f"{d_name} ({data.get('name_mr', '')}) — Performance Dossier"),
-                StackSpec(direction="horizontal", children=kpis[:3]),
-                StackSpec(direction="horizontal", children=kpis[3:]),
-            ]
+            known = [card for card in kpis if card.value != _or_no_data(None)]
+            comps: List[AnyComponentSpec] = [HeadingSpec(level=2, text=f"{d_name} ({data.get('name_mr', '')})")]
+            if score is None:
+                comps.append(CalloutSpec(type="info", message=f"{d_name} has no performance score yet."))
+            if known:
+                comps.append(StackSpec(direction="horizontal", children=known))
             topical_snippets = (
                 tool_result.get("topical_snippets")
                 or (data.get("topical_snippets") if isinstance(data, dict) else None)
                 or []
             )
             if topical_snippets:
-                snip_rows = [
-                    {
-                        "Source": str(s.get("source_table", "canonical_events")),
-                        "District": str(s.get("district_code") or d_code),
-                        "Evidence": str(s.get("snippet") or "")[:220],
-                    }
-                    for s in topical_snippets[:5]
-                ]
-                comps.append(
-                    DataTableSpec(
-                        columns=["Source", "District", "Evidence"],
-                        rows=snip_rows,
-                        caption=f"Verified Qdrant & Grounded Evidence Hits for {d_name} ({d_code})",
-                    )
-                )
+                comps += search_components(topical_snippets[:5], language)
             if view_mode != "table" and score is not None:
                 comps.append(pillar_chart)
-            comps.append(table_spec)
+            elif known:
+                comps.append(table_spec)
 
             return ViewSpec(
                 title=f"District Profile: {d_name} ({d_code})",
@@ -1404,48 +1401,12 @@ class ViewSpecBuilder:
                 if isinstance(data, dict)
                 else []
             )
-            rows = [
-                {
-                    "Source": s.get("source_table", "text"),
-                    "Title": s.get("title", ""),
-                    "Snippet": s.get("snippet", ""),
-                    "District": s.get("district_code") or "Statewide",
-                    "Date": str(s.get("date", ""))[:10],
-                }
-                for s in snippets
-            ]
-            tbl_spec = DataTableSpec(
-                columns=["Source", "Title", "Snippet", "District", "Date"],
-                rows=rows,
-                caption="Ranked text and media snippets matching query.",
-            )
-            source_counts: Dict[str, int] = {}
-            for s in snippets:
-                src = str(s.get("source_table", "text"))
-                source_counts[src] = source_counts.get(src, 0) + 1
-            comps: List[AnyComponentSpec] = [
-                HeadingSpec(level=2, text="Text & Media Search Results"),
-                CalloutSpec(type="info", message=f"Found {len(snippets)} relevant excerpts across media, clippings, claims, and reports."),
-            ]
-            if source_counts:
-                comps.append(
-                    _build_categorical_chart(
-                        "bar",
-                        "Matched Excerpts by Source",
-                        "source",
-                        "count",
-                        [{"source": k, "count": v} for k, v in source_counts.items()],
-                        f"Distribution of {len(snippets)} search hits by source dataset.",
-                        tbl_spec,
-                    )
-                )
-            comps.append(tbl_spec)
             return ViewSpec(
                 title=f"Text & Media Intelligence: {str(data.get('query', ''))[:40]}",
                 as_of=as_of,
                 source_status=status,
                 fallback=fallback,
-                components=comps,
+                components=search_components(snippets, language),
             )
 
         # Default fallback view for any other tool

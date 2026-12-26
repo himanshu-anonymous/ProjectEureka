@@ -19,7 +19,7 @@ from eureka.copilot.hybrid_retriever import (
 from eureka.copilot.tools import COPILOT_TOOLS_MAP, CopilotPrincipal, extract_districts_from_query
 from eureka.core.database import sync_db_context
 from eureka.core.reference_data import DISTRICTS
-from eureka.models.enums import CanonicalEventStatus, VerificationStatus
+from eureka.models.enums import CanonicalEventStatus, UserRole, VerificationStatus
 from eureka.models.orm import MAHASAMVAD_BINDING, CanonicalEvent, EventSourceLink, NormalizedRecord, RawEvent
 
 logger = logging.getLogger("eureka.copilot.records")
@@ -30,6 +30,8 @@ DEFAULT_DAYS = 365
 MAX_DAILY_DAYS = 45
 MAX_MONTHLY_DAYS = 3 * 366
 LISTED = 10
+# The portal has no category for these, so their news is filed as statewide.
+NOT_FILED = {"MH-01", "MH-02"}
 
 _RECORD_WORDS = re.compile(
     r"\b(?:news|(?:press )?releases?|announcements?|announced|events?|happen(?:ed|ing|s)?|headlines?|updates?)\b"
@@ -45,6 +47,7 @@ _BY_DISTRICT = re.compile(
 )
 _HEATMAP = re.compile(r"\bheat ?map\b|हीटमॅप|हीटमैप")
 _OVER_TIME = re.compile(r"\b(?:trend|over time|per month|by month|monthly|daily|per day|timeline)\b|कल|महिन्यानुसार|दरमहा|रुझान|मासिक")
+_COUNTS = re.compile(r"\b(?:how many|number of|counts?|total)\b|किती|संख्या|एकूण|कितने|कितनी|कुल")
 _ALL_TIME = re.compile(r"\b(?:all time|ever|since the beginning|so far)\b|आतापर्यंत|अब तक")
 _LAST = re.compile(
     r"\b(?:last|past|previous)\s+(?P<n>\d{1,3})?\s*(?P<unit>day|week|month|year)s?\b"
@@ -74,7 +77,9 @@ _NOT_A_TOPIC = re.compile(_WORD.format(
     r"by|each|every|all|across|most|top|which|what|where|when|how|chart|graph|plot|map|heat|heatmap|table|list|bar|pie|line|donut|"
     r"trend|timeline|over|show|give|tell|about|regarding|related|records?|data|issued|published|dgipr|mahasamvad|did|has|have|"
     r"had|was|were|been|there|any|and|with|from|between|please|me|best|worst|better|good|bad|highest|lowest|least|fewest|compare|"
-    r"comparison|versus|vs|सर्वोत्तम|सर्वाधिक|सर्वात|तुलना|चांगल\S*|सबसे|अच्छा|अच्छी|ज्यादा|अधिक|"
+    r"comparison|versus|vs|hot|breaking|trending|current|currently|happening|major|important|big|reasons?|causes?|why|its|it|are|is|"
+    r"mumbai|suburban|मुंबई\S*|उपनगर\S*|सध्या\S*|वर्तमान|मौजूदा|प्रमुख|ठळक|महत्त्वाच\S*|ब्रेकिंग|कारण\S*|वजह|क्यों|"
+    r"सर्वोत्तम|सर्वाधिक|सर्वात|तुलना|चांगल\S*|सबसे|अच्छा|अच्छी|ज्यादा|अधिक|"
     r"जिल्ह\S*|जिल\S*|महाराष्ट्र\S*|राज्य\S*|शासकीय|सरकारी|अधिकृत|ताज्या|ताजी|ताज़ा|नवीन|नवीनतम|किती|कितने|कितनी|संख्या|एकूण|कुल|"
     r"दाखवा|दिखाओ|दिखाएं|दाखव|सांगा|बताओ|बताएं|काय|क्या|कोणत्या|किस|आज|काल|गेल्या|मागील|मागच्या|पिछले|दिवस\S*|दिन\S*|"
     r"महिन\S*|महीन\S*|आठवड\S*|हफ्त\S*|वर्ष\S*|साल|नकाशा|नक्शा|हीटमॅप|हीटमैप|चार्ट|तक्ता|यादी|आलेख|मधील|मध्ये|बद्दल|विषयी|संबंधित|के|की|का|में|से|"
@@ -327,16 +332,38 @@ def _newest(session: Any, ids: Sequence[Any]) -> List[Dict[str, Any]]:
     ]
 
 
+def wants_chart(query: str, args: RecordsOverviewArgs) -> bool:
+    """Counts, comparisons and trends need a chart. A plain request for news is answered with the news."""
+    lowered = query.lower()
+    return args.view != "auto" or len(args.district_codes) > 1 or any(
+        pattern.search(lowered) for pattern in (_BY_DISTRICT, _HEATMAP, _OVER_TIME, _COUNTS)
+    )
+
+
 def records_for_question(query: str, principal: CopilotPrincipal) -> Optional[Tuple[RecordsOverviewArgs, Dict[str, Any]]]:
     """The releases that answer a question, or None when none do and another tool should try."""
+    from eureka.copilot.news import latest_news
     from eureka.copilot.policy_guardrail import drop_out_of_scope_excerpts
 
     args = args_for_question(query, principal)
     result = tool_records_overview(principal, args)
     if result.get("error") == "DATA_UNAVAILABLE":
         return None
-    if "error" not in result and not result["data"]["total"] and (args.query or not result["data"]["loaded"]):
+    if "error" in result:
+        return args, result
+    if not result["data"]["total"] and principal.role == UserRole.DG_STATE_ADMIN and NOT_FILED.issuperset(args.district_codes or ["-"]):
+        # Mumbai releases are filed as statewide, so they are found by name.
+        named = args.model_copy(update={"district_codes": [], "query": f"{args.query} मुंबई".strip()})
+        mentions = tool_records_overview(principal, named)
+        if (mentions.get("data") or {}).get("total"):
+            result = mentions
+            result["data"]["mentions"] = args.district_codes
+            result["data"]["topic"] = args.query
+    result["list_only"] = not wants_chart(query, args)
+    news = latest_news(principal, args.district_codes, args.query, args.start, args.end) if result["list_only"] else []
+    if not news and not result["data"]["total"] and (args.query or not result["data"]["loaded"]):
         return None
+    result["data"]["news"] = news
     return args, drop_out_of_scope_excerpts(result, principal)
 
 
@@ -364,6 +391,7 @@ def add_records_when_unscored(
     if (found.get("data") or {}).get("total"):
         from eureka.copilot.policy_guardrail import drop_out_of_scope_excerpts
 
+        found["list_only"] = not wants_chart(query, args) and args.group == "time"
         found["asked_score"] = bool(_SCORE_WORDS.search(query.lower()))
         found["data"]["unmatched"] = unmatched
         result["records"] = drop_out_of_scope_excerpts(found, principal)

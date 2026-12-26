@@ -151,7 +151,7 @@ export const Heatmap: React.FC<{
 
 export const RecordList: React.FC<{
   title: string;
-  items: Array<{ title: string; date: string; place: string; url?: string | null }>;
+  items: Array<{ title: string; date: string; place: string; url?: string | null; note?: string | null; detail?: string | null }>;
 }> = ({ title, items }) => (
   <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm my-2">
     <h4 className="text-xs font-bold text-slate-800 border-b border-slate-100 pb-2 mb-2">{title}</h4>
@@ -159,7 +159,8 @@ export const RecordList: React.FC<{
       {items.map((item, index) => (
         <li key={`${item.url ?? item.title}-${index}`} className="pl-3 text-xs">
           <div className="text-[10px] text-slate-500">
-            {item.date} · {item.place}
+            {[item.date, item.place].filter(Boolean).join(' · ')}
+            {item.note && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-900">{item.note}</span>}
           </div>
           {item.url?.startsWith('https://') ? (
             <a
@@ -174,6 +175,7 @@ export const RecordList: React.FC<{
           ) : (
             <span className="font-medium text-slate-800">{item.title}</span>
           )}
+          {item.detail && <p className="mt-0.5 text-slate-600 line-clamp-3">{item.detail}</p>}
         </li>
       ))}
     </ol>

@@ -333,6 +333,31 @@ export const Sidebar: React.FC = () => {
                 )}
               </Link>
 
+              {/* TAB: Verification Desk */}
+              <Link
+                href="/verification"
+                onClick={() => setMobileMenuOpen(false)}
+                title={sidebarCollapsed && !mobileMenuOpen ? (language === 'mr' ? 'पुरावा पडताळणी कक्ष' : 'Verification Desk') : undefined}
+                className={`w-full flex items-center overflow-hidden ${
+                  sidebarCollapsed && !mobileMenuOpen ? 'justify-center p-2' : 'gap-2.5 px-3 py-2'
+                } text-xs transition-all ${
+                  pathname === '/verification'
+                    ? 'bg-amber-500/10 text-amber-400 border-l-2 border-amber-500 font-semibold rounded-r-lg shadow-xs'
+                    : 'text-slate-300 hover:bg-slate-800/60 hover:text-white rounded-lg'
+                }`}
+              >
+                <div className="w-5 h-5 flex items-center justify-center shrink-0">
+                  <ShieldCheckIcon
+                    className={`w-5 h-5 ${pathname === '/verification' ? 'text-emerald-400' : 'text-slate-400'}`}
+                  />
+                </div>
+                {(!sidebarCollapsed || mobileMenuOpen) && (
+                  <div className="flex items-center justify-between flex-1 truncate">
+                    <span className="truncate">{language === 'mr' ? 'पुरावा पडताळणी कक्ष' : 'Verification Desk'}</span>
+                  </div>
+                )}
+              </Link>
+
               {/* TAB: Media Sentiment & Narrative Radar */}
               <Link
                 href="/media-intelligence"

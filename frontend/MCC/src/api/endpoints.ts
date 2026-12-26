@@ -97,6 +97,112 @@ export function getDistrictReleases(code: string, signal?: AbortSignal): Promise
   return apiRequest<DistrictReleasesResponse>(`/api/v1/districts/${code}/releases`, { signal });
 }
 
+// ===== Verification desk =====
+
+export type VerificationStatus = 'UNVERIFIED' | 'VERIFIED' | 'DISPUTED';
+
+export interface VerificationRights {
+  can_verify: boolean;
+  can_manage: boolean;
+  proof_kinds: Record<string, string[]>;
+}
+
+export interface VerificationItem {
+  id: string;
+  title: string;
+  summary: string;
+  district_code: string | null;
+  verification_status: VerificationStatus;
+  published_at: string;
+  outlet: string | null;
+  source_url: string | null;
+  has_open_case?: boolean;
+}
+
+export interface VerificationProof {
+  id: string;
+  kind: string;
+  title: string | null;
+  issuer: string | null;
+  reference: string | null;
+  issued_on: string | null;
+  url: string | null;
+  quote: string;
+  mime_type: string | null;
+  size_bytes: number | null;
+  added_by: string;
+}
+
+export interface VerificationCase {
+  id: string;
+  decision: VerificationStatus;
+  reason: string;
+  state: 'open' | 'published' | 'withdrawn';
+  previous_verification: VerificationStatus;
+  opened_by: string;
+  opened_at: string;
+  checks: Array<{ code: string; result: 'pass' | 'warn' | 'fail'; message: string; proof_id: string | null }> | null;
+  closed_by: string | null;
+  closed_at: string | null;
+  proofs: VerificationProof[];
+}
+
+const VERIFICATION = '/api/v1/verification';
+/** A recheck opens the linked pages, which can be slow. */
+const RECHECK_TIMEOUT_MS = 90_000;
+
+export function getVerificationRights(signal?: AbortSignal): Promise<VerificationRights> {
+  return apiRequest(`${VERIFICATION}/me`, { signal });
+}
+
+export function getVerificationItems(state: VerificationStatus, q: string, signal?: AbortSignal): Promise<VerificationItem[]> {
+  return apiRequest(`${VERIFICATION}/events`, { query: { state, q }, signal });
+}
+
+export function getVerificationHistory(id: string, signal?: AbortSignal): Promise<{ event: VerificationItem; cases: VerificationCase[] }> {
+  return apiRequest(`${VERIFICATION}/events/${id}`, { signal });
+}
+
+export function openVerificationCase(id: string, decision: VerificationStatus, reason: string): Promise<VerificationCase> {
+  return apiRequest(`${VERIFICATION}/events/${id}/cases`, { method: 'POST', body: { decision, reason } });
+}
+
+export function addVerificationProof(caseId: string, form: FormData): Promise<VerificationCase> {
+  return apiRequest(`${VERIFICATION}/cases/${caseId}/proofs`, { method: 'POST', body: form, timeoutMs: RECHECK_TIMEOUT_MS });
+}
+
+export function removeVerificationProof(caseId: string, proofId: string): Promise<VerificationCase> {
+  return apiRequest(`${VERIFICATION}/cases/${caseId}/proofs/${proofId}`, { method: 'DELETE' });
+}
+
+export function verificationProofUrl(caseId: string, proofId: string): string {
+  return `${VERIFICATION}/cases/${caseId}/proofs/${proofId}/file`;
+}
+
+export function recheckVerificationCase(caseId: string): Promise<VerificationCase> {
+  return apiRequest(`${VERIFICATION}/cases/${caseId}/recheck`, { method: 'POST', timeoutMs: RECHECK_TIMEOUT_MS });
+}
+
+export function publishVerificationCase(caseId: string, warningsChecked: boolean): Promise<VerificationCase> {
+  return apiRequest(`${VERIFICATION}/cases/${caseId}/publish`, { method: 'POST', body: { warnings_checked: warningsChecked } });
+}
+
+export function withdrawVerificationCase(caseId: string): Promise<VerificationCase> {
+  return apiRequest(`${VERIFICATION}/cases/${caseId}/withdraw`, { method: 'POST' });
+}
+
+export function getVerificationOfficers(signal?: AbortSignal): Promise<Array<{ username: string; granted_by: string }>> {
+  return apiRequest(`${VERIFICATION}/officers`, { signal });
+}
+
+export function addVerificationOfficer(username: string): Promise<{ username: string }> {
+  return apiRequest(`${VERIFICATION}/officers`, { method: 'POST', body: { username } });
+}
+
+export function removeVerificationOfficer(username: string): Promise<void> {
+  return apiRequest(`${VERIFICATION}/officers/${encodeURIComponent(username)}`, { method: 'DELETE' });
+}
+
 // ===== Crisis & OCR =====
 
 export function getIncidents(params: {

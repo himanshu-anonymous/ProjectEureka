@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from eureka.api.auth import TokenData, get_current_user, require_roles
 from eureka.core.database import sync_db_context
 from eureka.core.division_scope import resolve_division_district_codes
-from eureka.core.reference_data import DISTRICTS, VALID_DISTRICT_CODES
+from eureka.core.reference_data import CODE_OF_PLACE, VALID_DISTRICT_CODES, stored_places
 from eureka.models.enums import AggregateType, CanonicalEventStatus, OutboxEventStatus, UserRole, VerificationStatus
 from eureka.models.orm import (
     CanonicalEvent, EventSourceLink, HumanReviewAction, NormalizedRecord, OutboxEvent, RawEvent, VerificationCase,
@@ -27,7 +27,6 @@ router = APIRouter(prefix="/api/v1/verification", tags=["Verification Desk"])
 
 MAX_PROOFS = 10
 RECHECK_VALID = timedelta(hours=24)
-_CODES_BY_NAME = {name.lower(): code for code, _division, name, _name_mr, _former in DISTRICTS}
 
 
 class OfficerRequest(BaseModel):
@@ -70,9 +69,7 @@ def _area(user: TokenData) -> Optional[List[str]]:
     if user.role == UserRole.DG_STATE_ADMIN:
         return None
     codes = set(resolve_division_district_codes(user.division)) if user.role == UserRole.DIVISION_HEAD else {user.district_code}
-    codes &= set(VALID_DISTRICT_CODES)
-    # Collected news sometimes holds a district's name instead of its code.
-    return [*codes, *(name for _code, _division, name, _mr, _former in DISTRICTS if _code in codes)]
+    return stored_places(codes & set(VALID_DISTRICT_CODES))
 
 
 def _get_event(session: Any, event_id: uuid.UUID, user: TokenData, lock: bool = False) -> CanonicalEvent:
@@ -95,9 +92,8 @@ def _sources(session: Any, event_ids: List[uuid.UUID]) -> Dict[uuid.UUID, Dict[s
 
 def _event_json(event: CanonicalEvent, source: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     source = source or {}
-    code = event.district_code if event.district_code in VALID_DISTRICT_CODES else _CODES_BY_NAME.get((event.district_code or "").lower())
     return {
-        "id": str(event.id), "title": event.title, "summary": event.summary[:600], "district_code": code,
+        "id": str(event.id), "title": event.title, "summary": event.summary[:600], "district_code": CODE_OF_PLACE.get(event.district_code),
         "verification_status": _value(event.verification_status), "status": _value(event.status),
         "published_at": _aware(event.first_detected_at).isoformat(), "outlet": source.get("outlet"), "source_url": source.get("url"),
     }

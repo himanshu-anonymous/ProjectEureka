@@ -971,8 +971,21 @@ COPILOT_TOOLS_MAP = {
 
 
 def get_copilot_function_declarations() -> List[Dict[str, Any]]:
-    """Return OpenAPI function calling specifications for the 17 governed tools."""
+    """Return OpenAPI function calling specifications for the 18 governed tools."""
     return [
+        {
+            "name": "sentiment_overview",
+            "description": "Count collected news headlines by tone and list the headlines behind it. Use for public mood and its reasons.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Topic words, or empty for all news"},
+                    "district_codes": {"type": "array", "items": {"type": "string"}, "description": "District codes such as MH-03, or empty for all"},
+                    "start": {"type": "string", "description": "First day, YYYY-MM-DD"},
+                    "end": {"type": "string", "description": "Last day, YYYY-MM-DD"},
+                },
+            },
+        },
         {
             "name": "records_overview",
             "description": "Count and list DGIPR's official releases by district, date and topic. Use for news, events and announcements, not scores.",

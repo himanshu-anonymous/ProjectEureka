@@ -288,7 +288,9 @@ def tool_search_media_and_text(
 
     # Deduplicate and cap at limit
     limit = min(max(args.limit or 10, 1), 25)
-    selected = candidate_snippets[:limit]
+    from eureka.copilot.news import mark_samples
+
+    selected = mark_samples(candidate_snippets[:limit])
 
     # Assign stable snippet IDs and evidence tags
     for i, snip in enumerate(selected, 1):

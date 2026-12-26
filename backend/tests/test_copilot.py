@@ -467,9 +467,10 @@ def test_viewspec_builder_and_fallback():
 # ============================================================================
 
 def test_all_10_tools_declared_and_mapped():
-    """Verify all 17 governed read-only tools are present in catalog and declarations."""
+    """Verify all 18 governed read-only tools are present in catalog and declarations."""
     expected_tools = {
         "records_overview",
+        "sentiment_overview",
         "league_table",
         "district_profile",
         "pillar_breakdown",

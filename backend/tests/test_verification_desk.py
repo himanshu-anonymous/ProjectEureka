@@ -231,3 +231,17 @@ def test_the_old_review_route_cannot_change_verification():
         asyncio.run(conclusions.execute_review_action(uuid.uuid4(), body, database, TokenData(username="dg", role=UserRole.DG_STATE_ADMIN)))
     assert refused.value.status_code == 409
     assert event.status == CanonicalEventStatus.PENDING_REVIEW
+
+
+def test_text_of_an_official_paper_is_read(desk):
+    page = f"BT /F1 12 Tf 20 100 Td ({QUOTE}) Tj ET".encode()
+    paper = (
+        b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+        b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n"
+        b"4 0 obj<</Length " + str(len(page)).encode() + b">>stream\n" + page + b"\nendstream endobj\n"
+        b"5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF"
+    )
+    case = open_case(desk)
+    added = call(desk, "POST", f"{case}/proofs", data={**LETTER, "kind": "document"}, files={"file": ("order.pdf", paper)})
+    assert added.status_code == 201, added.text
+    assert set(results(call(desk, "POST", f"{case}/recheck").json()).values()) == {"pass"}

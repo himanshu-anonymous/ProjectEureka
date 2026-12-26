@@ -154,12 +154,13 @@ export async function apiRequestRaw(
   options: ApiRequestOptions = {}
 ): Promise<Response> {
   const method = options.method ?? 'GET';
-  const hasJsonBody = options.body !== undefined && typeof options.body !== 'string';
+  const isForm = options.body instanceof FormData;
+  const hasJsonBody = options.body !== undefined && typeof options.body !== 'string' && !isForm;
   const body =
     options.body === undefined
       ? undefined
-      : typeof options.body === 'string'
-      ? options.body
+      : typeof options.body === 'string' || isForm
+      ? (options.body as BodyInit)
       : JSON.stringify(options.body);
   // Credentials and officer sessions belong only to the local Next.js proxy.
   const localOnly = path.startsWith('/api/auth/') || path.startsWith('/api/v1/auth/') ||

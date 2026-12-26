@@ -114,6 +114,15 @@ _DIV_CODE_NAMES: Dict[str, str] = {
 }
 
 
+def _add_headlines(pack: EvidencePack, headlines: List[Dict[str, Any]], as_of: str, source_status: str) -> None:
+    for item in headlines:
+        pack.add_item(
+            entity=f"Collected news, {item['date']}, {item['district_code'] or 'Statewide'}", metric="title", value=item["title"],
+            source_table="canonical_events", source_id=item["source_id"], as_of=as_of,
+            source_status=source_status if item["verified"] else "unverified", source_url=item["source_url"],
+        )
+
+
 def build_evidence_pack_from_tool_data(
     tool_name: str,
     tool_data: Dict[str, Any],
@@ -180,6 +189,16 @@ def build_evidence_pack_from_tool_data(
                 source_status=source_status,
                 source_url=hit["source_url"],
             )
+
+        _add_headlines(pack, data.get("news") or [], as_of, source_status)
+
+    elif tool_name == "sentiment_overview":
+        for tone, count in data["counts"].items():
+            pack.add_item(
+                entity=f"Collected headlines, {data['start']} to {data['end']}", metric=f"{tone}_headlines", value=count,
+                source_table="canonical_events", source_id=f"tone:{tone}", as_of=as_of, source_status=source_status,
+            )
+        _add_headlines(pack, data["hits"], as_of, source_status)
 
     elif tool_name == "league_table":
         districts = data.get("districts", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])

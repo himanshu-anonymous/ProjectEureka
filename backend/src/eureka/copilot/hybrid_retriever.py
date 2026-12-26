@@ -1050,7 +1050,9 @@ def hybrid_retrieve(
     reranker_active = bool(rerank_out.get("reranker_used", False))
     dropped_below_min_score = 0
     selected: List[Dict[str, Any]] = []
-    for hit in rerank_out["results"]:
+    from eureka.copilot.news import mark_samples
+
+    for hit in mark_samples([dict(hit) for hit in rerank_out["results"]]):
         d_code = normalize_district_code(str(hit.get("district_code") or ""))
         statewide = allowed_districts is None and not hit.get("district_code")
         if not statewide and d_code not in effective_allowed_set:

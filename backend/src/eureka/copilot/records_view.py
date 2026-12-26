@@ -1,18 +1,21 @@
 """Turns official-release counts into charts chosen from the shape of the data."""
 
+import re
 from datetime import date
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Sequence
 
 from eureka.copilot.viewspec import (
     AnyComponentSpec, BarChartSpec, CalloutSpec, DataTableSpec, HeadingSpec, HeatmapSpec, KpiCardSpec, LineChartSpec,
-    MapViewSpec, PieChartSpec, RecordListSpec,
+    MapViewSpec, PieChartSpec, RecordListSpec, TextSpec,
 )
+from eureka.copilot.records import NAMES, NOT_FILED
 from eureka.core.reference_data import DISTRICTS
 
 MAX_SHARES = 5
 MAX_BARS = 10
-# The portal has no category for these, so their news is filed as statewide.
-NOT_FILED = {"MH-01", "MH-02"}
+# Fewer headlines than this say little about a district's mood.
+FEW_HEADLINES = 10
+MIN_CHARTED = 5
 
 _LABELS = {
     "en": {
@@ -26,6 +29,18 @@ _LABELS = {
         "total": "{total} official releases for {place}{topic}, {span}.", "topic": " about “{topic}”",
         "statewide_note": "{n} are statewide and name no single district.", "lead": "Most: {names}.", "peak": "Busiest: {period} ({count}).",
         "unscored": "No performance score yet, because no media records exist. Official releases are shown instead.",
+        "mention": "{total} official releases mention {place}{topic}, {span}.",
+        "news": "Collected news", "unverified": "Unverified", "sample": "Sample",
+        "news_only": "No official release was found for {place}{topic}. These are collected headlines.",
+        "tone_title": "Headlines by tone", "headlines": "Headlines", "tone_day": "Tone of headlines per day",
+        "negative": "Negative", "neutral": "Neutral", "positive": "Positive",
+        "tone": "{lead}: {n} of {total} news headlines for {place}{topic}, {span}. Negative {negative}, neutral {neutral}, positive {positive}.",
+        "lead_negative": "Mostly negative", "lead_neutral": "Mostly neutral", "lead_positive": "Mostly positive", "lead_mixed": "Mixed",
+        "few": "This is too few headlines to judge the public mood.",
+        "tagged": "A program tagged the tone and can be wrong. {unverified} of these headlines are unverified.",
+        "why_negative": "Behind the negative tone", "why_neutral": "Neutral headlines", "why_positive": "Behind the positive tone",
+        "no_tone": "No news you can see shows the public mood for {place}{topic}, {span}.",
+        "results": "What the records say", "only_samples": "Only sample events match. They are not real news.",
     },
     "mr": {
         "heading": "अधिकृत बातम्या", "releases": "बातम्या", "district": "जिल्हा", "period": "कालावधी", "date": "दिनांक",
@@ -38,6 +53,18 @@ _LABELS = {
         "total": "{place}{topic}, {span}: {total} अधिकृत बातम्या.", "topic": " – “{topic}”",
         "statewide_note": "त्यांपैकी {n} राज्यस्तरीय आहेत.", "lead": "सर्वाधिक: {names}.", "peak": "सर्वाधिक बातम्यांचा कालावधी: {period} ({count}).",
         "unscored": "माध्यम नोंदी नसल्यामुळे गुणांकन उपलब्ध नाही. त्याऐवजी अधिकृत बातम्या दाखवल्या आहेत.",
+        "mention": "{place}{topic}, {span}: {total} अधिकृत बातम्यांमध्ये उल्लेख.",
+        "news": "संकलित बातम्या", "unverified": "अपडताळलेली", "sample": "नमुना",
+        "news_only": "{place}{topic}: अधिकृत बातमी आढळली नाही. या संकलित बातम्या आहेत.",
+        "tone_title": "बातम्यांचा सूर", "headlines": "बातम्या", "tone_day": "दररोजच्या बातम्यांचा सूर",
+        "negative": "नकारात्मक", "neutral": "तटस्थ", "positive": "सकारात्मक",
+        "tone": "{lead}: {place}{topic}, {span} मधील {total} पैकी {n} बातम्या. नकारात्मक {negative}, तटस्थ {neutral}, सकारात्मक {positive}.",
+        "lead_negative": "बहुतांश नकारात्मक", "lead_neutral": "बहुतांश तटस्थ", "lead_positive": "बहुतांश सकारात्मक", "lead_mixed": "संमिश्र",
+        "few": "जनभावना ठरवण्यासाठी या बातम्या खूप कमी आहेत.",
+        "tagged": "सूर संगणक प्रणालीने ठरवला आहे आणि तो चुकू शकतो. यांपैकी {unverified} बातम्या अपडताळलेल्या आहेत.",
+        "why_negative": "नकारात्मक सुरामागील बातम्या", "why_neutral": "तटस्थ बातम्या", "why_positive": "सकारात्मक सुरामागील बातम्या",
+        "no_tone": "{place}{topic}, {span}: जनभावना दर्शवणारी बातमी उपलब्ध नाही.",
+        "results": "नोंदींनुसार माहिती", "only_samples": "फक्त नमुना घटना जुळतात. त्या खऱ्या बातम्या नाहीत.",
     },
     "hi": {
         "heading": "आधिकारिक समाचार", "releases": "समाचार", "district": "ज़िला", "period": "अवधि", "date": "दिनांक",
@@ -50,6 +77,18 @@ _LABELS = {
         "total": "{place}{topic}, {span}: {total} आधिकारिक समाचार।", "topic": " – “{topic}”",
         "statewide_note": "इनमें से {n} राज्यस्तरीय हैं।", "lead": "सबसे अधिक: {names}।", "peak": "सबसे व्यस्त अवधि: {period} ({count})।",
         "unscored": "मीडिया रिकॉर्ड न होने के कारण स्कोर उपलब्ध नहीं है। इसके बजाय आधिकारिक समाचार दिखाए गए हैं।",
+        "mention": "{place}{topic}, {span}: {total} आधिकारिक समाचारों में उल्लेख।",
+        "news": "एकत्रित समाचार", "unverified": "असत्यापित", "sample": "नमूना",
+        "news_only": "{place}{topic}: कोई आधिकारिक समाचार नहीं मिला। ये एकत्रित समाचार हैं।",
+        "tone_title": "समाचारों का रुख", "headlines": "समाचार", "tone_day": "प्रतिदिन समाचारों का रुख",
+        "negative": "नकारात्मक", "neutral": "तटस्थ", "positive": "सकारात्मक",
+        "tone": "{lead}: {place}{topic}, {span} के {total} में से {n} समाचार। नकारात्मक {negative}, तटस्थ {neutral}, सकारात्मक {positive}।",
+        "lead_negative": "अधिकतर नकारात्मक", "lead_neutral": "अधिकतर तटस्थ", "lead_positive": "अधिकतर सकारात्मक", "lead_mixed": "मिला-जुला",
+        "few": "जनभावना बताने के लिए ये समाचार बहुत कम हैं।",
+        "tagged": "रुख एक प्रोग्राम ने तय किया है और गलत हो सकता है। इनमें से {unverified} समाचार असत्यापित हैं।",
+        "why_negative": "नकारात्मक रुख के पीछे", "why_neutral": "तटस्थ समाचार", "why_positive": "सकारात्मक रुख के पीछे",
+        "no_tone": "{place}{topic}, {span}: जनभावना दिखाने वाला कोई समाचार उपलब्ध नहीं है।",
+        "results": "रिकॉर्ड के अनुसार", "only_samples": "केवल नमूना घटनाएँ मिलीं। वे असली समाचार नहीं हैं।",
     },
 }
 
@@ -66,7 +105,13 @@ def _day(value: str) -> str:
     return date.fromisoformat(value).strftime("%d-%m-%Y")
 
 
+def _district_names(codes: Sequence[str], language: str) -> str:
+    return ", ".join(NAMES[code][1 if language in ("mr", "hi") else 0] for code in codes)
+
+
 def records_place(data: Dict[str, Any], language: str = "en") -> str:
+    if data.get("mentions"):
+        return _district_names(data["mentions"], language)
     names = {entry["district_code"]: _name(entry, language) for entry in data["by_district"]}
     if not data["district_codes"]:
         if len(names) == 1:
@@ -75,7 +120,7 @@ def records_place(data: Dict[str, Any], language: str = "en") -> str:
     return ", ".join(names[code] for code in data["district_codes"])
 
 
-def records_summary(data: Dict[str, Any], language: str = "en") -> str:
+def records_summary(data: Dict[str, Any], language: str = "en", list_only: bool = False) -> str:
     """The main finding in one or two sentences, using only counted figures."""
     labels = _labels(language)
     values = {
@@ -83,6 +128,10 @@ def records_summary(data: Dict[str, Any], language: str = "en") -> str:
         "topic": labels["topic"].format(topic=data["topic"]) if data["topic"] else "",
         "span": f"{_day(data['start'])} – {_day(data['end'])}",
     }
+    if data.get("mentions"):
+        return labels["mention"].format(**values)
+    if not data["total"] and data.get("news"):
+        return labels["news_only"].format(**values)
     if not data["total"]:
         filed = not NOT_FILED.intersection(data["district_codes"])
         return labels["none"].format(**values) + ("" if filed else f" {labels['not_filed']}")
@@ -92,16 +141,17 @@ def records_summary(data: Dict[str, Any], language: str = "en") -> str:
         parts.append(labels["lead"].format(names=", ".join(f"{_name(entry, language)} ({entry['count']})" for entry in leaders)))
     if data["statewide"]:
         parts.append(labels["statewide_note"].format(n=data["statewide"]))
-    if data["group"] == "time" and len(data["by_period"]) > 1:
+    if data["group"] == "time" and len(data["by_period"]) > 1 and not list_only:
         parts.append(labels["peak"].format(**max(data["by_period"], key=lambda point: point["count"])))
     return " ".join(parts)
 
 
 def records_components(result: Dict[str, Any], language: str = "en") -> List[AnyComponentSpec]:
     data, view, labels = result["data"], result.get("view") or "auto", _labels(language)
-    summary = records_summary(data, language)
+    summary = records_summary(data, language, bool(result.get("list_only")))
+    news = [news_list(labels["news"], data["news"], language)] if data.get("news") else []
     if not data["total"]:
-        return [CalloutSpec(type="warning", message=summary)]
+        return [CalloutSpec(type="info" if news else "warning", message=summary), *news]
 
     places = [
         {"district_code": entry["district_code"], "name": _name(entry, language), "value": entry["count"]}
@@ -131,7 +181,9 @@ def records_components(result: Dict[str, Any], language: str = "en") -> List[Any
 
     charts: List[AnyComponentSpec] = []
     compared = 1 < len(places) <= MAX_SHARES
-    if view == "table":
+    if result.get("list_only"):
+        charts = []
+    elif view == "table":
         charts = [place_table if data["group"] == "district" else period_table]
     elif data["group"] == "heatmap" and found:
         rows = [(place["name"], cells) for place, cells in zip(places, data["cells"]) if any(cells)]
@@ -187,7 +239,85 @@ def records_components(result: Dict[str, Any], language: str = "en") -> List[Any
             for hit in data["hits"]
         ],
     )
-    return [CalloutSpec(type="info", message=summary), *charts, *([listed] if listed.items else [])]
+    return [CalloutSpec(type="info", message=summary), *charts, *([listed] if listed.items else []), *news]
+
+
+def news_list(title: str, items: Sequence[Dict[str, Any]], language: str = "en") -> RecordListSpec:
+    """Collected headlines, each marked when nobody has verified it or when it is only a sample."""
+    labels = _labels(language)
+    return RecordListSpec(title=title, items=[
+        {
+            "title": item["title"], "date": _day(item["date"]), "url": item.get("source_url"),
+            "place": " · ".join(filter(None, (
+                _district_names([item["district_code"]], language) if item.get("district_code") in NAMES else labels["statewide"],
+                item.get("outlet"),
+            ))),
+            "note": labels["sample"] if item.get("sample") else None if item.get("verified", True) else labels["unverified"],
+        }
+        for item in items
+    ])
+
+
+def tone_components(result: Dict[str, Any], language: str = "en") -> List[AnyComponentSpec]:
+    """The mood in one line, a chart when there is enough to draw, then the headlines behind it."""
+    data, labels = result["data"], _labels(language)
+    values = {
+        "place": _district_names(data["district_codes"], language) or labels["area" if data["area"] else "maharashtra"],
+        "topic": labels["topic"].format(topic=data["topic"]) if data["topic"] else "",
+        "span": f"{_day(data['start'])} – {_day(data['end'])}", "total": data["total"], **data["counts"],
+    }
+    if not data["total"]:
+        releases = result.get("records")
+        return [CalloutSpec(type="warning", message=labels["no_tone"].format(**values)), *(records_components(releases, language) if releases else [])]
+
+    ranked = sorted(data["counts"], key=data["counts"].get, reverse=True)
+    mixed = data["counts"][ranked[0]] * 2 <= data["total"]
+    summary = labels["tone"].format(lead=labels["lead_mixed" if mixed else f"lead_{ranked[0]}"], n=data["counts"][ranked[0]], **values)
+    notes = ([labels["few"]] if data["total"] < FEW_HEADLINES else []) + [labels["tagged"].format(unverified=data["unverified"])]
+    rows = [{"tone": labels[tone], labels["headlines"]: data["counts"][tone]} for tone in ("negative", "neutral", "positive")]
+    table = DataTableSpec(columns=["tone", labels["headlines"]], rows=rows, caption=labels["tone_title"])
+    charts: List[AnyComponentSpec] = []
+    view = result.get("view")
+    if view == "table":
+        charts = [table]
+    elif view == "line" and len(data["by_day"]) > 1:
+        tones = [labels[tone] for tone in ("negative", "neutral", "positive")]
+        daily = [{"day": point["day"], **{labels[tone]: point[tone] for tone in ("negative", "neutral", "positive")}} for point in data["by_day"]]
+        charts = [LineChartSpec(
+            title=labels["tone_day"], x_key="day", y_key=tones[0], series_keys=tones, data=daily, text_summary=summary,
+            table_alternative=DataTableSpec(columns=["day", *tones], rows=daily, caption=labels["tone_day"]),
+        )]
+    elif data["total"] >= MIN_CHARTED and view in ("pie", "donut"):
+        charts = [PieChartSpec(
+            title=labels["tone_title"], variant=view, categories=[row["tone"] for row in rows], values=[row[labels["headlines"]] for row in rows],
+            data=[{"name": row["tone"], "value": row[labels["headlines"]]} for row in rows], text_summary=summary, table_alternative=table,
+        )]
+    elif data["total"] >= MIN_CHARTED:
+        charts = [BarChartSpec(
+            title=labels["tone_title"], x_key="tone", y_key=labels["headlines"], data=rows, text_summary=summary, table_alternative=table,
+        )]
+    lists = [
+        news_list(labels[f"why_{tone}"], items, language)
+        for tone in ranked if tone != "neutral" or ranked[0] == "neutral"
+        if (items := [hit for hit in data["hits"] if hit["tone"] == tone])
+    ]
+    return [CalloutSpec(type="info", message=summary), *charts, *lists, TextSpec(content=" ".join(notes))]
+
+
+def search_components(hits: Sequence[Dict[str, Any]], language: str = "en") -> List[AnyComponentSpec]:
+    """Matching records as a readable list, with a plain warning when every match is a sample."""
+    labels = _labels(language)
+    items = [
+        {
+            "title": hit.get("title") or hit.get("snippet") or "", "detail": hit.get("snippet") if hit.get("title") else None,
+            "date": _day(str(hit["date"])[:10]) if re.match(r"\d{4}-\d{2}-\d{2}", str(hit.get("date") or "")) else "",
+            "place": _district_names([hit["district_code"]], language) if hit.get("district_code") in NAMES else labels["statewide"],
+            "url": hit.get("url") or hit.get("source_url"), "note": labels["sample"] if hit.get("sample") else None,
+        }
+        for hit in hits
+    ]
+    warning = [CalloutSpec(type="warning", message=labels["only_samples"])] if hits and all(hit.get("sample") for hit in hits) else []
+    return [*warning, RecordListSpec(title=labels["results"], items=items)]
 
 
 def records_heading(data: Dict[str, Any], language: str = "en") -> HeadingSpec:

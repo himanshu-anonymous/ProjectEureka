@@ -331,7 +331,7 @@ def _collect_viewspec_numbers(obj: Any, *, skip_keys: Set[str] = frozenset({"as_
     return nums
 
 
-_EXCERPT_LISTS = frozenset({"hits", "snippets", "topical_snippets", "driving_headlines"})
+_EXCERPT_LISTS = frozenset({"hits", "news", "snippets", "topical_snippets", "driving_headlines"})
 _HEADLINE_ROWS = frozenset({"daily_series", "peak_inflection_days"})
 _EXCERPT_FIELDS = ("district_code", "title", "snippet", "text", "top_headline")
 

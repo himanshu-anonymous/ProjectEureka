@@ -10,7 +10,7 @@ coincides with the codes used as examples in the existing docs.
 """
 
 import re
-from typing import Any, Dict, Sequence, Set
+from typing import Any, Dict, Iterable, List, Sequence, Set
 
 from eureka.core.exceptions import DataValidationError
 
@@ -803,6 +803,18 @@ REVENUE_DIVISIONS = {
 }
 
 VALID_DISTRICT_CODES = frozenset(d[0] for d in DISTRICTS)
+
+# Collected news sometimes holds a district's name, new or old, where its code belongs.
+CODE_OF_PLACE = {
+    **{place: code for code, _division, name, _name_mr, former in DISTRICTS for place in (code, name, former) if place},
+    "Mumbai": "MH-01",
+}
+
+
+def stored_places(codes: Iterable[str]) -> List[str]:
+    """Every value that may stand for these districts in a stored record."""
+    wanted = set(codes)
+    return [place for place, code in CODE_OF_PLACE.items() if code in wanted]
 
 # Lock reference baseline strictly to 36 administrative districts (MH-01 through MH-36)
 assert len(DISTRICTS) == EXPECTED_DISTRICT_COUNT, (

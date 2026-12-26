@@ -187,7 +187,6 @@ export const CopilotDrawer: React.FC = () => {
   const [inputQuery, setInputQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
-  const [expandedEvidenceIds, setExpandedEvidenceIds] = useState<Record<string, boolean>>({});
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([
     {
@@ -732,43 +731,11 @@ export const CopilotDrawer: React.FC = () => {
     }
 
     // Assistant response
+    const cited = new Set((msg.claims || []).flatMap((claim) => claim.evidence || []));
+    const listsRecords = msg.viewSpec?.components?.some((c: any) => c.component === 'RecordList');
+    const sources = msg.modelId && !listsRecords ? (msg.evidencePack?.items || []).filter((ev: any) => cited.has(ev.id)) : [];
     return (
       <div className="bg-white border border-slate-200 text-slate-800 text-xs p-4 rounded-2xl rounded-tl-none shadow-sm w-full space-y-3">
-        {/* Source and Status Badges */}
-        <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-          <div className="flex items-center gap-2">
-            {msg.sourceStatus && <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                msg.sourceStatus === 'live'
-                  ? 'bg-emerald-100 text-emerald-800'
-                  : 'bg-amber-100 text-amber-800'
-              }`}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  msg.sourceStatus === 'live' ? 'bg-emerald-600' : 'bg-amber-600'
-                }`}
-              />
-              {msg.sourceStatus} DATA
-            </span>}
-            {msg.fallback && (
-              <span className="bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded text-[10px] font-semibold">
-                Deterministic OpenUI
-              </span>
-            )}
-            {msg.engine === 'c1' && (
-              <span className="bg-purple-100 text-purple-800 border border-purple-200 px-1.5 py-0.5 rounded text-[10px] font-semibold">
-                Thesys C1 UI
-              </span>
-            )}
-          </div>
-          {msg.asOf && (
-            <span className="text-[10px] text-slate-400 font-mono">
-              as of {new Date(msg.asOf).toLocaleTimeString()}
-            </span>
-          )}
-        </div>
-
         {/* Explicit Fallback Warning Banner when running without live FastAPI telemetry */}
         {(msg.fallback || (msg.sourceStatus && msg.sourceStatus !== 'live')) && (
           <div
@@ -787,11 +754,9 @@ export const CopilotDrawer: React.FC = () => {
         {/* ViewSpec Render if available, plus verified evidence claims; else OpenUI Lang markup parser */}
         {(msg.viewSpec && msg.viewSpec.components) ? (
           <div className="space-y-3">
-            {/* Release counts already have their own summary and list, unless a model wrote one. */}
-            {msg.claims && msg.claims.length > 0 && !msg.abstained &&
-              (msg.modelId || !msg.viewSpec.components.some((c: any) => c.component === 'RecordList')) && (
-              <div className="rounded-lg border border-blue-200/80 bg-blue-50/50 p-3 space-y-1 text-xs text-slate-800">
-                <div className="text-[11px] font-bold text-blue-900">Verified Governance Findings</div>
+            {/* Counted answers state their own finding, so claims show only when a model wrote them. */}
+            {msg.modelId && msg.claims && msg.claims.length > 0 && !msg.abstained && (
+              <div className="text-xs text-slate-800">
                 <ul className="list-disc list-inside space-y-1">
                   {msg.claims.slice(0, 6).map((cl, cIdx) => {
                     const hasInlineCite = /\[E\d+\]/.test(cl.text || '');
@@ -826,105 +791,22 @@ export const CopilotDrawer: React.FC = () => {
           </div>
         )}
 
-        {/* "How I answered" Panel */}
-        {(msg.evidencePack || (msg.toolCalls && msg.toolCalls.length > 0) || msg.modelId) && (
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 text-xs">
-            <div className="flex items-center justify-between font-semibold text-slate-800">
-              <span className="flex items-center gap-1.5 text-[11px] text-slate-700">
-                <MaterialIcon name="info" size="xs" className="text-amber-600" />
-                How I answered:
-              </span>
-              {msg.confidence && (
-                <span
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                    msg.confidence === 'High'
-                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                      : msg.confidence === 'Medium'
-                      ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                      : 'bg-rose-100 text-rose-800 border border-rose-200'
-                  }`}
-                >
-                  {msg.confidence} Confidence
-                </span>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 pt-1 border-t border-slate-200/60">
-              <div>
-                <span className="text-slate-400 font-medium">Model: </span>
-                <span className="font-mono text-slate-800">{msg.modelId?.replace('models/', '') || (language === 'mr' ? 'डेटाबेस (AI शिवाय)' : 'Database, no AI model')}</span>
-              </div>
-              <div>
-                <span className="text-slate-400 font-medium">Timings: </span>
-                <span className="font-mono text-slate-800">
-                  {(() => {
-                    const ms = msg.timings?.total_ms ?? msg.timings?.total_latency_ms;
-                    if (!ms) return '< 1s';
-                    return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`;
-                  })()}
-                </span>
-              </div>
-            </div>
-
-            {/* Tools Called */}
-            {((msg.timings?.tools_executed && msg.timings.tools_executed.length > 0) || (msg.toolCalls && msg.toolCalls.length > 0)) && (
-              <div className="text-[11px]">
-                <span className="text-slate-400 font-medium">Tools Called: </span>
-                <div className="flex flex-wrap gap-1 mt-1">
-                  {Array.from(new Set([
-                    ...(msg.timings?.tools_executed || []),
-                    ...(msg.toolCalls?.map((t) => t.tool) || [])
-                  ])).map((tName, tIdx) => (
-                    <span key={tIdx} className="bg-white border border-slate-200 px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-700">
-                      {tName}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Evidence IDs (Cited first, collapsible when large) */}
-            {msg.evidencePack?.items && msg.evidencePack.items.length > 0 && (() => {
-              const allItems: any[] = msg.evidencePack.items;
-              const citedSet = new Set<string>();
-              (msg.claims || []).forEach((cl) => (cl.evidence || []).forEach((id) => citedSet.add(id)));
-              const citedItems = citedSet.size > 0 ? allItems.filter((ev) => citedSet.has(ev.id)) : allItems.slice(0, 8);
-              const showAll = !!expandedEvidenceIds[msg.id];
-              const displayedItems = showAll ? allItems : citedItems.slice(0, 10);
-              return (
-                <div className="text-[11px]">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-slate-400 font-medium">
-                      Evidence Grounding ({citedItems.length} cited of {allItems.length}):
-                    </span>
-                    {allItems.length > displayedItems.length || showAll ? (
-                      <button
-                        type="button"
-                        onClick={() => setExpandedEvidenceIds((prev) => ({ ...prev, [msg.id]: !showAll }))}
-                        className="text-[10px] font-semibold text-amber-700 hover:text-amber-900 cursor-pointer"
-                      >
-                        {showAll ? 'Show cited only' : `Show all ${allItems.length}`}
-                      </button>
-                    ) : null}
-                  </div>
-                  <div className="flex flex-wrap gap-1 mt-1">
-                    {displayedItems.map((ev: any) => (
-                      <button
-                        key={ev.id}
-                        type="button"
-                        onClick={() => handleEvidenceClick(ev, msg)}
-                        className="inline-flex items-center gap-1 bg-amber-50 border border-amber-300 hover:bg-amber-100 text-amber-900 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold cursor-pointer transition-colors"
-                        title={`Inspect ${ev.source_table} [${ev.id}]`}
-                      >
-                        <span>[{ev.id}]</span>
-                        <span className="text-slate-500 font-normal">{ev.source_table}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              );
-            })()}
-          </div>
+        {/* Lists already link each record to its source. */}
+        {sources.length > 0 && (
+          <details className="text-[11px] text-slate-600">
+            <summary className="cursor-pointer font-medium text-amber-700">
+              {language === 'mr' ? 'स्रोत' : 'Sources'} ({sources.length})
+            </summary>
+            <ul className="mt-1 space-y-1">
+              {sources.map((ev: any) => (
+                <li key={ev.id}>
+                  <button type="button" onClick={() => handleEvidenceClick(ev, msg)} className="text-left hover:text-amber-800 cursor-pointer">
+                    [{ev.id}] {ev.entity}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
 
         {/* Suggested Follow-up Questions */}
@@ -968,26 +850,6 @@ export const CopilotDrawer: React.FC = () => {
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            {msg.evidencePack?.items && msg.evidencePack.items.length > 0 && (
-              <button
-                onClick={() => setExplainedTool({ tool: 'Evidence Pack', data: msg.evidencePack })}
-                className="text-amber-700 hover:text-amber-900 font-medium flex items-center gap-1 cursor-pointer"
-              >
-                <MaterialIcon name="fact_check" size="xs" />
-                <span>Evidence Pack ({msg.evidencePack.items.length})</span>
-              </button>
-            )}
-            {msg.toolCalls && msg.toolCalls.length > 0 && (
-              <button
-                onClick={() => setExplainedTool({ tool: msg.toolCalls![0].tool, data: msg.toolCalls![0].args })}
-                className="text-amber-700 hover:text-amber-900 font-medium flex items-center gap-1 cursor-pointer"
-              >
-                <MaterialIcon name="visibility" size="xs" />
-                <span>Inspect Query</span>
-              </button>
-            )}
-          </div>
         </div>
       </div>
     );

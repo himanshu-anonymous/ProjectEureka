@@ -388,6 +388,12 @@ def match_fast_path(
     if asks_for_records(norm_query) and (found := records_for_question(query, principal)):
         return "records_overview", found[0].model_dump(mode="json"), found[1]
 
+    # 4c. PUBLIC MOOD (sentiment and its reasons)
+    from eureka.copilot.news import asks_for_tone, tone_for_question
+
+    if asks_for_tone(norm_query) and (found := tone_for_question(query, principal)):
+        return "sentiment_overview", found[0].model_dump(mode="json"), found[1]
+
     # 5. TREND / HISTORICAL TRAJECTORY (must run BEFORE district_profile so district trends use LineChart)
     if preferred_view == "line" and named_or_own:
         d_code = named_or_own
