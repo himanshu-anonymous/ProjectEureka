@@ -125,10 +125,14 @@ async def execute_review_action(
             detail="Comments / justification required when overriding automated intelligence.",
         )
 
+    if payload.verification_status and payload.verification_status != event.verification_status:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Verification status changes need proof. Use the verification desk.",
+        )
+
     # Apply state transition
     event.status = payload.target_state
-    if payload.verification_status:
-        event.verification_status = payload.verification_status
     event.last_updated_at = datetime.now(timezone.utc)
 
     # Record immutable audit action in human_review_actions

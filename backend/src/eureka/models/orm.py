@@ -1,19 +1,22 @@
 """SQLAlchemy 2.0 ORM models for Project EUREKA database."""
 
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     false,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -265,6 +268,76 @@ class HumanReviewAction(Base, UUIDPrimaryKeyMixin):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False, index=True
     )
+
+
+class VerificationOfficer(Base):
+    """Officers a state administrator chose to change verification status."""
+
+    __tablename__ = "verification_officers"
+
+    username: Mapped[str] = mapped_column(String(100), primary_key=True)
+    granted_by: Mapped[str] = mapped_column(String(100), nullable=False)
+    granted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    revoked_by: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class VerificationCase(Base, UUIDPrimaryKeyMixin):
+    """One proposed status change with its proofs, recheck and outcome."""
+
+    __tablename__ = "verification_cases"
+
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("canonical_events.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    decision: Mapped[str] = mapped_column(String(50), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    state: Mapped[str] = mapped_column(String(20), default="open", nullable=False)  # open, published or withdrawn
+    previous_verification: Mapped[str] = mapped_column(String(50), nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    opened_by: Mapped[str] = mapped_column(String(100), nullable=False)
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    checks: Mapped[Optional[List[Dict[str, Any]]]] = mapped_column(JSONB, nullable=True)
+    checked_fingerprint: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_by: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    closed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    proofs: Mapped[List["VerificationProof"]] = relationship("VerificationProof", back_populates="case", order_by="VerificationProof.added_at")
+
+    __table_args__ = (
+        Index(
+            "uq_verification_cases_open_event", "event_id", unique=True,
+            postgresql_where=text("state = 'open'"), sqlite_where=text("state = 'open'"),
+        ),
+    )
+
+
+class VerificationProof(Base, UUIDPrimaryKeyMixin):
+    """A proof of any kind, stored in one common form."""
+
+    __tablename__ = "verification_proofs"
+
+    case_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("verification_cases.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    title: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    issuer: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    reference: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    issued_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    url: Mapped[Optional[str]] = mapped_column(String(2000), nullable=True)
+    quote: Mapped[str] = mapped_column(Text, nullable=False)
+    text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    content: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True)
+    mime_type: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    size_bytes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    sha256: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    added_by: Mapped[str] = mapped_column(String(100), nullable=False)
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    removed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    case: Mapped["VerificationCase"] = relationship("VerificationCase", back_populates="proofs")
 
 
 class OutboxEvent(Base, UUIDPrimaryKeyMixin):
