@@ -4,6 +4,7 @@ import React, { useMemo } from 'react';
 import { SourceNote } from '@/components/shared/SourceNote';
 import { ChartContainer } from '@/components/ui/ChartContainer';
 import { usePublicRecords } from '@/hooks/usePublicRecords';
+import { periodOf } from '@/lib/publicRecords';
 import { useDashboardStore } from '@/stores/dashboardStore';
 
 const SHOWN = 10;
@@ -61,7 +62,7 @@ export const DepartmentResolutionChart: React.FC = () => {
               ? `एकूण ${count(departments.total.total)} तक्रारी: ${count(departments.total.resolved)} निकाली, ${count(departments.total.pending)} प्रलंबित`
               : `${count(departments.total.total)} complaints in all: ${count(departments.total.resolved)} resolved, ${count(departments.total.pending)} pending`}
           </p>
-          <SourceNote source={departments.source} url={departments.source_url} period={departments.period} collected={departments.collected} language={language} />
+          <SourceNote source={departments.source} url={departments.source_url} period={periodOf(departments, language)} collected={departments.collected} language={language} />
         </div>
       )}
     />

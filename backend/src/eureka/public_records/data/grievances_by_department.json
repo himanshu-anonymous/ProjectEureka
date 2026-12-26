@@ -2,6 +2,8 @@
  "source_url": "https://grievances.maharashtra.gov.in/en/dashboard",
  "source": "Aaple Sarkar grievance portal",
  "period": "All complaints up to 26 December 2026",
+ "period_mr": "26 डिसेंबर 2026 पर्यंतच्या सर्व तक्रारी",
+ "period_hi": "26 दिसंबर 2026 तक की सभी शिकायतें",
  "collected": "2026-12-26",
  "total": {
   "total": 842769,

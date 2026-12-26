@@ -5,7 +5,7 @@ import { SourceNote } from '@/components/shared/SourceNote';
 import { ChartContainer } from '@/components/ui/ChartContainer';
 import { usePublicRecords } from '@/hooks/usePublicRecords';
 import { districtOfCode } from '@/lib/activity';
-import { codeOfDistrict, pendingByDistrict, type GrievanceOffice } from '@/lib/publicRecords';
+import { codeOfDistrict, pendingByDistrict, periodOf, type GrievanceOffice } from '@/lib/publicRecords';
 import { useDashboardStore } from '@/stores/dashboardStore';
 
 const SHOWN = 10;
@@ -70,7 +70,7 @@ export const CitizenGrievanceVelocityChart: React.FC = () => {
           ? (language === 'mr' ? `${place}: प्रलंबित तक्रारी` : `Pending complaints: ${place}`)
           : (language === 'mr' ? 'सर्वाधिक प्रलंबित तक्रारींचे जिल्हे' : 'Districts with the most pending complaints')
       }
-      badge={figures && <span className="text-[11px] font-semibold text-slate-700">{figures.period}</span>}
+      badge={figures && <span className="text-[11px] font-semibold text-slate-700">{periodOf(figures, language)}</span>}
       indicatorColorClass="bg-blue-600"
       option={option}
       renderer="svg"
@@ -79,7 +79,7 @@ export const CitizenGrievanceVelocityChart: React.FC = () => {
       error={!figures && status === 'unavailable' ? (language === 'mr' ? 'तक्रारींची आकडेवारी उपलब्ध नाही.' : 'Grievance figures are unavailable.') : null}
       empty={Boolean(figures) && !bars.length}
       emptyTitle={language === 'mr' ? 'या जिल्ह्याची आकडेवारी प्रकाशित नाही' : 'No figures are published for this district'}
-      footer={figures && <SourceNote source={figures.source} url={figures.source_url} period={figures.period} collected={figures.collected} language={language} />}
+      footer={figures && <SourceNote source={figures.source} url={figures.source_url} period={periodOf(figures, language)} collected={figures.collected} language={language} />}
     />
   );
 };

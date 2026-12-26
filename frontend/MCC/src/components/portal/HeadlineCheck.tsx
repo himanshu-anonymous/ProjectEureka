@@ -88,7 +88,7 @@ export const HeadlineCheck: React.FC<{ language: string }> = ({ language }) => {
       {checks && checks.total > 0 && (
         <div>
           <p className="text-xs font-semibold text-slate-800" aria-live="polite">{text.progress(checks.done, checks.total)}</p>
-          <progress value={checks.done} max={checks.total} aria-label={text.progress(checks.done, checks.total)} className="h-2 w-full accent-amber-600" />
+          <progress value={checks.done} max={checks.total} aria-label={text.progress(checks.done, checks.total)} className="h-2 w-full appearance-none overflow-hidden rounded-full bg-slate-200 [&::-moz-progress-bar]:bg-amber-600 [&::-webkit-progress-bar]:bg-slate-200 [&::-webkit-progress-value]:bg-amber-600" />
         </div>
       )}
       {headline && (

@@ -5,6 +5,7 @@ interface Dataset<Row> {
   source: string;
   source_url?: string;
   period?: string;
+  period_mr?: string;
   collected: string;
   rows: Row[];
 }
@@ -55,6 +56,9 @@ export interface VideoChannel {
   checked_at: string;
   videos: Array<{ channel: string; video_id: string; title: string; published: string }>;
 }
+
+/** The period a dataset covers, in the reader's language. */
+export const periodOf = (data: { period?: string; period_mr?: string }, language: string) => (language === 'mr' && data.period_mr) || data.period;
 
 const slug = (name: string) => name.toLowerCase().replace(/\s+/g, '-');
 const CODE_BY_ID = new Map(MAHARASHTRA_36_DISTRICTS.map((district) => [slug(district.name), district.code]));

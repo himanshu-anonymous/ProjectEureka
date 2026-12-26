@@ -55,7 +55,7 @@ def test_state_question_gives_department_counts_with_the_source():
 def test_district_question_says_the_figures_are_from_june_2025(question, language):
     args, _result, parts = ask(question, language=language)
     assert args.district_codes == ["MH-07"]
-    assert "June 2025" in parts[0].message
+    assert {"mr": "जून 2025", "en": "June 2025"}[language] in parts[0].message
     assert len(parts[1].rows) == 3
 
 

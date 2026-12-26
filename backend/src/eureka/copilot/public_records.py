@@ -221,6 +221,7 @@ def _hoarding_components(data: Dict[str, Any], labels: Dict[str, str]) -> List[A
 
 def public_records_components(result: Dict[str, Any], language: str = "en") -> List[AnyComponentSpec]:
     data, labels = result["data"], LABELS.get(language, LABELS["en"])
+    data = {**data, "period": data.get(f"period_{language}", data["period"])}
     if data["subject"] == "hoardings":
         parts = _hoarding_components(data, labels)
     elif "total" in data:

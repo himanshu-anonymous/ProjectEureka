@@ -464,6 +464,7 @@ export const AdvertisementsScreen: React.FC = () => {
       {/* 4. TAB 0: INTERACTIVE MAHARASHTRA GIS MAP & LOCATION-SPECIFIC HOARDINGS */}
       {activeTab === 'map' && (
         <div className="space-y-5">
+          <OfficialHoardings district={selectedDistrict} />
           {/* Map Header & Location Selector Ribbon */}
           <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="space-y-1">
@@ -544,7 +545,6 @@ export const AdvertisementsScreen: React.FC = () => {
 
           {/* LOCATION-SPECIFIC HOARDINGS LISTING ACCORDING TO CLICKED PLACE */}
           <div id="district-hoardings-view" className="space-y-3">
-            <OfficialHoardings district={selectedDistrict} />
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white p-3.5 sm:p-4 rounded-xl border border-slate-700 shadow-sm">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 bg-amber-400 text-slate-950 rounded-lg shrink-0">
@@ -837,6 +837,7 @@ export const AdvertisementsScreen: React.FC = () => {
       {/* 5. TAB 2: OUTDOOR HOARDINGS & DIGITAL DISPLAYS LEDGER */}
       {activeTab === 'hoardings' && (
         <div className="space-y-4">
+          <OfficialHoardings district={selectedDistrict} />
           {/* Nightly Hoardings Ingestion & Synchronization Banner */}
           <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white rounded-2xl p-4 sm:p-5 border border-slate-700/80 shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="space-y-1">
@@ -956,7 +957,6 @@ export const AdvertisementsScreen: React.FC = () => {
 
               {/* Location Hoardings Grid below map */}
               <div className="space-y-3">
-                <OfficialHoardings district={selectedDistrict} />
                 <div className="flex items-center justify-between bg-slate-900 text-white p-3 rounded-xl">
                   <div className="flex items-center gap-2">
                     <MaterialIcon name="pin_drop" size="xs" className="text-amber-400" />
