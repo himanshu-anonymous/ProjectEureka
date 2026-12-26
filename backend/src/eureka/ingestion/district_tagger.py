@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import html
 import re
 from typing import Dict, List, Optional, Tuple
+from urllib.parse import urlsplit
 
 from eureka.copilot.entity_linking import link_entities
 from eureka.core.exceptions import DataValidationError
@@ -22,13 +24,13 @@ _DEVANAGARI_INFLECTION_SUFFIX = (
 # Every entry maps strictly to canonical MH-01..MH-36 from reference_data.DISTRICTS.
 MULTILINGUAL_DISTRICT_CITY_ALIASES: Dict[str, Tuple[str, ...]] = {
     "MH-01": (
-        "mumbai city", "mumbai", "bombay", "bombay city", "colaba", "byculla", "dadar",
+        "mumbai city", "mumbai", "bombay", "bombay city", "bmc", "crawford market", "shivaji park", "dharavi", "parel", "colaba", "byculla", "dadar",
         "worli", "nariman point", "mantralaya", "csmt", "churchgate", "matunga", "sion", "mahim",
-        "मुंबई शहर", "मुंबई", "बंबई", "कुलाबा", "भायखळा", "दादर", "वरळी", "मंत्रालय", "चर्चगेट", "माटुंगा", "सायन",
+        "मुंबई शहर", "मुंबई", "बंबई", "क्रॉफर्ड मार्केट", "शिवाजी पार्क", "धारावी", "परळ", "कुलाबा", "भायखळा", "दादर", "वरळी", "मंत्रालय", "चर्चगेट", "माटुंगा", "सायन",
     ),
     "MH-02": (
         "mumbai suburban", "andheri", "borivali", "kurla", "mulund", "ghatkopar", "chembur",
-        "malad", "goregaon", "kandivali", "powai", "bandra", "santacruz", "vile parle", "bhandup", "dahisar",
+        "malad", "goregaon", "kandivali", "powai", "bandra", "santacruz", "vile parle", "bhandup", "dahisar", "deonar", "govandi", "mankhurd", "jogeshwari", "vikhroli",
         "मुंबई उपनगर", "अंधेरी", "बोरिवली", "कुर्ला", "मुलुंड", "घाटकोपर", "चेंबूर", "मालाड", "गोरेगाव",
         "कांदिवली", "पवई", "वांद्रे", "बांद्रा", "भांडुप", "दहिसर",
     ),
@@ -39,7 +41,7 @@ MULTILINGUAL_DISTRICT_CITY_ALIASES: Dict[str, Tuple[str, ...]] = {
         "विक्रमगड", "मोखाडा", "नालासोपारा",
     ),
     "MH-04": (
-        "thane", "navi mumbai", "kalyan", "dombivli", "kalyan-dombivli", "ulhasnagar", "bhiwandi",
+        "thane", "navi mumbai", "navimumbai", "kalyan", "dombivli", "kalyan-dombivli", "ulhasnagar", "bhiwandi",
         "mira-bhayandar", "mira bhayandar", "ambernath", "badlapur", "shahapur", "murbad", "vashi",
         "ठाणे", "ठाण्यात", "ठाण्यातील", "नवी मुंबई", "कल्याण-डोंबिवली", "कल्याण डोंबिवली", "कल्याण शहर",
         "कल्याण तालुका", "डोंबिवली", "उल्हासनगर", "भिवंडी", "मीरा-भाईंदर", "मीरा भाईंदर",
@@ -62,18 +64,20 @@ MULTILINGUAL_DISTRICT_CITY_ALIASES: Dict[str, Tuple[str, ...]] = {
         "पुणे", "पुण्यात", "पुण्यातील", "पुणेरी", "पुने", "पिंपरी-चिंचवड", "पिंपरी चिंचवड",
         "बारामती", "शिरूर", "जुन्नर", "मावळ", "लोणावळा", "इंदापूर", "दौंड", "भोर", "पुरंदर",
         "राजगुरुनगर", "आंबेगाव", "मुळशी", "वेल्हे", "हिंजवडी", "चाकण",
+        "पिंपरी", "चिंचवड", "भोसरी", "आळंदी", "जेजुरी", "सासवड", "मंचर", "उरुळी", "uruli", "बाणेर", "बालेवाडी", "balewadi", "तळेगाव दाभाडे", "देहू",
+        "alandi", "jejuri", "saswad", "manchar", "bhosari",
     ),
     "MH-08": (
         "satara", "karad", "wai", "phaltan", "mahabaleshwar", "panchgani", "koregaon", "patan",
         "khatav", "khandala", "jaoli", "vaduj",
-        "सातारा", "सातार", "साताऱ्यात", "कराड", "वाई", "फलटण", "महाबळेश्वर", "पाचगणी",
+        "सातारा", "सातार", "साताऱ्यात", "कराड", "वाई", "फलटण", "महाबळेश्वर", "पाचगणी", "पांचगणी",
         "कोरेगाव", "पाटण", "खटाव", "खंडाळा", "जावळी", "वडूज",
     ),
     "MH-09": (
         "solapur", "sholapur", "pandharpur", "barshi", "akkalkot", "sangola", "karmala", "madha",
         "malshiras", "mangalwedha", "mohol", "akluj",
         "सोलापूर", "सोलापुरात", "सोलापुर", "पंढरपूर", "बार्शी", "अक्कलकोट", "सांगोला", "करमाळा",
-        "माढा", "माळशिरस", "मंगळवेढा", "मोहोळ", "अकलूज",
+        "माढा", "माळशिरस", "मंगळवेढा", "मोहोळ", "अकलूज", "उजनी", "ujani",
     ),
     "MH-10": (
         "kolhapur", "ichalkaranji", "kagal", "gadhinglaj", "panhala", "shirol", "hatkanangale",
@@ -136,6 +140,7 @@ MULTILINGUAL_DISTRICT_CITY_ALIASES: Dict[str, Tuple[str, ...]] = {
         "satana", "kalwan", "dindori", "manmad", "nandgaon", "chandwad", "baglan", "peth", "surgana", "deola",
         "नाशिक", "नासिक", "मालेगाव", "मालेगांव", "इगतपुरी", "सिन्नर", "निफाड", "येवला",
         "त्र्यंबकेश्वर", "सटाणा", "कळवण", "दिंडोरी", "मनमाड", "नांदगाव", "चांदवड", "बागलाण", "सुरगाणा", "देवळा",
+        "ओझर", "पिंपळगाव बसवंत", "लासलगाव", "घोटी", "ozar", "lasalgaon", "pimpalgaon baswant",
     ),
     "MH-22": (
         "jalgaon", "bhusawal", "chalisgaon", "pachora", "amalner", "chopda", "jamner", "raver",
@@ -146,17 +151,17 @@ MULTILINGUAL_DISTRICT_CITY_ALIASES: Dict[str, Tuple[str, ...]] = {
     ),
     "MH-23": (
         "dhule", "dhulia", "shirpur", "sakri", "shindkheda", "dondaicha",
-        "धुळे", "धुळ्यात", "धुले", "धुलिया", "शिरपूर", "साक्री", "शिंदखेडा", "दोंडाईचा",
+        "धुळे", "धुळ्यात", "धुले", "धुलिया", "शिरपूर", "साक्री", "शिंदखेडा", "दोंडाईचा", "पिंपळनेर", "दहिवेल", "सोनगीर",
     ),
     "MH-24": (
         "nandurbar", "shahada", "taloda", "akkalkuwa", "navapur", "dhadgaon", "akrani",
-        "नंदुरबार", "नंदूरबार", "शहादा", "तळोदा", "अक्कलकुवा", "नवापूर", "धडगाव", "अक्राणी",
+        "नंदुरबार", "नंदूरबार", "शहादा", "तळोदा", "अक्कलकुवा", "नवापूर", "धडगाव", "अक्राणी", "सारंगखेडा", "sarangkheda", "chetak festival",
     ),
     "MH-25": (
         "ahilyanagar", "ahmednagar", "ahmadnagar", "shirdi", "sangamner", "kopargaon", "shrirampur",
         "rahuri", "rahata", "shevgaon", "parner", "akole", "pathardi", "nevasa", "jamkhed", "shrigonda",
         "अहिल्यानगर", "आहिल्यानगर", "अहमदनगर", "शिर्डी", "संगमनेर", "कोपरगाव", "श्रीरामपूर",
-        "राहुरी", "राहाता", "शेवगाव", "पारनेर", "अकोले", "पाथर्डी", "नेवासा", "जामखेड", "श्रीगोंदा",
+        "राहुरी", "राहाता", "शेवगाव", "पारनेर", "अकोले", "पाथर्डी", "नेवासा", "जामखेड", "श्रीगोंदा", "कोपर्डी", "राळेगणसिद्धी", "शनिशिंगणापूर",
     ),
     "MH-26": (
         "amravati", "achalpur", "paratwada", "morshi", "warud", "daryapur", "anjangaon surji",
@@ -221,6 +226,27 @@ def _is_devanagari(term: str) -> bool:
     return any("\u0900" <= ch <= "\u097F" for ch in term)
 
 
+# Endings that follow a changed stem: नाशकात, पुण्याच्या, लातुरातील.
+_OBLIQUE_SUFFIX = r"(?:ात|ातील|ातून|ातला|ातली|ाचा|ाची|ाचे|ाच्या|ाला|ाने|ासाठी|ाकडे|ाहून|ामध्ये|ामधील|ावर|ावरून|ाजवळ)"
+
+
+def _oblique_stems(term: str) -> List[str]:
+    """Stems a Marathi place name takes before an ending. Names of three letters or fewer are too close to other words."""
+    if len(term) < 4 or " " in term or "-" in term or term == "अकोले":  # अकोल्यात means Akola
+        return []
+    if term == "नाशिक":
+        return ["नाशक"]
+    if term.endswith("रा"):
+        return [term[:-2] + "ऱ्य", term[:-2] + "र्य"]
+    if term.endswith(("ा", "े")):
+        return [term[:-1] + "्य"]
+    if term.endswith("ूर"):
+        return [term[:-2] + "ुर", term]
+    if "\u0915" <= term[-1] <= "\u0939" or term[-1] == "़":
+        return [term]
+    return []
+
+
 def _compile_alias_patterns() -> List[Tuple[str, str, re.Pattern[str], int]]:
     """Compile boundary-safe patterns sorted longest-first so specific compound names win."""
     term_map: Dict[str, str] = {}
@@ -254,7 +280,9 @@ def _compile_alias_patterns() -> List[Tuple[str, str, re.Pattern[str], int]]:
                 if len(term) >= 3
                 else r"(?![\w\u0900-\u097F])"
             )
-            pattern = re.compile(rf"(?<![\w\u0900-\u097F]){escaped}{right_boundary}")
+            stems = "|".join(re.escape(stem) for stem in _oblique_stems(term))
+            changed = rf"|(?:{stems}){_OBLIQUE_SUFFIX}(?![\w\u0900-\u097F])" if stems else ""
+            pattern = re.compile(rf"(?<![\w\u0900-\u097F])(?:{escaped}{right_boundary}{changed})")
         else:
             # Strict ASCII word boundaries (with optional possessive/plural "'s")
             pattern = re.compile(rf"(?<![A-Za-z0-9_]){escaped}(?:'s)?(?![A-Za-z0-9_])", re.IGNORECASE)
@@ -351,3 +379,43 @@ def resolve_primary_district_code(
         return validate_district_code(explicit_code)
     matched = extract_district_codes_from_text(text, fallback_code=fallback_code)
     return matched[0] if matched else None
+
+
+# Words and names that are also places: English words, the accused Walmik Karad, and मंत्रालय (any ministry).
+_WORDS_NOT_PLACES = re.compile(
+    r"\b(?:arni|bid|jat|loha|ner|palam|pen|peth|tala|vita|wada|wai|wani|washi)\b"
+    r"|\bwal\w+ karad\b|वाल्मी?ि?क(?:\s+अण्णा)?\s+कराड\S*|(?<!\S)मंत्रालय\S*"
+    # The Kannada language, a Nashik crossroads and the state's High Court.
+    r"|कन्नड(?=मध्ये|मधून|\s+भाष)|मुंबई\s+नाका|mumbai naka|(?:mumbai|bombay) high court|मुंबई\s+(?:उच्च\s+न्यायालय|हायकोर्ट)\S*"
+    # "marathi news jalgaon" in an address is the edition that published the story.
+    r"|\bmarathi news [a-z]+",
+    re.IGNORECASE,
+)
+_MARKUP = re.compile(r"<[^>]*>")
+_DATELINE = re.compile(r"^\W*([^:\n]{2,30}?)\s*:")
+_LEAD_LENGTH = 250
+
+
+def _places(text: str) -> List[str]:
+    return extract_district_codes_from_text(_WORDS_NOT_PLACES.sub(" ", text))
+
+
+def locate_story(title: str, summary: str = "", url: str = "") -> List[str]:
+    """Districts a news story is about, from the clearest sign that names one.
+
+    The headline comes first, then the web address, the place line and the opening lines. A place that
+    is only mentioned later in the article does not count. Several districts mean a statewide story.
+    """
+    lead = " ".join(_MARKUP.sub(" ", html.unescape(html.unescape(summary or ""))).split())
+    headline = " ".join((title or "").split())
+    if lead.startswith(headline):
+        lead = lead[len(headline):].strip()
+    # Only the article's own name: a site's "nashik" section also carries Dhule and Jalgaon stories.
+    address = re.sub(r"[_-]+", " ", urlsplit(url or "").path.rstrip("/").rpartition("/")[2])
+    dateline = _DATELINE.match(lead)
+    for text in (headline, address, dateline.group(1) if dateline else "", lead[:_LEAD_LENGTH]):
+        codes = _places(text)
+        # State news is filed from the capital, so a Mumbai place line alone does not make it a Mumbai story.
+        if codes and not (codes == ["MH-01"] and text not in (headline, address) and "mumbai" not in (url or "").rpartition("/")[0]):
+            return codes
+    return []

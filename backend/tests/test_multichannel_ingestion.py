@@ -163,8 +163,9 @@ def test_rss_ingest_deduplication_and_irf_dispatch(monkeypatch):
         assert second["ingested"] == 0
         assert second["duplicates_skipped"] == 1
         assert len(rows) == 1
-        assert rows[0].raw_metadata["district_code"] == "MH-04"
-        assert "MH-03" in rows[0].raw_metadata["district_codes"]
+        # The headline names two districts, so the story is statewide and keeps both.
+        assert rows[0].raw_metadata["district_code"] is None
+        assert rows[0].raw_metadata["district_codes"] == ["MH-04", "MH-03"]
         assert dispatched_ids == [str(rows[0].id)]
         assert celery_app.conf.task_routes["eureka.ingestion.rss_connector.*"]["queue"] == "quad_ingestion"
         assert "poll-multichannel-rss-feeds" in celery_app.conf.beat_schedule

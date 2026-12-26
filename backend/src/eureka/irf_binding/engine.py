@@ -78,6 +78,10 @@ def resolve_canonical_district(
     meta = raw_metadata if isinstance(raw_metadata, dict) else {}
     ents = entities if isinstance(entities, dict) else {}
 
+    # News collection already looked for the district. A place deeper in the article must not replace "none".
+    if meta.get("ingested_via") == "rss_connector" and "district_codes" in meta and not meta.get("district_code"):
+        return None, "Maharashtra"
+
     for candidate in (
         meta.get("district_code"),
         meta.get("primary_district_code"),

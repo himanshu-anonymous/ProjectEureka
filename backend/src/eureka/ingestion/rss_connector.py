@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from eureka.core.celery_app import celery_app
 from eureka.core.config import get_settings
 from eureka.core.database import sync_db_context
-from eureka.ingestion.district_tagger import extract_district_codes_from_text
+from eureka.ingestion.district_tagger import extract_district_codes_from_text, locate_story
 from eureka.models.enums import IngestionRunStatus, SourceLane
 from eureka.models.orm import IngestionRun, RawEvent, SourceRegistry
 from eureka.processor.onnx_muril import detect_text_language
@@ -171,7 +171,8 @@ def parse_rss_feed(
             detected_lang = default_language
 
         district_codes = extract_district_codes_from_text(combined_text)
-        primary_district = district_codes[0] if district_codes else None
+        subject = locate_story(title, summary, link)
+        primary_district = subject[0] if len(subject) == 1 else None
         payload_basis = f"{link}|{title}|{summary}" if link else f"{guid}|{title}|{summary}"
         payload_hash = _compute_sha256(payload_basis)
         url_hash = _compute_sha256(link or guid or payload_basis)
