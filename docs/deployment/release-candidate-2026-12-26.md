@@ -1,6 +1,6 @@
 # Release candidate `rc/eureka-2026-12-26`
 
-Local branch, not pushed. Nothing here has run on Mahaconnect. Each step marked **approval** needs an explicit yes.
+Now part of `codex/pr-sweep-rc`, which is pushed. Nothing here has run on Mahaconnect. Each step marked **approval** needs an explicit yes.
 
 ## 1. Contents
 
@@ -21,6 +21,7 @@ PR #35 needs an approving review first. After it, merge in this order, each on t
 
 - `007_media_event_totals` creates one empty table and one trigger function. It does not read or change `media_events`. Its downgrade drops both.
 - `008_passkey_trust` adds one column to `webauthn_credentials`. Run it before the new API starts, because the API reads the column. Existing passkeys start untrusted and stop working. No row is deleted.
+- `009_event_search_column` adds a stored search column and an index to `canonical_events`. Production had 2,936 rows on 2026-12-26, so it is quick. Run it before the new API starts: without the column, event search returns nothing.
 - **Do not run the backfill on the current data.** Production's 7,154,014 `media_events` rows are imported headlines (`LAKE-` ids), not Maharashtra records. Reports now skip them through the `event_type` index (0.4 ms on production, read-only check). If the table ever holds real records in volume:
 - `scripts/backfill_media_totals.py --apply` reads all of `media_events` once and blocks writes to it until it commits. This is the one deliberate exception to the no-full-scan rule. **Approval** and a quiet period are required. Without `--apply` it only prints an estimate.
 - Until the backfill runs, reports use the old query with a 15 second limit.
@@ -41,13 +42,15 @@ Set these before the new images start. Production and staging refuse to start si
 
 New settings with safe defaults: `RAW_EVENT_SWEEP_*`, `EVIDENCE_INDEX_*`, `OUTBOX_OUTAGE_MAX_BACKOFF_SECONDS`.
 
+`MAHASAMVAD_POLL_INTERVAL_SECONDS` is 0, so the import of new official releases is off. Set 86400 on `celery_worker` and `celery_beat` for a daily import (**approval**).
+
 Changing the keys signs everyone out.
 
 ## 5. Before deployment
 
 0. Set `WEBAUTHN_RP_ID` and `WEBAUTHN_ORIGIN`. Production uses `localhost`, so passkeys cannot work there.
 1. Confirm that the exposed SSH key is removed and the exposed password is rotated.
-2. Tell officers that existing passkeys stop working. Each officer signs in another way and registers again.
+2. Tell officers that districts without records now show "No data" instead of 15/100. No passkeys were registered in production on 2026-12-26. Any added before the release stop working and must be registered again.
 3. Back up PostgreSQL and confirm that the dump lists `media_events` and `webauthn_credentials`. Restore it into a scratch database at least once.
 4. Copy the protected host files to `~/mahaconnect_env_backups/` with a timestamp.
 5. Record the current image of each stateless service for rollback.
@@ -57,7 +60,7 @@ Changing the keys signs everyone out.
 
 1. Fast-forward the host checkout to the approved `main`. Stop if the host-only files show changes.
 2. Build the images. Do not start them yet.
-3. Run `alembic upgrade head` from the new API image. Expect revision `008_passkey_trust`.
+3. Run `alembic upgrade head` from the new API image. Expect revision `009_event_search_column`.
 4. Recreate `api`, `celery_worker`, `celery_beat` and `ml_worker` with `--no-deps`. Never add `--profile ml`, and never touch volumes.
 5. Run the smoke tests in section 8.
 
@@ -66,6 +69,10 @@ Changing the keys signs everyone out.
 Beat starts two new jobs on deployment: a sweep for unprocessed raw events every 10 minutes (at most 100 events, up to 7 days old) and the evidence index refresh every 15 minutes. The second does nothing until `COPILOT_EVIDENCE_INDEX_ENABLED` is on.
 
 These stay off: new connectors, crawling, and requeueing outbox rows that have already failed. No pipeline yet runs unattended from source to published fact, because no screen lets an officer approve an event.
+
+### Official release archive (approval)
+
+`scripts/fetch_mahasamvad.py` downloads DGIPR's releases and `scripts/import_mahasamvad.py` loads them as approved, verified events. The API image does not contain `scripts/`, so mount that folder. Run the import without `--apply` first, and note the run id it prints: `--remove RUN_ID --apply` undoes that import. Releases do not change scores. Smart search then needs its index refreshed, which embeds every release once on `ml_worker`.
 
 ## 8. Smoke tests
 
@@ -99,7 +106,7 @@ Watch `/api/v1/ops/pipelines` every 5 minutes, outbox pending and failed counts,
 ## 11. Known limits
 
 - Scores stay stopped after this release. The scoring job fails while no rumour ticket is younger than its window, and nothing creates tickets. Last snapshot: 2026-12-09.
-- Every approved event in production came from seed scripts. No connector event has been approved.
+- Every approved event in production came from seed scripts, until the release archive is loaded. No connector event has been approved.
 - Off-topic questions: the gate refuses only questions that ask for a fact the platform does not record. On 15 unseen off-topic questions it caught 3. The rest get a district summary. It was narrowed because a wider list refused real questions about protests and security.
 - Forecast questions are refused until a valid forecast exists.
 - Many MCC pages still show sample data, marked as such.
