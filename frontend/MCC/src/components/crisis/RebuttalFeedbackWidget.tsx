@@ -38,7 +38,7 @@ export const RebuttalFeedbackWidget: React.FC = () => {
   const { scope, selectedDistrictCode, page, setPage, selectDistrictCode, authToken, language } =
     useDistrictScope(true);
 
-  const { data, error, isLoading, refetch } = useAsyncData(
+  const { data: response, error, isLoading, refetch } = useAsyncData(
     async (signal) => {
       const res = await fetchRebuttalFeedbackLoop(
         { district_code: selectedDistrictCode || undefined, page, page_size: PAGE_SIZE },
@@ -50,7 +50,7 @@ export const RebuttalFeedbackWidget: React.FC = () => {
       }
       return res.data ?? null;
     },
-    [selectedDistrictCode, page, authToken],
+    [scope, selectedDistrictCode, page, authToken],
     { isEmpty: (d) => !d || (d.source_status !== 'unavailable' && d.items.length === 0) }
   );
 
@@ -75,13 +75,9 @@ export const RebuttalFeedbackWidget: React.FC = () => {
     );
   };
 
-  const summary = data?.summary || {
-    improved: 0,
-    stable: 0,
-    deteriorated: 0,
-    insufficient_data: 0,
-  };
-  const isUnavailable = data?.source_status === 'unavailable';
+  const isUnavailable = response?.source_status === 'unavailable';
+  const data = isUnavailable ? null : response;
+  const summary = data?.summary;
 
   return (
     <section
@@ -143,35 +139,37 @@ export const RebuttalFeedbackWidget: React.FC = () => {
           }
         />
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-secondary)]">
-          <div className="p-2 rounded-[var(--radius-lg)] border border-emerald-200 bg-emerald-50/60">
-            <span className="text-[10px] font-bold uppercase text-emerald-800 block">Improved</span>
-            <span className="text-lg font-mono font-extrabold text-emerald-950">{summary.improved}</span>
+        {summary && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-secondary)]">
+            <div className="p-2 rounded-[var(--radius-lg)] border border-emerald-200 bg-emerald-50/60">
+              <span className="text-[10px] font-bold uppercase text-emerald-800 block">Improved</span>
+              <span className="text-lg font-mono font-extrabold text-emerald-950">{summary.improved}</span>
+            </div>
+            <div className="p-2 rounded-[var(--radius-lg)] border border-blue-200 bg-blue-50/60">
+              <span className="text-[10px] font-bold uppercase text-blue-800 block">Stable</span>
+              <span className="text-lg font-mono font-extrabold text-blue-950">{summary.stable}</span>
+            </div>
+            <div className="p-2 rounded-[var(--radius-lg)] border border-rose-200 bg-rose-50/60">
+              <span className="text-[10px] font-bold uppercase text-rose-800 block">Deteriorated</span>
+              <span className="text-lg font-mono font-extrabold text-rose-950">
+                {summary.deteriorated}
+              </span>
+            </div>
+            <div className="p-2 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+              <span className="text-[10px] font-bold uppercase text-[var(--text-secondary)] block">
+                Insufficient
+              </span>
+              <span className="text-lg font-mono font-extrabold text-[var(--text-primary)]">
+                {summary.insufficient_data}
+              </span>
+            </div>
           </div>
-          <div className="p-2 rounded-[var(--radius-lg)] border border-blue-200 bg-blue-50/60">
-            <span className="text-[10px] font-bold uppercase text-blue-800 block">Stable</span>
-            <span className="text-lg font-mono font-extrabold text-blue-950">{summary.stable}</span>
-          </div>
-          <div className="p-2 rounded-[var(--radius-lg)] border border-rose-200 bg-rose-50/60">
-            <span className="text-[10px] font-bold uppercase text-rose-800 block">Deteriorated</span>
-            <span className="text-lg font-mono font-extrabold text-rose-950">
-              {summary.deteriorated}
-            </span>
-          </div>
-          <div className="p-2 rounded-[var(--radius-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-            <span className="text-[10px] font-bold uppercase text-[var(--text-secondary)] block">
-              Insufficient
-            </span>
-            <span className="text-lg font-mono font-extrabold text-[var(--text-primary)]">
-              {summary.insufficient_data}
-            </span>
-          </div>
-        </div>
+        )}
 
         <div className="p-3.5 space-y-2.5">
           {isUnavailable && !error && (
             <div className="p-2.5 rounded-[var(--radius-lg)] bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between gap-2">
-              <span>{data?.message || 'Hermes feedback-loop endpoint unavailable.'}</span>
+              <span>{response?.message || 'Hermes feedback-loop endpoint unavailable.'}</span>
               <Badge tone="warning" mono>
                 unavailable
               </Badge>

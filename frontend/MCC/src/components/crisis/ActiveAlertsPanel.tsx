@@ -28,7 +28,7 @@ export const ActiveAlertsPanel: React.FC<ActiveAlertsPanelProps> = ({ compact = 
   const { scope, selectedDistrictCode, page, setPage, selectDistrictCode, authToken, language } =
     useDistrictScope(true);
 
-  const { data, error, isLoading, refetch } = useAsyncData(
+  const { data: response, error, isLoading, refetch } = useAsyncData(
     async (signal) => {
       const res = await fetchActiveAlerts(
         { district_code: selectedDistrictCode || undefined, page, page_size: PAGE_SIZE },
@@ -38,7 +38,7 @@ export const ActiveAlertsPanel: React.FC<ActiveAlertsPanelProps> = ({ compact = 
       if (!res.ok) throw new Error(res.error || 'Unable to load active alerts.');
       return res.data ?? null;
     },
-    [selectedDistrictCode, page, authToken],
+    [scope, selectedDistrictCode, page, authToken],
     { isEmpty: (d) => !d || (d.source_status !== 'unavailable' && d.items.length === 0) }
   );
 
@@ -63,7 +63,8 @@ export const ActiveAlertsPanel: React.FC<ActiveAlertsPanelProps> = ({ compact = 
     return <Badge tone="neutral">{language === 'mr' ? 'सक्रिय' : 'ACTIVE'}</Badge>;
   };
 
-  const isUnavailable = data?.source_status === 'unavailable';
+  const isUnavailable = response?.source_status === 'unavailable';
+  const data = isUnavailable ? null : response;
   const scopeLabel =
     scope.scopeType === 'district'
       ? `${scope.lockedDistrictCode} ${language === 'mr' ? 'जिल्हा मर्यादित' : 'District RBAC Scope'}`
@@ -140,7 +141,7 @@ export const ActiveAlertsPanel: React.FC<ActiveAlertsPanelProps> = ({ compact = 
           {isUnavailable && !error && (
             <div className="p-2.5 rounded-[var(--radius-lg)] bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between gap-2">
               <span>
-                {data?.message || 'Live alerts endpoint unavailable. No synthetic alerts fabricated.'}
+                {response?.message || 'Live alerts endpoint unavailable. No synthetic alerts fabricated.'}
               </span>
               <Badge tone="warning" mono>
                 unavailable

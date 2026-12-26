@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useDashboardStore } from '@/stores/dashboardStore';
-import { resolveUserDistrictScope, type UserDistrictScope } from '@/lib/liveEndpoints';
+import { resolveDistrictCode, resolveUserDistrictScope, type UserDistrictScope } from '@/lib/liveEndpoints';
 
 export interface UseDistrictScopeResult {
   scope: UserDistrictScope;
@@ -26,25 +26,19 @@ export function useDistrictScope(syncWithGlobalSelection = true): UseDistrictSco
     [userRole, currentUser?.division, currentUser?.district]
   );
 
-  const [selectedDistrictCode, setSelectedDistrictCode] = useState<string>(
-    scope.lockedDistrictCode || ''
-  );
+  const globalId = syncWithGlobalSelection ? selectedDistrictId : null;
+  const globalCode = resolveDistrictCode(globalId);
+  const defaultCode = scope.lockedDistrictCode ??
+    scope.permittedDistricts.find((d) => d.code === globalCode)?.code ?? '';
+  const [previous, setPrevious] = useState({ scope, globalId });
+  const [selectedDistrictCode, setSelectedDistrictCode] = useState(defaultCode);
   const [page, setPage] = useState<number>(1);
 
-  useEffect(() => {
-    if (scope.lockedDistrictCode) {
-      setSelectedDistrictCode(scope.lockedDistrictCode);
-      setPage(1);
-    } else if (syncWithGlobalSelection && selectedDistrictId && selectedDistrictId !== 'all') {
-      const matched = scope.permittedDistricts.find(
-        (d) => d.name.toLowerCase().replace(/\s+/g, '-') === selectedDistrictId.toLowerCase()
-      );
-      if (matched) {
-        setSelectedDistrictCode(matched.code);
-        setPage(1);
-      }
-    }
-  }, [scope.lockedDistrictCode, scope.permittedDistricts, selectedDistrictId, syncWithGlobalSelection]);
+  if (scope !== previous.scope || globalId !== previous.globalId) {
+    setPrevious({ scope, globalId });
+    setSelectedDistrictCode(defaultCode);
+    setPage(1);
+  }
 
   const selectDistrictCode = (code: string) => {
     setSelectedDistrictCode(code);
