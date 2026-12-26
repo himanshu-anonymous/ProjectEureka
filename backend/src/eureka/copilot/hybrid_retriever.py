@@ -485,9 +485,9 @@ def _retrieve_channel_dense(
                 continue
             source_type = str(hit.get("source_type") or "canonical_events")
             source_id = str(hit.get("source_id") or "")
-            if not source_id:
-                continue
             full_text = str(hit.get("text") or "").strip()
+            if not source_id or not full_text:
+                continue
             results.append(
                 {
                     "source_type": source_type,
@@ -912,6 +912,9 @@ def fuse_rrf_candidates(
                 if channel_name not in existing["channels"]:
                     existing["channels"].append(channel_name)
                 existing["channel_ranks"][channel_name] = rank_idx
+                # Keep the SQL-revalidated version intact, including a statewide null district.
+                if existing.get("channel") == "dense":
+                    continue
                 if len(str(hit.get("text") or "")) > len(str(existing.get("text") or "")):
                     existing["text"] = hit["text"]
                     existing["snippet"] = hit.get("snippet") or existing.get("snippet")

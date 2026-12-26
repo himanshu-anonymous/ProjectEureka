@@ -283,19 +283,17 @@ def test_qdrant_results_are_revalidated_against_postgres(monkeypatch):
     from eureka.copilot import evidence_index
 
     event = SimpleNamespace(
-        id="event-1", district_code="MH-01", status="approved",
-        verification_status="VERIFIED", title="t", last_updated_at=None,
+        id=uuid.uuid4(), district_code="MH-01", status="approved",
+        verification_status="VERIFIED", title="t", summary="s", last_updated_at=datetime.now(timezone.utc),
     )
     session = _FakeSession([[event], []])
     monkeypatch.setattr(evidence_index, "sync_db_context", _session_context(session))
-    hits = [
-        {"source_type": "canonical_events", "source_id": "event-1", "district_code": "MH-01"},
-        {"source_type": "canonical_events", "source_id": "deleted", "district_code": "MH-01"},
-    ]
+    _, hit = evidence_index._canonical_point("canonical_events", event.id, "MH-01", "t\ns", event.last_updated_at)
+    hits = [hit, {**hit, "source_id": str(uuid.uuid4())}]
 
     valid = evidence_index.revalidate_evidence_hits(hits, ["MH-01"])
 
-    assert [item["source_id"] for item in valid] == ["event-1"]
+    assert [item["source_id"] for item in valid] == [str(event.id)]
     assert len(session.statements) == 2
 
 
@@ -304,13 +302,15 @@ def test_statewide_hit_needs_statewide_scope_and_keeps_its_own_date(monkeypatch)
 
     published = datetime(2020, 3, 4, tzinfo=timezone.utc)
     event = SimpleNamespace(
-        id="event-1", district_code=None, status="approved", verification_status="VERIFIED",
-        title="old release", last_updated_at=published,
+        id=uuid.uuid4(), district_code=None, status="approved", verification_status="VERIFIED",
+        title="old release", summary="body", last_updated_at=published,
     )
 
     def check(scope):
         monkeypatch.setattr(evidence_index, "sync_db_context", _session_context(_FakeSession([[event], []])))
-        hit = {"source_type": "canonical_events", "source_id": "event-1", "district_code": "STATEWIDE"}
+        _, hit = evidence_index._canonical_point(
+            "canonical_events", event.id, evidence_index.STATEWIDE, "old release\nbody", published,
+        )
         return evidence_index.revalidate_evidence_hits([hit], scope)
 
     assert check(["MH-01"]) == []

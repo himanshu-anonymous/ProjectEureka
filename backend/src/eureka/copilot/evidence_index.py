@@ -173,8 +173,20 @@ def _ensure_collection(vector_size: int) -> None:
         created.raise_for_status()
 
 
+def _event_text(event: CanonicalEvent) -> str:
+    return f"{event.title}\n{event.summary}".strip()
+
+
+def _ticket_text(ticket: FactCheckTicket) -> str:
+    return f"{ticket.claim_text}\n{ticket.resolution_notes or ''}".strip()
+
+
+def _content_hash(content: str) -> str:
+    return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+
 def _canonical_point(source_type: str, source_id: Any, district: str, content: str, updated_at: datetime) -> Tuple[str, Dict[str, Any]]:
-    content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    content_hash = _content_hash(content)
     key = f"{source_type}:{source_id}:{content_hash}"
     point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, key))
     return point_id, {
@@ -228,7 +240,7 @@ def _approved_records(
         event_stmt.order_by(event_time.asc(), CanonicalEvent.id.asc()).limit(limit)
     ).all()
     for event, eligible_at in events:
-        text = f"{event.title}\n{event.summary}".strip()
+        text = _event_text(event)
         if text:
             rows.append(("canonical_events", str(event.id), event.district_code or STATEWIDE, text, eligible_at))
 
@@ -267,7 +279,7 @@ def _approved_records(
         ticket_stmt.order_by(ticket_time.asc(), FactCheckTicket.id.asc()).limit(limit)
     ).all()
     for ticket, event, eligible_at in tickets:
-        content = f"{ticket.claim_text}\n{ticket.resolution_notes or ''}".strip()
+        content = _ticket_text(ticket)
         if content:
             rows.append(("fact_check_tickets", str(ticket.id), event.district_code, content, eligible_at))
     rows.sort(key=lambda row: (row[4], row[0], row[1]))
@@ -347,6 +359,7 @@ def search_verified_evidence(query: str, districts: Optional[Iterable[str]], lim
         {"source_type": hit.get("payload", {}).get("source_type"),
          "source_id": hit.get("payload", {}).get("source_id"),
          "district_code": hit.get("payload", {}).get("district_code"),
+         "content_hash": hit["payload"].get("content_hash"),
          "score": hit.get("score", 0.0),
          "text": hit.get("payload", {}).get("text", "")}
         for hit in hits
@@ -356,10 +369,14 @@ def search_verified_evidence(query: str, districts: Optional[Iterable[str]], lim
 
 def revalidate_evidence_hits(hits: List[Dict[str, Any]], districts: Optional[Iterable[str]]) -> List[Dict[str, Any]]:
     """Drop stale, non-verified, deleted, or cross-scope Qdrant hits using live SQL state."""
-    ids_by_type: Dict[str, List[str]] = {}
+    ids_by_type: Dict[str, List[uuid.UUID]] = {}
     for hit in hits:
         if hit.get("source_type") in {"canonical_events", "fact_check_tickets"} and hit.get("source_id"):
-            ids_by_type.setdefault(hit["source_type"], []).append(str(hit["source_id"]))
+            try:
+                source_id = uuid.UUID(str(hit["source_id"]))
+            except ValueError:
+                continue
+            ids_by_type.setdefault(hit["source_type"], []).append(source_id)
     allowed = set(districts) if districts is not None else _SCOPES
     valid: Dict[Tuple[str, str], Dict[str, Any]] = {}
     with sync_db_context() as session:
@@ -370,6 +387,7 @@ def revalidate_evidence_hits(hits: List[Dict[str, Any]], districts: Optional[Ite
                     and (event.district_code or STATEWIDE) in allowed):
                 valid[("canonical_events", str(event.id))] = {
                     "district_code": event.district_code, "title": event.title, "as_of": event.last_updated_at,
+                    "text": _event_text(event),
                 }
         for ticket, event in session.execute(
             select(FactCheckTicket, CanonicalEvent)
@@ -381,13 +399,21 @@ def revalidate_evidence_hits(hits: List[Dict[str, Any]], districts: Optional[Ite
                     and ticket.status in {"REFUTED", "DISMISSED", "approved", "APPROVED"}):
                 valid[("fact_check_tickets", str(ticket.id))] = {
                     "district_code": event.district_code, "as_of": ticket.updated_at,
+                    "text": _ticket_text(ticket),
                 }
     result = []
     for hit in hits:
         key = (hit.get("source_type"), str(hit.get("source_id")))
-        if key in valid:
-            hit.update(valid[key])
-            result.append(hit)
+        current = valid.get(key)
+        if not current or not current["text"]:
+            continue
+        # Multiple versions of one source can coexist in Qdrant. Only the matching
+        # version may contribute its score to the current SQL evidence.
+        if hit.get("district_code") != (current["district_code"] or STATEWIDE):
+            continue
+        if hit.get("text") != current["text"] or hit.get("content_hash") != _content_hash(current["text"]):
+            continue
+        result.append({**hit, **current})
     return result
 
 
