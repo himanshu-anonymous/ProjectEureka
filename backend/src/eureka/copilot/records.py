@@ -145,6 +145,15 @@ def parse_period(query: str) -> Tuple[Optional[date], Optional[date]]:
     return None, None
 
 
+def _names_district(term: str) -> bool:
+    """True for a district's name in any case form, e.g. पुण्यातील. A town in it, such as Baramati, stays a topic."""
+    from eureka.copilot.policy_guardrail import _extract_district_mentions
+
+    return bool(extract_referenced_districts(term)) or any(
+        fold(name).lower().startswith(term[:3]) for code in _extract_district_mentions(term) for name in NAMES[code]
+    )
+
+
 def topic_terms(query: str) -> List[str]:
     """The words of a question that name its subject."""
     text = query
@@ -154,7 +163,7 @@ def topic_terms(query: str) -> List[str]:
         return []
     # The keyword helper returns filler words when a text has nothing else.
     terms = [fold(word) for word in extract_query_keywords(text) if word not in _STOP_WORDS]
-    return list(dict.fromkeys(term for term in terms if len(term) > 1 and not extract_referenced_districts(term)))[:6]
+    return list(dict.fromkeys(term for term in terms if len(term) > 1 and not _names_district(term)))[:6]
 
 
 def word_root(term: str) -> str:

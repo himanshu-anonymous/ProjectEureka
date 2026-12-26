@@ -143,6 +143,13 @@ def test_mood_is_understood_in_three_languages(store, question):
     assert (tool, result["data"]["total"]) == ("sentiment_overview", 3)
 
 
+@pytest.mark.parametrize(("question", "topics"), [
+    ("पुण्यातील जनभावना", []), ("नाशकातील बातम्या", []), ("ठाण्यातील बातम्या", []), ("बारामती बातम्या", ["बारामती"]), ("Baramati news", ["baramati"]),
+])
+def test_a_district_is_not_its_own_topic_but_a_town_is(question, topics):
+    assert records.topic_terms(news._TONE_WORDS.sub(" ", question.lower())) == topics
+
+
 @pytest.mark.parametrize("question", ["rank districts by sentiment score", "compare sentiment in Pune and Nashik"])
 def test_rankings_are_not_mood_questions(question):
     assert not news.asks_for_tone(question)

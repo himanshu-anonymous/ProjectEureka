@@ -732,6 +732,7 @@ export const CopilotDrawer: React.FC = () => {
 
     // Assistant response
     const cited = new Set((msg.claims || []).flatMap((claim) => claim.evidence || []));
+    const stated = new Set(msg.viewSpec?.components?.filter((c: any) => c.component === 'Callout').map((c: any) => c.message));
     const listsRecords = msg.viewSpec?.components?.some((c: any) => c.component === 'RecordList');
     const sources = msg.modelId && !listsRecords ? (msg.evidencePack?.items || []).filter((ev: any) => cited.has(ev.id)) : [];
     return (
@@ -770,7 +771,10 @@ export const CopilotDrawer: React.FC = () => {
                 </ul>
               </div>
             )}
-            {msg.viewSpec.components.map((c: any, idx: number) => renderViewSpecComponent(c, idx))}
+            {msg.viewSpec.components.map((c: any, idx: number) =>
+              // A chart's caption is left out when the answer above it already says the same.
+              renderViewSpecComponent(stated.has(c.text_summary) ? { ...c, text_summary: undefined } : c, idx)
+            )}
           </div>
         ) : (
           renderFallbackMarkupOrText(msg.content, msg)

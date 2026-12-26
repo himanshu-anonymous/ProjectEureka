@@ -15,7 +15,7 @@ MAX_SHARES = 5
 MAX_BARS = 10
 # Fewer headlines than this say little about a district's mood.
 FEW_HEADLINES = 10
-MIN_CHARTED = 5
+LISTED_ANSWER = 5
 
 _LABELS = {
     "en": {
@@ -236,7 +236,7 @@ def records_components(result: Dict[str, Any], language: str = "en") -> List[Any
                 "title": hit["title"], "date": _day(hit["date"]), "url": hit["source_url"],
                 "place": names.get(hit["district_code"]) or labels["statewide"],
             }
-            for hit in data["hits"]
+            for hit in data["hits"][:LISTED_ANSWER if news else None]
         ],
     )
     return [CalloutSpec(type="info", message=summary), *charts, *([listed] if listed.items else []), *news]
@@ -288,12 +288,12 @@ def tone_components(result: Dict[str, Any], language: str = "en") -> List[AnyCom
             title=labels["tone_day"], x_key="day", y_key=tones[0], series_keys=tones, data=daily, text_summary=summary,
             table_alternative=DataTableSpec(columns=["day", *tones], rows=daily, caption=labels["tone_day"]),
         )]
-    elif data["total"] >= MIN_CHARTED and view in ("pie", "donut"):
+    elif data["total"] >= FEW_HEADLINES and view in ("pie", "donut"):
         charts = [PieChartSpec(
             title=labels["tone_title"], variant=view, categories=[row["tone"] for row in rows], values=[row[labels["headlines"]] for row in rows],
             data=[{"name": row["tone"], "value": row[labels["headlines"]]} for row in rows], text_summary=summary, table_alternative=table,
         )]
-    elif data["total"] >= MIN_CHARTED:
+    elif data["total"] >= FEW_HEADLINES:
         charts = [BarChartSpec(
             title=labels["tone_title"], x_key="tone", y_key=labels["headlines"], data=rows, text_summary=summary, table_alternative=table,
         )]
