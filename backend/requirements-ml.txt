@@ -38,7 +38,7 @@ transformers>=4.38.2
 torch>=2.2.0
 scipy>=1.17.1
 torch-geometric>=2.8.1
-torch-geometric-temporal>=0.54.0
+torch-geometric-temporal>=0.56.2
 
 # ONNX & Triton Client Inference
 onnx>=1.15.0
