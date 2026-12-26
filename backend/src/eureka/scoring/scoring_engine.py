@@ -39,7 +39,9 @@ from eureka.core.reference_data import (
 )
 from eureka.models.enums import VerificationStatus
 from eureka.models.orm import (
+    MAHASAMVAD_BINDING,
     CanonicalEvent,
+    EventSourceLink,
     FactCheckTicket,
     NormalizedRecord,
     PillarScoreSnapshot,
@@ -614,43 +616,24 @@ class CompositeScoringEngine:
         refuted_90m = session.execute(rumor_ref_stmt).scalar()
         p1 = cls.calculate_response_velocity_sla(refuted_90m, total_rumors)
 
-        # P2: Evidence Grounding & Provenance (normalized records / verified canonical events ratio)
-        ev_tot_stmt = select(func.count(CanonicalEvent.id)).where(
-            CanonicalEvent.last_updated_at >= window_start
-        )
-        ev_ver_stmt = select(func.count(CanonicalEvent.id)).where(
-            CanonicalEvent.last_updated_at >= window_start,
-            CanonicalEvent.verification_status == VerificationStatus.VERIFIED.value,
-        )
+        # Imported releases are search evidence, not observations of officer performance.
+        is_release = select(EventSourceLink.id).where(
+            EventSourceLink.canonical_event_id == CanonicalEvent.id,
+            EventSourceLink.bound_by == MAHASAMVAD_BINDING,
+        ).exists()
+        sentiment = func.lower(CanonicalEvent.sentiment_label)
+        counts = select(
+            func.count(CanonicalEvent.id),
+            func.count().filter(CanonicalEvent.verification_status == VerificationStatus.VERIFIED.value),
+            func.count().filter(sentiment == "positive"),
+            func.count().filter(sentiment == "negative"),
+            func.count(CanonicalEvent.sentiment_label),
+        ).where(CanonicalEvent.last_updated_at >= window_start, ~is_release)
         if validated_code:
-            ev_tot_stmt = ev_tot_stmt.where(CanonicalEvent.district_code == validated_code)
-            ev_ver_stmt = ev_ver_stmt.where(CanonicalEvent.district_code == validated_code)
+            counts = counts.where(CanonicalEvent.district_code == validated_code)
 
-        total_events = session.execute(ev_tot_stmt).scalar()
-        verified_events = session.execute(ev_ver_stmt).scalar()
+        total_events, verified_events, pos_count, neg_count, tot_classified = session.execute(counts).one()
         p2 = cls.calculate_evidence_grounding(verified_events, total_events)
-
-        # P3: Public Sentiment & Risk Mitigation (classified CanonicalEvents NSI normalized to [0.0, 1.0])
-        pos_stmt = select(func.count(CanonicalEvent.id)).where(
-            CanonicalEvent.last_updated_at >= window_start,
-            func.lower(CanonicalEvent.sentiment_label) == "positive",
-        )
-        neg_stmt = select(func.count(CanonicalEvent.id)).where(
-            CanonicalEvent.last_updated_at >= window_start,
-            func.lower(CanonicalEvent.sentiment_label) == "negative",
-        )
-        tot_stmt = select(func.count(CanonicalEvent.id)).where(
-            CanonicalEvent.last_updated_at >= window_start,
-            CanonicalEvent.sentiment_label.is_not(None),
-        )
-        if validated_code:
-            pos_stmt = pos_stmt.where(CanonicalEvent.district_code == validated_code)
-            neg_stmt = neg_stmt.where(CanonicalEvent.district_code == validated_code)
-            tot_stmt = tot_stmt.where(CanonicalEvent.district_code == validated_code)
-
-        pos_count = session.execute(pos_stmt).scalar()
-        neg_count = session.execute(neg_stmt).scalar()
-        tot_classified = session.execute(tot_stmt).scalar()
         p3, nsi = cls.calculate_sentiment_risk(pos_count, neg_count, tot_classified)
 
         composite = cls.compute_composite_score(

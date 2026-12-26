@@ -22,14 +22,14 @@ from eureka.core.celery_app import celery_app
 from eureka.core.database import sync_db_context
 from eureka.core.reference_data import DISTRICTS
 from eureka.models.enums import CanonicalEventStatus, DetectedLanguage, IngestionRunStatus, SourceLane, VerificationStatus
-from eureka.models.orm import CanonicalEvent, EventSourceLink, IngestionRun, NormalizedRecord, RawEvent, SourceRegistry
+from eureka.models.orm import MAHASAMVAD_BINDING, CanonicalEvent, EventSourceLink, IngestionRun, NormalizedRecord, RawEvent, SourceRegistry
 from eureka.processor.onnx_muril import detect_text_language
 
 logger = logging.getLogger(__name__)
 
 API_URL = "https://mahasamvad.in/wp-json/wp/v2/posts"
 SOURCE_NAME = "Mahasamvad archive (DGIPR)"
-APPROVED_BY = "source-approved:mahasamvad"
+APPROVED_BY = MAHASAMVAD_BINDING
 BATCH_SIZE = 200
 SUMMARY_LENGTH = 4000
 

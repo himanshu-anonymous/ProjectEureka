@@ -155,6 +155,9 @@ class CanonicalEvent(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     binding_decisions: Mapped[List["BindingDecision"]] = relationship("BindingDecision", back_populates="canonical_event")
 
 
+MAHASAMVAD_BINDING = "source-approved:mahasamvad"
+
+
 class EventSourceLink(Base, UUIDPrimaryKeyMixin):
     """Many-to-one mapping linking normalized source records to canonical events."""
 
