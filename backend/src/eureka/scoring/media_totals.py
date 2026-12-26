@@ -13,6 +13,18 @@ FALLBACK_TIMEOUT_MS = 15_000
 FAST_TURNAROUND_MINS = 60.0
 PRESS_RELEASE = "Press Release"
 FACT_CHECK = "Fact-Check Ticket"
+# Production also holds about 7.15M imported headlines under other types ("tv_ocr", "x_regional", ...).
+# They are not about Maharashtra, and reading them all takes longer than a request may.
+COUNTED_TYPES = (
+    PRESS_RELEASE,
+    FACT_CHECK,
+    "Official Press Release",
+    "News Article",
+    "News Clipping",
+    "Social Media",
+    "Social Media Pulse",
+    "Citizen Grievance",
+)
 
 
 @dataclass
@@ -40,7 +52,7 @@ def _live_totals():
         func.sum(case((MediaEvent.crisis_resolved.is_(True), 1), else_=0)).label("resolved"),
         func.coalesce(func.sum(MediaEvent.sentiment_score), 0.0).label("sentiment_sum"),
         func.count(MediaEvent.sentiment_score).label("sentiment_rows"),
-    ).group_by(MediaEvent.district, MediaEvent.event_type)
+    ).where(MediaEvent.event_type.in_(COUNTED_TYPES)).group_by(MediaEvent.district, MediaEvent.event_type)
 
 
 def _totals_ready(session: Session) -> bool:
@@ -55,7 +67,7 @@ def district_media_totals(
     """Return totals keyed by stored district name, optionally for some districts only."""
     names: Optional[List[str]] = None if district_names is None else list(district_names)
     if _totals_ready(session):
-        stmt = select(MediaEventTotal.__table__)
+        stmt = select(MediaEventTotal.__table__).where(MediaEventTotal.event_type.in_(COUNTED_TYPES))
         if names is not None:
             stmt = stmt.where(MediaEventTotal.district.in_(names))
     else:
