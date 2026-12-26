@@ -27,9 +27,9 @@
 <path d="M1082 170H1364M1082 165V175M1364 165V175" stroke="#9CC3EA" fill="none"/>
 <text x="1426" y="160" font-size="14" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.5">SCREENS</text>
 <path d="M1426 170H1708M1426 165V175M1708 165V175" stroke="#9CC3EA" fill="none"/>
-<path d="M332 275H342V271H393" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
-<path d="M332 431H351V297H393" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
-<path d="M332 587H360V596H393" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M332 230H342V271H393" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M332 372H351V297H393" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M332 514H360V596H393" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
 <path d="M535 324V408" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
 <path d="M535 472V556" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
 <path d="M676 440H686V268H737" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
@@ -46,41 +46,48 @@
 <path d="M1364 350H1374V358H1425" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
 <path d="M1364 522H1383V678H1425" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
 <path d="M1567 398V482" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
-<rect x="50" y="235" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
-<path d="M55 251V240H66M316 310H327V299" fill="none" stroke="#9CC3EA"/>
-<circle cx="73" cy="260" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="73" y="264" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">1</text>
-<circle cx="317" cy="253" r="5.5" fill="#6BF2A8"/>
-<text x="93" y="265" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">News feeds</text>
-<text x="64" y="287" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">PIB Mumbai, Hindustan Times, ABP</text>
-<text x="64" y="303" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Majha, eSakal</text>
-<rect x="50" y="399" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
-<path d="M55 415V404H66M316 458H327V447" fill="none" stroke="#9CC3EA"/>
-<circle cx="73" cy="424" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="73" y="428" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">2</text>
-<circle cx="317" cy="417" r="5.5" fill="#6BF2A8"/>
-<text x="93" y="429" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Mahasamvad</text>
-<text x="64" y="451" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Official DGIPR releases</text>
-<rect x="50" y="547" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
-<path d="M55 563V552H66M316 622H327V611" fill="none" stroke="#9CC3EA"/>
-<circle cx="73" cy="572" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="73" y="576" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">3</text>
-<circle cx="317" cy="565" r="5.5" fill="#6BF2A8"/>
-<text x="93" y="577" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Officers</text>
-<text x="64" y="599" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Questions, reviews, proofs, print</text>
-<text x="64" y="615" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">clippings</text>
-<rect x="50" y="711" width="282" height="82" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
-<path d="M55 727V716H66M316 788H327V777" fill="none" stroke="#9CC3EA"/>
-<circle cx="73" cy="736" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="73" y="740" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">4</text>
-<circle cx="317" cy="729" r="5.5" fill="#FFC857"/>
-<text x="93" y="741" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Social, TV, hoardings,</text>
-<text x="93" y="759" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">grievances</text>
-<text x="64" y="781" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">No source connected</text>
+<rect x="50" y="190" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M55 206V195H66M316 265H327V254" fill="none" stroke="#9CC3EA"/>
+<circle cx="73" cy="215" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="73" y="220" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">1</text>
+<circle cx="317" cy="208" r="5.5" fill="#6BF2A8"/>
+<text x="93" y="220" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">News feeds</text>
+<text x="64" y="242" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">PIB Mumbai, Hindustan Times, ABP</text>
+<text x="64" y="258" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Majha, eSakal</text>
+<rect x="50" y="340" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M55 356V345H66M316 399H327V388" fill="none" stroke="#9CC3EA"/>
+<circle cx="73" cy="365" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="73" y="370" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">2</text>
+<circle cx="317" cy="358" r="5.5" fill="#6BF2A8"/>
+<text x="93" y="370" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Mahasamvad</text>
+<text x="64" y="392" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Official DGIPR releases</text>
+<rect x="50" y="474" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M55 490V479H66M316 549H327V538" fill="none" stroke="#9CC3EA"/>
+<circle cx="73" cy="499" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="73" y="504" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">3</text>
+<circle cx="317" cy="492" r="5.5" fill="#6BF2A8"/>
+<text x="93" y="504" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Officers</text>
+<text x="64" y="526" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Questions, reviews, proofs, print</text>
+<text x="64" y="542" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">clippings</text>
+<rect x="50" y="624" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M55 640V629H66M316 699H327V688" fill="none" stroke="#9CC3EA"/>
+<circle cx="73" cy="649" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="73" y="654" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">4</text>
+<circle cx="317" cy="642" r="5.5" fill="#6BF2A8"/>
+<text x="93" y="654" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Published records</text>
+<text x="64" y="676" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Grievances, one hoarding list,</text>
+<text x="64" y="692" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">offices, YouTube</text>
+<rect x="50" y="774" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M55 790V779H66M316 833H327V822" fill="none" stroke="#9CC3EA"/>
+<circle cx="73" cy="799" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="73" y="804" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">5</text>
+<circle cx="317" cy="792" r="5.5" fill="#FFC857"/>
+<text x="93" y="804" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Social posts, other TV</text>
+<text x="64" y="826" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">No source connected</text>
 <rect x="394" y="244" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M399 260V249H410M660 319H671V308" fill="none" stroke="#9CC3EA"/>
 <circle cx="417" cy="269" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="417" y="274" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">5</text>
+<text x="417" y="274" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">6</text>
 <circle cx="661" cy="262" r="5.5" fill="#6BF2A8"/>
 <text x="437" y="274" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Collectors</text>
 <text x="408" y="296" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">celery_worker, started by</text>
@@ -88,14 +95,14 @@
 <rect x="394" y="408" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M399 424V413H410M660 467H671V456" fill="none" stroke="#9CC3EA"/>
 <circle cx="417" cy="433" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="417" y="438" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">6</text>
+<text x="417" y="438" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">7</text>
 <circle cx="661" cy="426" r="5.5" fill="#6BF2A8"/>
 <text x="437" y="438" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Matching and tagging</text>
 <text x="408" y="460" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Same event? Which district?</text>
 <rect x="394" y="556" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M399 572V561H410M660 631H671V620" fill="none" stroke="#9CC3EA"/>
 <circle cx="417" cy="581" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="417" y="586" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">7</text>
+<text x="417" y="586" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">8</text>
 <circle cx="661" cy="574" r="5.5" fill="#6BF2A8"/>
 <text x="437" y="586" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">ml_worker</text>
 <text x="408" y="608" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Tone, meaning search, reranking,</text>
@@ -103,21 +110,21 @@
 <rect x="394" y="720" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M399 736V725H410M660 779H671V768" fill="none" stroke="#9CC3EA"/>
 <circle cx="417" cy="745" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="417" y="750" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">8</text>
+<text x="417" y="750" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">9</text>
 <circle cx="661" cy="738" r="5.5" fill="#6BF2A8"/>
 <text x="437" y="750" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Scoring and alerts</text>
 <text x="408" y="772" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Every 15 and every 5 minutes</text>
 <rect x="738" y="252" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M743 268V257H754M1004 311H1015V300" fill="none" stroke="#9CC3EA"/>
 <circle cx="761" cy="277" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="761" y="282" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">9</text>
+<text x="761" y="282" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">10</text>
 <circle cx="1005" cy="270" r="5.5" fill="#6BF2A8"/>
 <text x="781" y="282" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">PostgreSQL 16</text>
 <text x="752" y="304" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">The main record. 44 tables</text>
 <rect x="738" y="400" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M743 416V405H754M1004 475H1015V464" fill="none" stroke="#9CC3EA"/>
 <circle cx="761" cy="425" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="761" y="430" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">10</text>
+<text x="761" y="430" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">11</text>
 <circle cx="1005" cy="418" r="5.5" fill="#6BF2A8"/>
 <text x="781" y="430" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Neo4j</text>
 <text x="752" y="452" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">36 districts, 146 border links,</text>
@@ -125,21 +132,21 @@
 <rect x="738" y="564" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M743 580V569H754M1004 623H1015V612" fill="none" stroke="#9CC3EA"/>
 <circle cx="761" cy="589" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="761" y="594" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">11</text>
+<text x="761" y="594" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">12</text>
 <circle cx="1005" cy="582" r="5.5" fill="#6BF2A8"/>
 <text x="781" y="594" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Qdrant</text>
 <text x="752" y="616" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Meaning index of approved evidence</text>
 <rect x="738" y="712" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M743 728V717H754M1004 771H1015V760" fill="none" stroke="#9CC3EA"/>
 <circle cx="761" cy="737" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="761" y="742" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">12</text>
+<text x="761" y="742" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">13</text>
 <circle cx="1005" cy="730" r="5.5" fill="#6BF2A8"/>
 <text x="781" y="742" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Redis</text>
 <text x="752" y="764" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Job queues and short-lived cache</text>
 <rect x="1082" y="302" width="282" height="96" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M1087 318V307H1098M1348 393H1359V382" fill="none" stroke="#9CC3EA"/>
 <circle cx="1105" cy="327" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="1105" y="332" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">13</text>
+<text x="1105" y="332" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">14</text>
 <circle cx="1349" cy="320" r="5.5" fill="#6BF2A8"/>
 <text x="1125" y="332" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">FastAPI</text>
 <text x="1096" y="354" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Sign-in, access rules and every data</text>
@@ -148,7 +155,7 @@
 <rect x="1082" y="482" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M1087 498V487H1098M1348 557H1359V546" fill="none" stroke="#9CC3EA"/>
 <circle cx="1105" cy="507" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="1105" y="512" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">14</text>
+<text x="1105" y="512" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">15</text>
 <circle cx="1349" cy="500" r="5.5" fill="#6BF2A8"/>
 <text x="1125" y="512" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Nirdeshak copilot</text>
 <text x="1096" y="534" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Rules, question sorter, tools,</text>
@@ -156,7 +163,7 @@
 <rect x="1082" y="646" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M1087 662V651H1098M1348 721H1359V710" fill="none" stroke="#9CC3EA"/>
 <circle cx="1105" cy="671" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="1105" y="676" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">15</text>
+<text x="1105" y="676" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">16</text>
 <circle cx="1349" cy="664" r="5.5" fill="#6BF2A8"/>
 <text x="1125" y="676" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Local language model</text>
 <text x="1096" y="698" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Qwen2.5-3B on llama.cpp</text>
@@ -164,7 +171,7 @@
 <rect x="1426" y="318" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M1431 334V323H1442M1692 393H1703V382" fill="none" stroke="#9CC3EA"/>
 <circle cx="1449" cy="343" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="1449" y="348" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">16</text>
+<text x="1449" y="348" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">17</text>
 <circle cx="1693" cy="336" r="5.5" fill="#6BF2A8"/>
 <text x="1469" y="348" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">MCC web app</text>
 <text x="1440" y="370" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Next.js 16. Holds the officer&#x27;s</text>
@@ -172,7 +179,7 @@
 <rect x="1426" y="482" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M1431 498V487H1442M1692 557H1703V546" fill="none" stroke="#9CC3EA"/>
 <circle cx="1449" cy="507" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="1449" y="512" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">17</text>
+<text x="1449" y="512" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">18</text>
 <circle cx="1693" cy="500" r="5.5" fill="#6BF2A8"/>
 <text x="1469" y="512" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Dashboard and pages</text>
 <text x="1440" y="534" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Map, news, rankings, verification</text>
@@ -180,7 +187,7 @@
 <rect x="1426" y="646" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M1431 662V651H1442M1692 705H1703V694" fill="none" stroke="#9CC3EA"/>
 <circle cx="1449" cy="671" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="1449" y="676" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">18</text>
+<text x="1449" y="676" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">19</text>
 <circle cx="1693" cy="664" r="5.5" fill="#6BF2A8"/>
 <text x="1469" y="676" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Copilot drawer</text>
 <text x="1440" y="698" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Answers, charts, source links</text>

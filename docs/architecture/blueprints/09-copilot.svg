@@ -92,7 +92,7 @@
 <path d="M399 712V701H410M660 771H671V760" fill="none" stroke="#9CC3EA"/>
 <circle cx="417" cy="721" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
 <text x="417" y="726" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">7</text>
-<circle cx="661" cy="714" r="5.5" fill="#7FD4FF"/>
+<circle cx="661" cy="714" r="5.5" fill="#6BF2A8"/>
 <text x="437" y="726" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Question sorter</text>
 <text x="408" y="748" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">question_sorter.py</text>
 <text x="408" y="764" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Trained. Used when no rule fits</text>
@@ -102,9 +102,9 @@
 <text x="761" y="340" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">8</text>
 <circle cx="1005" cy="328" r="5.5" fill="#6BF2A8"/>
 <text x="781" y="340" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Tools</text>
-<text x="752" y="362" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Records, mood, profile, compare,</text>
-<text x="752" y="378" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">trend, ranking, neighbours, rumours,</text>
-<text x="752" y="394" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">forecast</text>
+<text x="752" y="362" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Records, mood, grievances,</text>
+<text x="752" y="378" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">hoardings, profile, compare, trend,</text>
+<text x="752" y="394" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">ranking, neighbours, rumours</text>
 <rect x="738" y="490" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M743 506V495H754M1004 565H1015V554" fill="none" stroke="#9CC3EA"/>
 <circle cx="761" cy="515" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>

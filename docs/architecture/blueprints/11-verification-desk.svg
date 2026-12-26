@@ -32,16 +32,16 @@
 <path d="M535 332V416" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
 <path d="M535 480V564" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
 <path d="M535 628V712" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
-<path d="M676 300H686V432H737" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
-<path d="M676 448H695V572H737" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
-<path d="M676 736H704V720H737" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
-<path d="M1020 300H1030V357H1081" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
-<path d="M1020 432H1039V518H1081" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
-<path d="M1020 572H1048V546H1081" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
-<path d="M1020 720H1057V689H1081" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
-<path d="M1364 357H1374V429H1425" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
-<path d="M1364 532H1383V451H1425" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
-<path d="M1364 689H1392V588H1425" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M676 300H686V350H737" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M676 448H695V490H737" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M676 736H704V638H737" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1020 218H1030V357H1081" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1020 350H1039V518H1081" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1020 490H1048V546H1081" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1020 638H1057V689H1081" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1364 357H1374V355H1425" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1364 532H1383V377H1425" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M1364 689H1392V514H1425" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
 <rect x="50" y="408" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M55 424V413H66M316 467H327V456" fill="none" stroke="#9CC3EA"/>
 <circle cx="73" cy="433" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
@@ -83,36 +83,44 @@
 <text x="417" y="742" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">6</text>
 <circle cx="661" cy="730" r="5.5" fill="#7FD4FF"/>
 <text x="437" y="742" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">4. Publish or withdraw</text>
-<rect x="738" y="276" width="282" height="48" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
-<path d="M743 292V281H754M1004 319H1015V308" fill="none" stroke="#9CC3EA"/>
-<circle cx="761" cy="301" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="761" y="306" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">7</text>
-<circle cx="1005" cy="294" r="5.5" fill="#7FD4FF"/>
-<text x="781" y="306" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">verification_officers</text>
-<rect x="738" y="408" width="282" height="48" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
-<path d="M743 424V413H754M1004 451H1015V440" fill="none" stroke="#9CC3EA"/>
-<circle cx="761" cy="433" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="761" y="438" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">8</text>
-<circle cx="1005" cy="426" r="5.5" fill="#7FD4FF"/>
-<text x="781" y="438" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">verification_cases</text>
-<rect x="738" y="540" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
-<path d="M743 556V545H754M1004 599H1015V588" fill="none" stroke="#9CC3EA"/>
-<circle cx="761" cy="565" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="761" y="570" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">9</text>
-<circle cx="1005" cy="558" r="5.5" fill="#7FD4FF"/>
-<text x="781" y="570" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">verification_proofs</text>
-<text x="752" y="592" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Files are kept with a checksum</text>
-<rect x="738" y="688" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
-<path d="M743 704V693H754M1004 747H1015V736" fill="none" stroke="#9CC3EA"/>
-<circle cx="761" cy="713" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="761" y="718" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">10</text>
-<circle cx="1005" cy="706" r="5.5" fill="#6BF2A8"/>
-<text x="781" y="718" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">human_review_actions</text>
-<text x="752" y="740" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">History that is never erased</text>
+<rect x="738" y="194" width="282" height="48" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M743 210V199H754M1004 237H1015V226" fill="none" stroke="#9CC3EA"/>
+<circle cx="761" cy="219" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="761" y="224" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">7</text>
+<circle cx="1005" cy="212" r="5.5" fill="#7FD4FF"/>
+<text x="781" y="224" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">verification_officers</text>
+<rect x="738" y="326" width="282" height="48" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M743 342V331H754M1004 369H1015V358" fill="none" stroke="#9CC3EA"/>
+<circle cx="761" cy="351" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="761" y="356" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">8</text>
+<circle cx="1005" cy="344" r="5.5" fill="#7FD4FF"/>
+<text x="781" y="356" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">verification_cases</text>
+<rect x="738" y="458" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M743 474V463H754M1004 517H1015V506" fill="none" stroke="#9CC3EA"/>
+<circle cx="761" cy="483" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="761" y="488" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">9</text>
+<circle cx="1005" cy="476" r="5.5" fill="#7FD4FF"/>
+<text x="781" y="488" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">verification_proofs</text>
+<text x="752" y="510" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Files are kept with a checksum</text>
+<rect x="738" y="606" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M743 622V611H754M1004 665H1015V654" fill="none" stroke="#9CC3EA"/>
+<circle cx="761" cy="631" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="761" y="636" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">10</text>
+<circle cx="1005" cy="624" r="5.5" fill="#6BF2A8"/>
+<text x="781" y="636" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">human_review_actions</text>
+<text x="752" y="658" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">History that is never erased</text>
+<rect x="738" y="754" width="282" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M743 770V759H754M1004 829H1015V818" fill="none" stroke="#9CC3EA"/>
+<circle cx="761" cy="779" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="761" y="784" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">11</text>
+<circle cx="1005" cy="772" r="5.5" fill="#7FD4FF"/>
+<text x="781" y="784" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">headline_checks</text>
+<text x="752" y="806" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">The accuracy sample. Never used for</text>
+<text x="752" y="822" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">training</text>
 <rect x="1082" y="307" width="282" height="100" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M1087 323V312H1098M1348 402H1359V391" fill="none" stroke="#9CC3EA"/>
 <circle cx="1105" cy="332" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="1105" y="336" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">11</text>
+<text x="1105" y="336" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">12</text>
 <circle cx="1349" cy="325" r="5.5" fill="#6BF2A8"/>
 <text x="1125" y="337" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">GET</text>
 <text x="1125" y="355" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">/api/v1/verification/</text>
@@ -121,7 +129,7 @@
 <rect x="1082" y="491" width="282" height="82" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M1087 507V496H1098M1348 568H1359V557" fill="none" stroke="#9CC3EA"/>
 <circle cx="1105" cy="516" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="1105" y="520" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">12</text>
+<text x="1105" y="520" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">13</text>
 <circle cx="1349" cy="509" r="5.5" fill="#7FD4FF"/>
 <text x="1125" y="521" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">/api/v1/verification/</text>
 <text x="1125" y="539" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">cases/{id}</text>
@@ -129,31 +137,38 @@
 <rect x="1082" y="657" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M1087 673V662H1098M1348 716H1359V705" fill="none" stroke="#9CC3EA"/>
 <circle cx="1105" cy="682" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="1105" y="686" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">13</text>
+<text x="1105" y="686" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">14</text>
 <circle cx="1349" cy="675" r="5.5" fill="#6BF2A8"/>
 <text x="1125" y="687" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">outbox_events</text>
 <text x="1096" y="709" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Tells the graph and the index</text>
-<rect x="1426" y="408" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
-<path d="M1431 424V413H1442M1692 467H1703V456" fill="none" stroke="#9CC3EA"/>
-<circle cx="1449" cy="433" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="1449" y="438" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">14</text>
-<circle cx="1693" cy="426" r="5.5" fill="#6BF2A8"/>
-<text x="1469" y="438" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Verification page</text>
-<text x="1440" y="460" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">/verification</text>
-<rect x="1426" y="556" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
-<path d="M1431 572V561H1442M1692 615H1703V604" fill="none" stroke="#9CC3EA"/>
-<circle cx="1449" cy="581" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
-<text x="1449" y="586" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">15</text>
-<circle cx="1693" cy="574" r="5.5" fill="#6BF2A8"/>
-<text x="1469" y="586" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Labels everywhere</text>
-<text x="1440" y="608" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">UNVERIFIED becomes VERIFIED</text>
+<rect x="1426" y="334" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1431 350V339H1442M1692 393H1703V382" fill="none" stroke="#9CC3EA"/>
+<circle cx="1449" cy="359" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1449" y="364" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">15</text>
+<circle cx="1693" cy="352" r="5.5" fill="#6BF2A8"/>
+<text x="1469" y="364" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Verification page</text>
+<text x="1440" y="386" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">/verification</text>
+<rect x="1426" y="482" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1431 498V487H1442M1692 541H1703V530" fill="none" stroke="#9CC3EA"/>
+<circle cx="1449" cy="507" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1449" y="512" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">16</text>
+<circle cx="1693" cy="500" r="5.5" fill="#6BF2A8"/>
+<text x="1469" y="512" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Labels everywhere</text>
+<text x="1440" y="534" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">UNVERIFIED becomes VERIFIED</text>
+<rect x="1426" y="630" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1431 646V635H1442M1692 689H1703V678" fill="none" stroke="#9CC3EA"/>
+<circle cx="1449" cy="655" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1449" y="660" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">17</text>
+<circle cx="1693" cy="648" r="5.5" fill="#7FD4FF"/>
+<text x="1469" y="660" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Check 200 headlines</text>
+<text x="1440" y="682" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">HeadlineCheck.tsx, tags hidden</text>
 <path d="M26 868H1734M1340 868V1094" stroke="#EAF4FF" stroke-width="1.4"/>
 <text x="50" y="896" font-size="13" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.2">WHO CAN SEE IT</text>
 <text x="50" y="918" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- Changing a status: named verification officers, inside their own area.</text>
-<text x="50" y="934" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- Naming officers: DG State Admin.</text>
+<text x="50" y="934" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- Naming officers and checking headlines: DG State Admin.</text>
 <text x="695" y="896" font-size="13" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.2">TO START USING IT</text>
 <text x="695" y="918" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- Send the list of officers: username, role and district.</text>
-<text x="695" y="934" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- No case has been opened yet.</text>
+<text x="695" y="934" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- The headline check starts once 200 stories newer than the tone model are collected.</text>
 <text x="1358" y="898" font-size="19" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="2">PROJECT EUREKA</text>
 <text x="1358" y="918" font-size="13" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">DGIPR Maha-Command Center</text>
 <path d="M1340 932H1734M1340 1012H1734M1540 1012V1094" stroke="#9CC3EA"/>

@@ -171,6 +171,8 @@ How a change reaches officers, and how to go back if something is wrong.
 
 - District scores have not been updated since 9 December 2026, because there are too few real tickets and verified events.
 - The forecast has no valid history to learn from, so it stays off.
-- Social media, television, hoardings, grievances and department figures have no data source. Their panels are labelled Sample.
+- Social media posts, other TV channels, officer names and hoardings outside Mira Bhayandar have no data source. They are labelled Sample.
+- District grievance figures are from June 2025. The state portal does not allow programs to read newer district figures.
+- The accuracy of district and tone tags has not been checked by an officer yet.
 - No verification officer has been named and no passkey has been registered.
 - The website can be reached only on the Tailscale network.
