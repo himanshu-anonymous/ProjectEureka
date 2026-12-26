@@ -55,7 +55,7 @@ def _value(item: Any) -> str:
 
 
 def _may_verify(session: Any, user: TokenData) -> bool:
-    officer = session.get(VerificationOfficer, user.username)
+    officer = session.get(VerificationOfficer, user.username.lower())
     return officer is not None and officer.revoked_at is None
 
 
@@ -165,19 +165,21 @@ def _officer_audit(session: Any, username: str, user: TokenData, old: str, new: 
 
 @router.post("/officers", status_code=201)
 def add_officer(body: OfficerRequest, user: TokenData = Depends(require_roles([UserRole.DG_STATE_ADMIN]))) -> Dict[str, str]:
+    username = body.username.lower()
     with sync_db_context() as session:
-        officer = session.get(VerificationOfficer, body.username)
+        officer = session.get(VerificationOfficer, username)
         if officer is None or officer.revoked_at is not None:
-            officer = officer or VerificationOfficer(username=body.username)
+            officer = officer or VerificationOfficer(username=username)
             officer.granted_by, officer.granted_at, officer.revoked_by, officer.revoked_at = user.username, _now(), None, None
             session.add(officer)
-            _officer_audit(session, body.username, user, "none", "active", "GRANT_VERIFICATION")
+            _officer_audit(session, username, user, "none", "active", "GRANT_VERIFICATION")
             session.commit()
-    return {"username": body.username}
+    return {"username": username}
 
 
 @router.delete("/officers/{username}", status_code=204)
 def remove_officer(username: str, user: TokenData = Depends(require_roles([UserRole.DG_STATE_ADMIN]))) -> None:
+    username = username.lower()
     with sync_db_context() as session:
         officer = session.get(VerificationOfficer, username)
         if officer is None or officer.revoked_at is not None:

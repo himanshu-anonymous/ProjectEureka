@@ -79,7 +79,7 @@ def desk(monkeypatch, tmp_path):
     client.factory = factory
     client.news = add("New bridge in Palghar opened", {"ingested_via": "rss_connector", "outlet": "eSakal", "url": "https://news.example/1"})
     client.sample = add("Sample bridge event", {"department": "PWD"})
-    for name in ("dio.palghar", "dio.pune"):
+    for name in ("Dio.Palghar", "dio.pune"):
         assert client.post("/api/v1/verification/officers", headers=ADMIN, json={"username": name}).status_code == 201
     yield client
     engine.dispose()
