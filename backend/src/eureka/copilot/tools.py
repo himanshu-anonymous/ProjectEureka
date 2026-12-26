@@ -237,8 +237,9 @@ def district_scorecards(**kwargs: Any) -> Dict[str, Any]:
         kwargs["sort_by"] = PILLAR_ALIASES[kwargs["sort_by"]]
     res = tool_query_all_36_districts(**kwargs)
     for d in res["districts"]:
-        d["composite_index"] = round(100 * d["composite_index"], 2)
-        d["pillars"] = {name: round(PILLAR_MAX_POINTS[name] * value, 2) for name, value in d["pillars"].items()}
+        if d["composite_index"] is not None:
+            d["composite_index"] = round(100 * d["composite_index"], 2)
+            d["pillars"] = {name: round(PILLAR_MAX_POINTS[name] * value, 2) for name, value in d["pillars"].items()}
         d["source_status"] = res["source_status"]
     overview = res.get("statewide_overview") or {}
     if overview.get("statewide_avg_composite_index") is not None:
@@ -868,12 +869,14 @@ def tool_division_rollup(principal: CopilotPrincipal, args: DivisionRollupArgs) 
         d["source_status"] = status
         d["source_url"] = f"/district/{c}"
 
-    avg_score = round(sum(d.get("composite_index", 0) for d in districts) / len(districts), 2)
+    scores = [d["composite_index"] for d in districts if d["composite_index"] is not None]
+    avg_score = round(sum(scores) / len(scores), 2) if scores else None
     return build_tool_response({
         "evidence_id": f"E_division_{div_name}",
         "division": div_name,
         "district_count": len(districts),
         "average_composite_index": avg_score,
+        "scored_district_count": len(scores),
         "districts": districts,
         "source_table": "division_rollups",
         "source_id": div_name,

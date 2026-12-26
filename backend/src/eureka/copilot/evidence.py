@@ -12,6 +12,9 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from pydantic import BaseModel, Field
 
 
+_SCORE_METRICS = ("composite_index", "average_composite_index", "division_avg_composite_index", "pillar_", "net_sentiment")
+
+
 class EvidenceItem(BaseModel):
     id: str  # E1, E2, ...
     entity: str  # e.g. "Thane", "MH-04", "Maharashtra", "Konkan"
@@ -41,7 +44,10 @@ class EvidencePack(BaseModel):
         source_status: str = "live",
         source_url: Optional[str] = None,
         raw_data: Optional[Dict[str, Any]] = None,
-    ) -> str:
+    ) -> Optional[str]:
+        # A score that was never measured is not evidence of anything.
+        if value is None and metric and metric.startswith(_SCORE_METRICS):
+            return None
         idx = len(self.items) + 1
         ev_id = f"E{idx}"
         item = EvidenceItem(
@@ -147,19 +153,20 @@ def build_evidence_pack_from_tool_data(
             for d in districts:
                 div_code = d.get("division_code", "UNKNOWN")
                 div_name = _DIV_CODE_NAMES.get(div_code, div_code)
-                div_buckets.setdefault(div_name, []).append(float(d.get("composite_index", 0.0) or 0.0))
-            for div_name, scores in div_buckets.items():
-                avg_sc = round(sum(scores) / len(scores), 2) if scores else 0.0
+                div_buckets.setdefault(div_name, []).append(d.get("composite_index"))
+            for div_name, members in div_buckets.items():
+                scores = [score for score in members if score is not None]
+                avg_sc = round(sum(scores) / len(scores), 2) if scores else None
                 pack.add_item(
                     entity=f"{div_name} Division",
                     metric="division_district_count",
-                    value=len(scores),
+                    value=len(members),
                     source_table="division_rollups",
                     source_id=div_name,
                     as_of=as_of,
                     source_status=source_status,
                     source_url="/districts",
-                    raw_data={"division": div_name, "district_count": len(scores), "avg_composite_index": avg_sc},
+                    raw_data={"division": div_name, "district_count": len(members), "avg_composite_index": avg_sc},
                 )
                 pack.add_item(
                     entity=f"{div_name} Division",
@@ -170,12 +177,12 @@ def build_evidence_pack_from_tool_data(
                     as_of=as_of,
                     source_status=source_status,
                     source_url="/districts",
-                    raw_data={"division": div_name, "district_count": len(scores), "avg_composite_index": avg_sc},
+                    raw_data={"division": div_name, "district_count": len(members), "avg_composite_index": avg_sc},
                 )
         for d in districts:
             d_code = d.get("district_code", "MH-XX")
             d_name = d.get("name_en", d_code)
-            if "rank" in d:
+            if d.get("rank") is not None:
                 pack.add_item(
                     entity=f"{d_name} ({d_code})",
                     metric="rank",

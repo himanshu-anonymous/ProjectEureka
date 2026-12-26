@@ -250,9 +250,13 @@ async def copilot_query(
                     if d.get("mean_sentiment_polarity") is not None
                     else "no sentiment data in this period"
                 )
+                index_txt = (
+                    f"Composite Index **{d['composite_index']}/100** (Rank #{d.get('rank') or '-'})"
+                    if d.get("composite_index") is not None
+                    else "Composite Index **no data**"
+                )
                 bullet = (
-                    f"- **{dn} ({dc})**: Composite Index **{d.get('composite_index', 0)}/100** "
-                    f"(Rank #{d.get('rank', '-')}), Events Volume **{d.get('canonical_events_volume', 0)}**, "
+                    f"- **{dn} ({dc})**: {index_txt}, Events Volume **{d.get('canonical_events_volume', 0)}**, "
                     f"{sentiment_txt}, "
                     f"Active Alerts **{d.get('active_crisis_alerts', 0)}**, Open/Refuted Rumors **{d.get('open_rumor_tickets', 0)}/{d.get('refuted_rumor_tickets', 0)}**, "
                     f"{stgnn_txt}; Themes: {themes_txt}."
@@ -261,7 +265,7 @@ async def copilot_query(
                 lines.append(f"{bullet} {chips}".strip())
                 nums = []
                 if comp_it:
-                    nums.append({"value": d.get("composite_index", 0), "evidence": comp_it.id})
+                    nums.append({"value": d["composite_index"], "evidence": comp_it.id})
                 if vol_it:
                     nums.append({"value": d.get("canonical_events_volume", 0), "evidence": vol_it.id})
                 claims.append(

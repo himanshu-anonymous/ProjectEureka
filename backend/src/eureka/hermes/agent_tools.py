@@ -12,7 +12,7 @@ import logging
 import os
 import uuid
 from datetime import datetime, timezone, timedelta
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from sqlalchemy import select
 
 from eureka.core.database import sync_db_context
@@ -259,6 +259,36 @@ def _division_filter_codes(division: Optional[str]) -> Optional[set[str]]:
     return set(resolve_division_district_codes(_DIVISION_ALIASES.get(name.lower(), name)))
 
 
+def _rank_districts(rows: List[Dict[str, Any]], sort_by: str) -> List[Dict[str, Any]]:
+    """Order and rank districts. Those with no records have no score, so they come last and unranked."""
+    scored = [row for row in rows if row["composite_index"] is not None]
+    unscored = [row for row in rows if row["composite_index"] is None]
+    if sort_by in ("display_order", "name_en"):
+        scored.sort(key=lambda row: row[sort_by])
+    elif sort_by == "composite_index":
+        scored.sort(key=lambda row: row[sort_by], reverse=True)
+    elif sort_by in ("response_velocity_sla", "evidence_grounding_provenance", "public_sentiment_risk"):
+        scored.sort(key=lambda row: row["pillars"][sort_by], reverse=True)
+    for rank, row in enumerate(scored, start=1):
+        row["rank"] = rank
+    for row in unscored:
+        row["rank"] = None
+    return scored + unscored
+
+
+def _statewide_overview(rows: List[Dict[str, Any]], releases: int) -> Dict[str, Any]:
+    scored = [row for row in rows if row["composite_index"] is not None]
+    return {
+        "total_releases_logged": releases,
+        "scored_districts": len(scored),
+        "statewide_avg_composite_index": (
+            round(sum(row["composite_index"] for row in scored) / len(scored), 6) if scored else None
+        ),
+        "top_performing_district": scored[0]["name_en"] if scored else None,
+        "lowest_performing_district": scored[-1]["name_en"] if scored else None,
+    }
+
+
 def _query_36_districts_from_csv(
     division: Optional[str] = None,
     sort_by: str = "composite_index",
@@ -325,36 +355,16 @@ def _query_36_districts_from_csv(
             },
         })
 
-    if sort_by == "composite_index":
-        results.sort(key=lambda x: x["composite_index"], reverse=True)
-    elif sort_by == "display_order":
-        results.sort(key=lambda x: x["display_order"])
-    elif sort_by == "name_en":
-        results.sort(key=lambda x: x["name_en"])
-    elif sort_by == "response_velocity_sla":
-        results.sort(key=lambda x: x["pillars"]["response_velocity_sla"], reverse=True)
-    elif sort_by == "evidence_grounding_provenance":
-        results.sort(key=lambda x: x["pillars"]["evidence_grounding_provenance"], reverse=True)
-    elif sort_by == "public_sentiment_risk":
-        results.sort(key=lambda x: x["pillars"]["public_sentiment_risk"], reverse=True)
-
-    for idx, item in enumerate(results, start=1):
-        item["rank"] = idx
+    results = _rank_districts(results, sort_by)
 
     state_releases = sum(r["raw_metrics"]["total_releases"] for r in results)
-    state_avg_comp = round(sum(r["composite_index"] for r in results) / len(results), 6) if results else 0.0
 
     return {
         "status": "success",
         "datastore": "CSV Seed Datasets (Verified Offline Fallback)",
         "source_status": "demo",
         "total_districts": len(results),
-        "statewide_overview": {
-            "total_releases_logged": state_releases,
-            "statewide_avg_composite_index": state_avg_comp,
-            "top_performing_district": results[0]["name_en"] if results else None,
-            "lowest_performing_district": results[-1]["name_en"] if results else None,
-        },
+        "statewide_overview": _statewide_overview(results, state_releases),
         "districts": results,
     }
 
@@ -448,6 +458,7 @@ def tool_query_all_36_districts(
                 scored = CompositeScoringEngine.compute_composite_score(
                     p1, p2, p3, district_code=d.district_code
                 )
+                has_records = total_records > 0
                 active_tkts = active_tickets_by_code.get(d.district_code.upper(), 0)
 
                 results.append({
@@ -457,50 +468,29 @@ def tool_query_all_36_districts(
                     "name_mr": d.name_mr,
                     "display_order": d.display_order,
                     "centroid": {"lat": d.centroid_lat, "lon": d.centroid_lon},
-                    "composite_index": scored.total_composite_score,
+                    "composite_index": scored.total_composite_score if has_records else None,
                     "pillars": {
-                        "response_velocity_sla": scored.p1_response_velocity_sla,
-                        "evidence_grounding_provenance": scored.p2_evidence_grounding,
-                        "public_sentiment_risk": scored.p3_sentiment_risk,
+                        "response_velocity_sla": scored.p1_response_velocity_sla if has_records else None,
+                        "evidence_grounding_provenance": scored.p2_evidence_grounding if has_records else None,
+                        "public_sentiment_risk": scored.p3_sentiment_risk if has_records else None,
                     },
                     "raw_metrics": {
                         "total_releases": releases,
-                        "net_sentiment": round(sentiment, 3),
+                        "net_sentiment": round(sentiment, 3) if has_records else None,
                         "active_crisis_tickets": active_tkts,
                     },
                 })
 
-            # Sorting
-            if sort_by == "composite_index":
-                results.sort(key=lambda x: x["composite_index"], reverse=True)
-            elif sort_by == "display_order":
-                results.sort(key=lambda x: x["display_order"])
-            elif sort_by == "name_en":
-                results.sort(key=lambda x: x["name_en"])
-            elif sort_by == "response_velocity_sla":
-                results.sort(key=lambda x: x["pillars"]["response_velocity_sla"], reverse=True)
-            elif sort_by == "evidence_grounding_provenance":
-                results.sort(key=lambda x: x["pillars"]["evidence_grounding_provenance"], reverse=True)
-            elif sort_by == "public_sentiment_risk":
-                results.sort(key=lambda x: x["pillars"]["public_sentiment_risk"], reverse=True)
-
-            for idx, item in enumerate(results, start=1):
-                item["rank"] = idx
+            results = _rank_districts(results, sort_by)
 
             state_releases = sum(r["raw_metrics"]["total_releases"] for r in results)
-            state_avg_comp = round(sum(r["composite_index"] for r in results) / len(results), 6) if results else 0.0
 
             return {
                 "status": "success",
                 "datastore": "PostgreSQL 16 (savi_master)",
                 "source_status": "live",
                 "total_districts": len(results),
-                "statewide_overview": {
-                    "total_releases_logged": state_releases,
-                    "statewide_avg_composite_index": state_avg_comp,
-                    "top_performing_district": results[0]["name_en"] if results else None,
-                    "lowest_performing_district": results[-1]["name_en"] if results else None,
-                },
+                "statewide_overview": _statewide_overview(results, state_releases),
                 "districts": results,
             }
     except Exception as db_err:

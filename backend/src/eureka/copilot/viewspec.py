@@ -36,6 +36,14 @@ def _or_no_data(value: Any) -> Any:
     return "No data" if value is None else value
 
 
+def _points(value: Any, maximum: int) -> Optional[str]:
+    return None if value is None else f"/{maximum}"
+
+
+def _scored_note(scored: int, total: int) -> str:
+    return f"Based on {scored} of {total} districts. The others have no records." if scored < total else f"Based on all {total} districts."
+
+
 class KpiCardSpec(BaseComponentSpec):
     component: Literal["KpiCard"] = "KpiCard"
     title: str
@@ -406,15 +414,17 @@ class ViewSpecBuilder:
                 for d in districts:
                     div_code = d.get("division_code", "UNKNOWN")
                     div_name = _DIV_CODE_TO_NAME.get(div_code, div_code)
-                    div_buckets.setdefault(div_name, []).append(float(d.get("composite_index", 0.0) or 0.0))
-                div_rows = []
+                    div_buckets.setdefault(div_name, []).append(d.get("composite_index"))
                 chart_items = []
-                for div_name, scores in div_buckets.items():
-                    avg_sc = round(sum(scores) / len(scores), 2) if scores else 0.0
-                    div_rows.append({"Division": div_name, "Districts": len(scores), "Avg Score": avg_sc})
-                    chart_items.append({"division": div_name, "districts": len(scores), "avg_score": avg_sc})
-                div_rows.sort(key=lambda r: r["Avg Score"], reverse=True)
-                chart_items.sort(key=lambda r: r["avg_score"], reverse=True)
+                for div_name, members in div_buckets.items():
+                    scores = [score for score in members if score is not None]
+                    avg_sc = round(sum(scores) / len(scores), 2) if scores else None
+                    chart_items.append({"division": div_name, "districts": len(members), "avg_score": avg_sc})
+                chart_items.sort(key=lambda r: (r["avg_score"] is not None, r["avg_score"] or 0), reverse=True)
+                div_rows = [
+                    {"Division": r["division"], "Districts": r["districts"], "Avg Score": _or_no_data(r["avg_score"])}
+                    for r in chart_items
+                ]
                 table_spec = DataTableSpec(
                     columns=["Division", "Districts", "Avg Score"],
                     rows=div_rows,
@@ -444,12 +454,13 @@ class ViewSpecBuilder:
                 )
 
             top_kpis = []
-            if districts:
-                top_1 = districts[0]
+            scored = [d for d in districts if d.get("composite_index") is not None]
+            if scored:
+                top_1 = scored[0]
                 top_kpis.append(
                     KpiCardSpec(
                         title=f"Top Ranked: {top_1.get('name_en')}" if len(districts) > 1 else str(top_1.get("name_en")),
-                        value=top_1.get("composite_index", 0.0),
+                        value=top_1["composite_index"],
                         unit="/100",
                         status="positive",
                         caption=f"Rank #{top_1.get('rank', '-')}",
@@ -460,17 +471,15 @@ class ViewSpecBuilder:
             chart_data = []
             for d in districts:
                 table_rows.append({
-                    "Rank": d.get("rank"),
+                    "Rank": d.get("rank") or "-",
                     "District": f"{d.get('name_en')} ({d.get('name_mr')})",
-                    "Score": d.get("composite_index"),
-                    "Response SLA": d.get("pillars", {}).get("response_velocity_sla", 0),
-                    "Evidence": d.get("pillars", {}).get("evidence_grounding_provenance", 0),
-                    "Sentiment": d.get("pillars", {}).get("public_sentiment_risk", 0),
+                    "Score": _or_no_data(d.get("composite_index")),
+                    "Response SLA": _or_no_data(d.get("pillars", {}).get("response_velocity_sla")),
+                    "Evidence": _or_no_data(d.get("pillars", {}).get("evidence_grounding_provenance")),
+                    "Sentiment": _or_no_data(d.get("pillars", {}).get("public_sentiment_risk")),
                 })
-                chart_data.append({
-                    "district": d.get("name_en"),
-                    "score": d.get("composite_index"),
-                })
+                if d.get("composite_index") is not None:
+                    chart_data.append({"district": d.get("name_en"), "score": d["composite_index"]})
 
             table_spec = DataTableSpec(
                 columns=["Rank", "District", "Score", "Response SLA", "Evidence", "Sentiment"],
@@ -486,7 +495,7 @@ class ViewSpecBuilder:
                 "district",
                 "score",
                 chart_data[:slice_limit],
-                f"Leaderboard comparing {len(districts)} districts. Top rank is {districts[0].get('name_en') if districts else 'N/A'}.",
+                f"{_scored_note(len(scored), len(districts))} Top rank is {scored[0].get('name_en') if scored else 'N/A'}.",
                 table_spec,
             )
 
@@ -495,7 +504,9 @@ class ViewSpecBuilder:
             ]
             if top_kpis:
                 components.append(top_kpis[0])
-            if eff_view != "table":
+            if len(scored) < len(districts):
+                components.append(CalloutSpec(type="info", message=_scored_note(len(scored), len(districts))))
+            if eff_view != "table" and scored:
                 components.append(chart_spec)
             components.append(table_spec)
 
@@ -510,21 +521,22 @@ class ViewSpecBuilder:
         if tool_name in ("district_profile", "pillar_breakdown"):
             d_name = data.get("name_en") or data.get("district_name") or "District"
             d_code = data.get("district_code", "MH-XX")
-            score = data.get("composite_index", 0.0)
+            score = data.get("composite_index")
             pillars = data.get("pillars", {})
             raw = data.get("raw_metrics", {})
+            sentiment = raw.get("net_sentiment")
 
             kpis = [
-                KpiCardSpec(title="Composite Index", value=score, unit="/100", status="positive" if score >= 75 else "neutral"),
-                KpiCardSpec(title="Response & SLA Pillar", value=pillars.get("response_velocity_sla", 0), unit="/35"),
-                KpiCardSpec(title="Evidence Pillar", value=pillars.get("evidence_grounding_provenance", 0), unit="/35"),
-                KpiCardSpec(title="Public Sentiment Pillar", value=pillars.get("public_sentiment_risk", 0), unit="/30"),
+                KpiCardSpec(title="Composite Index", value=_or_no_data(score), unit=_points(score, 100), status="positive" if (score or 0) >= 75 else "neutral"),
+                KpiCardSpec(title="Response & SLA Pillar", value=_or_no_data(pillars.get("response_velocity_sla")), unit=_points(pillars.get("response_velocity_sla"), 35)),
+                KpiCardSpec(title="Evidence Pillar", value=_or_no_data(pillars.get("evidence_grounding_provenance")), unit=_points(pillars.get("evidence_grounding_provenance"), 35)),
+                KpiCardSpec(title="Public Sentiment Pillar", value=_or_no_data(pillars.get("public_sentiment_risk")), unit=_points(pillars.get("public_sentiment_risk"), 30)),
             ]
 
             pillar_rows = [
-                {"Pillar": "Response & SLA", "Score": pillars.get("response_velocity_sla", 0), "Max": 35, "Detail": f"{raw.get('active_crisis_tickets', 0)} active rumors"},
-                {"Pillar": "Evidence Grounding", "Score": pillars.get("evidence_grounding_provenance", 0), "Max": 35, "Detail": f"{raw.get('total_releases', 0)} official releases"},
-                {"Pillar": "Public Sentiment", "Score": pillars.get("public_sentiment_risk", 0), "Max": 30, "Detail": f"{raw.get('net_sentiment', 0):.2f} net sentiment"},
+                {"Pillar": "Response & SLA", "Score": _or_no_data(pillars.get("response_velocity_sla")), "Max": 35, "Detail": f"{raw.get('active_crisis_tickets', 0)} active rumors"},
+                {"Pillar": "Evidence Grounding", "Score": _or_no_data(pillars.get("evidence_grounding_provenance")), "Max": 35, "Detail": f"{raw.get('total_releases', 0)} official releases"},
+                {"Pillar": "Public Sentiment", "Score": _or_no_data(pillars.get("public_sentiment_risk")), "Max": 30, "Detail": "No data" if sentiment is None else f"{sentiment:.2f} net sentiment"},
             ]
 
             table_spec = DataTableSpec(
@@ -545,7 +557,7 @@ class ViewSpecBuilder:
                 "pillar",
                 "score",
                 pillar_chart_data,
-                f"{d_name} ({d_code}) Composite Index {score}/100 across response, evidence and public sentiment pillars.",
+                f"{d_name} ({d_code}) Composite Index {_or_no_data(score)}{_points(score, 100) or ''} across response, evidence and public sentiment pillars.",
                 table_spec,
             )
 
@@ -575,7 +587,7 @@ class ViewSpecBuilder:
                         caption=f"Verified Qdrant & Grounded Evidence Hits for {d_name} ({d_code})",
                     )
                 )
-            if view_mode != "table":
+            if view_mode != "table" and score is not None:
                 comps.append(pillar_chart)
             comps.append(table_spec)
 
@@ -597,10 +609,10 @@ class ViewSpecBuilder:
             kpis = [
                 KpiCardSpec(
                     title=f"{d.get('name_en', d.get('district_code'))} ({d.get('district_code', '')})",
-                    value=d.get("composite_index", 0.0),
-                    unit="/100",
+                    value=_or_no_data(d.get("composite_index")),
+                    unit=_points(d.get("composite_index"), 100),
                     status="positive" if (d.get("composite_index", 0) or 0) >= 80 else "neutral",
-                    caption=f"Rank #{d.get('rank', '-')} | Events: {d.get('canonical_events_volume', d.get('raw_metrics', {}).get('total_releases', 0))}",
+                    caption=f"Rank #{d.get('rank') or '-'} | Events: {d.get('canonical_events_volume', d.get('raw_metrics', {}).get('total_releases', 0))}",
                 )
                 for d in districts[:5]
             ]
@@ -609,7 +621,7 @@ class ViewSpecBuilder:
                 table_rows = [
                     {
                         "District": f"{d.get('name_en', '')} ({d.get('district_code', '')})",
-                        "Composite": d.get("composite_index", 0.0),
+                        "Composite": _or_no_data(d.get("composite_index")),
                         "Events": d.get("canonical_events_volume", 0),
                         "Sentiment": _or_no_data(d.get("mean_sentiment_polarity")),
                         "Neg Ratio": _or_no_data(d.get("negative_ratio")),
@@ -625,11 +637,11 @@ class ViewSpecBuilder:
                 table_rows = [
                     {
                         "District": f"{d.get('name_en', '')} ({d.get('district_code', '')})",
-                        "Rank": d.get("rank", "-"),
-                        "Composite": d.get("composite_index", 0.0),
-                        "Response SLA": d.get("pillars", {}).get("response_velocity_sla", 0.0),
-                        "Evidence": d.get("pillars", {}).get("evidence_grounding_provenance", 0.0),
-                        "Sentiment": d.get("pillars", {}).get("public_sentiment_risk", 0.0),
+                        "Rank": d.get("rank") or "-",
+                        "Composite": _or_no_data(d.get("composite_index")),
+                        "Response SLA": _or_no_data(d.get("pillars", {}).get("response_velocity_sla")),
+                        "Evidence": _or_no_data(d.get("pillars", {}).get("evidence_grounding_provenance")),
+                        "Sentiment": _or_no_data(d.get("pillars", {}).get("public_sentiment_risk")),
                     }
                     for d in districts
                 ]
@@ -641,11 +653,12 @@ class ViewSpecBuilder:
                 caption="Side-by-Side District Analytical Comparison",
             )
             chart_items = [
-                {"district": d.get("name_en", d.get("district_code", "")), "score": float(d.get("composite_index", 0.0) or 0.0)}
+                {"district": d.get("name_en", d.get("district_code", "")), "score": float(d["composite_index"])}
                 for d in districts
+                if d.get("composite_index") is not None
             ]
             eff_view = view_mode if view_mode in ("pie", "donut", "bar", "line") else "bar"
-            summary_txt = "Comparing governance and media telemetry across " + ", ".join(it["district"] for it in chart_items) + "."
+            summary_txt = "Comparing governance and media telemetry across " + ", ".join(d.get("name_en", d.get("district_code", "")) for d in districts) + "."
             if comp_summary:
                 summary_txt += (
                     f" Highest volume: {comp_summary.get('highest_volume_district', 'N/A')}; "
@@ -1076,22 +1089,24 @@ class ViewSpecBuilder:
 
             if districts_in_div:
                 div_label = data.get("division", "Revenue Division")
-                avg_idx = data.get("average_composite_index", 0.0)
+                avg_idx = data.get("average_composite_index")
+                scored_count = sum(d.get("composite_index") is not None for d in districts_in_div)
                 d_count = data.get("district_count", len(districts_in_div))
                 chart_items = [
-                    {"district": d.get("name_en", d.get("district_code", "")), "score": float(d.get("composite_index", 0.0) or 0.0)}
+                    {"district": d.get("name_en", d.get("district_code", "")), "score": float(d["composite_index"])}
                     for d in districts_in_div
+                    if d.get("composite_index") is not None
                 ]
                 tbl_rows = [
                     {
-                        "Rank": d.get("rank", i + 1),
+                        "Rank": d.get("rank") or "-",
                         "District": f"{d.get('name_en', '')} ({d.get('district_code', '')})",
-                        "Score": d.get("composite_index", 0.0),
-                        "Response SLA": d.get("pillars", {}).get("response_velocity_sla", 0.0),
-                        "Evidence": d.get("pillars", {}).get("evidence_grounding_provenance", 0.0),
-                        "Sentiment": d.get("pillars", {}).get("public_sentiment_risk", 0.0),
+                        "Score": _or_no_data(d.get("composite_index")),
+                        "Response SLA": _or_no_data(d.get("pillars", {}).get("response_velocity_sla")),
+                        "Evidence": _or_no_data(d.get("pillars", {}).get("evidence_grounding_provenance")),
+                        "Sentiment": _or_no_data(d.get("pillars", {}).get("public_sentiment_risk")),
                     }
-                    for i, d in enumerate(districts_in_div)
+                    for d in districts_in_div
                 ]
                 tbl_spec = DataTableSpec(
                     columns=["Rank", "District", "Score", "Response SLA", "Evidence", "Sentiment"],
@@ -1105,7 +1120,7 @@ class ViewSpecBuilder:
                     "district",
                     "score",
                     chart_items,
-                    f"{div_label} division encompasses {d_count} districts with average composite index {avg_idx}/100.",
+                    f"{div_label} division average composite index is {_or_no_data(avg_idx)}{_points(avg_idx, 100) or ''}. {_scored_note(scored_count, d_count)}",
                     tbl_spec,
                 )
                 comps: List[AnyComponentSpec] = [
@@ -1113,12 +1128,14 @@ class ViewSpecBuilder:
                     StackSpec(
                         direction="horizontal",
                         children=[
-                            KpiCardSpec(title=f"{div_label} Average", value=avg_idx, unit="/100", status="positive" if avg_idx >= 75 else "neutral"),
+                            KpiCardSpec(title=f"{div_label} Average", value=_or_no_data(avg_idx), unit=_points(avg_idx, 100), status="positive" if (avg_idx or 0) >= 75 else "neutral"),
                             KpiCardSpec(title="Districts Covered", value=d_count, unit="Districts", status="neutral"),
                         ],
                     ),
                 ]
-                if eff_view != "table":
+                if scored_count < len(districts_in_div):
+                    comps.append(CalloutSpec(type="info", message=_scored_note(scored_count, len(districts_in_div))))
+                if eff_view != "table" and scored_count:
                     comps.append(chart_spec)
                 comps.append(tbl_spec)
                 return ViewSpec(
@@ -1280,21 +1297,21 @@ class ViewSpecBuilder:
             rumors = data.get("rumors", {}) if isinstance(data, dict) else {}
             diff_fc = data.get("diffusion_forecast", {}) if isinstance(data, dict) else {}
             d_name = profile.get("name_en", d_code)
-            score = profile.get("composite_index", 0.0)
+            score = profile.get("composite_index")
             pillars = profile.get("pillars", {})
             tickets = rumors.get("tickets", [])
             pillar_rows = [
-                {"Pillar": "Response & SLA (/35)", "Score": pillars.get("response_velocity_sla", 0)},
-                {"Pillar": "Evidence (/35)", "Score": pillars.get("evidence_grounding_provenance", 0)},
-                {"Pillar": "Public Sentiment (/30)", "Score": pillars.get("public_sentiment_risk", 0)},
+                {"Pillar": "Response & SLA (/35)", "Score": _or_no_data(pillars.get("response_velocity_sla"))},
+                {"Pillar": "Evidence (/35)", "Score": _or_no_data(pillars.get("evidence_grounding_provenance"))},
+                {"Pillar": "Public Sentiment (/30)", "Score": _or_no_data(pillars.get("public_sentiment_risk"))},
             ]
             tbl_spec = DataTableSpec(columns=["Pillar", "Score"], rows=pillar_rows, caption=f"{d_name} Pillar Summary")
             bar_spec = BarChartSpec(
                 title=f"{d_name} Executive Pillar Breakdown",
                 x_key="pillar",
                 y_key="score",
-                data=[{"pillar": r["Pillar"], "score": float(r["Score"] or 0)} for r in pillar_rows],
-                text_summary=f"{d_name} composite index is {score}/100 with {len(tickets)} active crisis tickets.",
+                data=[{"pillar": r["Pillar"], "score": float(r["Score"])} for r in pillar_rows if r["Score"] != "No data"],
+                text_summary=f"{d_name} composite index is {_or_no_data(score)}{_points(score, 100) or ''} with {len(tickets)} active crisis tickets.",
                 table_alternative=tbl_spec,
             )
             return ViewSpec(
@@ -1308,7 +1325,7 @@ class ViewSpecBuilder:
                     StackSpec(
                         direction="horizontal",
                         children=[
-                            KpiCardSpec(title="Composite Index", value=score, unit="/100", status="positive" if float(score or 0) >= 75 else "neutral"),
+                            KpiCardSpec(title="Composite Index", value=_or_no_data(score), unit=_points(score, 100), status="positive" if float(score or 0) >= 75 else "neutral"),
                             KpiCardSpec(title="Active Crisis Tickets", value=len(tickets), status="critical" if tickets else "positive"),
                             KpiCardSpec(title="Diffusion Risk", value=diff_fc.get("diffusion_risk_index", 0.0), caption=str(diff_fc.get("spread_velocity", "N/A"))),
                         ],

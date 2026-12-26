@@ -447,7 +447,7 @@ def compare_districts(
             "name_mr": base.get("name_mr") or meta.get("name_mr", ""),
             "division_code": base.get("division_code") or meta.get("division_code", ""),
             "rank": base.get("rank"),
-            "composite_index": round(float(base.get("composite_index", 0.0) or 0.0), 2),
+            "composite_index": base.get("composite_index"),
             "pillars": pillars,
             "canonical_events_volume": volume,
             "mean_sentiment_polarity": mean_pol,
@@ -471,7 +471,7 @@ def compare_districts(
     with_sentiment = [r for r in rows if r["mean_sentiment_polarity"] is not None]
     lowest_sent = min(with_sentiment, key=lambda r: r["mean_sentiment_polarity"]) if with_sentiment else None
     highest_alerts = max(rows, key=lambda r: (r["active_crisis_alerts"], r["open_rumor_tickets"]))
-    comp_scores = [r["composite_index"] for r in rows]
+    comp_scores = [r["composite_index"] for r in rows if r["composite_index"] is not None]
 
     return t_mod.build_tool_response({
         "window_days": bounded_days,
@@ -482,7 +482,7 @@ def compare_districts(
             "highest_volume_district": highest_vol["district_code"],
             "lowest_sentiment_district": lowest_sent["district_code"] if lowest_sent else None,
             "highest_crisis_pressure_district": highest_alerts["district_code"],
-            "composite_index_spread": round(max(comp_scores) - min(comp_scores), 2) if comp_scores else 0.0,
+            "composite_index_spread": round(max(comp_scores) - min(comp_scores), 2) if len(comp_scores) > 1 else None,
         },
         "source_table": "district_metrics",
         "source_id": "+".join(normalized),
