@@ -1,5 +1,6 @@
 'use client';
 
+import { apiRequestRaw } from '@/api/client';
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useDashboardStore } from '@/stores/dashboardStore';
@@ -355,7 +356,7 @@ export const LoginScreen: React.FC = () => {
 
     try {
       const [res] = await Promise.all([
-        fetch('/api/auth/login', {
+        apiRequestRaw('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ username: cleanUsername, pin: cleanPin }),

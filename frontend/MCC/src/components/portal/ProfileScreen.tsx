@@ -1,5 +1,6 @@
 'use client';
 
+import { apiRequestRaw } from '@/api/client';
 import React from 'react';
 import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
 import { useDashboardStore } from '@/stores/dashboardStore';
@@ -21,7 +22,7 @@ export const ProfileScreen: React.FC = () => {
       login(selectedUser);
 
       // Re-issue JWT session for the selected persona
-      fetch('/api/auth/login', {
+      apiRequestRaw('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: selectedUser.username, pin: 'dev-only-pin' }),

@@ -8,6 +8,7 @@
     "build:geo": "node scripts/build-maharashtra-geo.mjs",
     "start": "next start",
     "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test tests/*.test.mjs"
   },
   "dependencies": {

@@ -2,6 +2,12 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import {
+  deleteCopilotMemory,
+  getCopilotMemory,
+  openCopilotQueryStream,
+  sendCopilotFeedback,
+} from '@/api/endpoints';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import {
   Stack,
@@ -250,14 +256,8 @@ export const CopilotDrawer: React.FC = () => {
   const fetchMemories = async () => {
     try {
       const token = getEffectiveToken();
-      const res = await fetch('/api/v1/copilot/memory', {
-        credentials: 'same-origin',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setPreferences(data.preferences || []);
-      }
+      const data = await getCopilotMemory(token);
+      setPreferences(data.preferences || []);
     } catch {
       // Memory failure is fail-open
     }
@@ -266,12 +266,7 @@ export const CopilotDrawer: React.FC = () => {
   const handleForgetMe = async () => {
     try {
       const token = getEffectiveToken();
-      const res = await fetch('/api/v1/copilot/memory', {
-        method: 'DELETE',
-        credentials: 'same-origin',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!res.ok) throw new Error(`Forget me failed (HTTP ${res.status})`);
+      await deleteCopilotMemory(token);
       setPreferences([]);
     } catch {
       setToast({
@@ -303,15 +298,7 @@ export const CopilotDrawer: React.FC = () => {
 
     try {
       const token = getEffectiveToken();
-      const response = await fetch('/api/v1/copilot/query', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ query: q }),
-      });
+      const response = await openCopilotQueryStream(q, token);
 
       if (!response.ok) {
         throw new Error(`Copilot query failed (HTTP ${response.status})`);
@@ -442,20 +429,13 @@ export const CopilotDrawer: React.FC = () => {
     if (!runId) return;
     try {
       const token = getEffectiveToken();
-      const res = await fetch('/api/v1/copilot/feedback', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
+      await sendCopilotFeedback(
+        {
           run_id: runId,
           rating: rating === 'up' ? 'thumbs_up' : 'thumbs_down',
-        }),
-      });
-      if (!res.ok) throw new Error(`Feedback failed (HTTP ${res.status})`);
-      setFeedbackGiven((prev) => ({ ...prev, [runId]: rating }));
+        },
+        token
+      );
     } catch {
       setToast({
         type: 'error',

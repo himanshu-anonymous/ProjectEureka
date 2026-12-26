@@ -1,3 +1,4 @@
+import { apiRequestRaw } from '@/api/client';
 import { create } from 'zustand';
 import { UserRole, Language, DistrictData, IncidentData, OCRRecord, AuthUser } from '@/types/dashboard';
 import type { DataSource } from '@/lib/backendClient';
@@ -7,7 +8,7 @@ export type FeedSource = DataSource | 'loading';
 /** Reads one feed. Any failure clears the data, so an old or partial figure is never left on screen. */
 async function loadFeed<T>(url: string): Promise<{ data: T[]; source: DataSource }> {
   try {
-    const res = await fetch(url, { cache: 'no-store' });
+    const res = await apiRequestRaw(url, { cache: 'no-store', retries: 0 });
     const result = await res.json();
     if (res.ok && result.success && Array.isArray(result.data)) {
       return { data: result.data, source: result.source === 'demo' ? 'demo' : 'live_backend' };
@@ -140,7 +141,7 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
 
   logout: async () => {
     try {
-      await fetch('/api/auth/logout', { method: 'POST' });
+      await apiRequestRaw('/api/auth/logout', { method: 'POST' });
     } catch {}
 
     try {
@@ -178,7 +179,7 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
           headers['Authorization'] = `Bearer ${storedToken}`;
         }
 
-        const res = await fetch('/api/auth/me', { headers });
+        const res = await apiRequestRaw('/api/auth/me', { headers, retries: 0 });
         if (res.ok) {
           const data = await res.json();
           if (data.authenticated && data.user) {
@@ -359,7 +360,7 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
   authorizeRebuttalApi: async (incidentId, action = 'authorize') => {
     const { currentUser, userRole } = get();
     try {
-      const res = await fetch(`/api/crisis/incidents/${incidentId}/action`, {
+      const res = await apiRequestRaw(`/api/crisis/incidents/${incidentId}/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
