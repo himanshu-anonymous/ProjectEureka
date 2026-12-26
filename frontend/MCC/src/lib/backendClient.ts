@@ -158,6 +158,8 @@ function mapLeaderboardRow(item: any, rank: number | null): DistrictData {
 export async function getLiveDistricts(token: string, officer: OfficerScope): Promise<SourcedResult<DistrictData[]>> {
   // The backend allows this report 15 seconds before it gives up.
   const { status, body } = await fetchBackendJson('/api/v1/reports/district-performance', token, 16000);
+  // An empty report has a leaderboard. A missing endpoint must not trigger demo data.
+  if (status === 404) return unavailable([], status);
   if (!Array.isArray(body?.leaderboard)) return unavailable([], failureStatus(status));
 
   const scope = resolveUserDistrictScope(officer.role, officer.division, officer.district_code);

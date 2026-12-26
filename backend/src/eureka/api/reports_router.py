@@ -79,9 +79,6 @@ def get_district_performance_report(
         logger.warning("District performance report query failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="District performance data is temporarily unavailable.") from exc
 
-    if not totals:
-        raise HTTPException(status_code=404, detail="No district performance data is available.")
-
     leaderboard = [_score_row(district, entry) for district, entry in totals.items()]
     leaderboard.sort(key=lambda item: (item["total_index"] is None, -(item["total_index"] or 0.0)))
     return {

@@ -112,6 +112,46 @@ describe('live feeds', () => {
     });
   }
 
+  it('keeps an empty district report live even when demo fallback is enabled', async () => {
+    process.env.NEXT_PUBLIC_MCC_DEMO_DATA = 'true';
+    backendReplies({ status: 'success', evaluated_rows: 0, leaderboard: [] });
+    const officer = { user: 'collector_palghar' };
+    const list = await read(await districts.GET(await request('/api/districts', officer)));
+    assert.equal(list.status, 200);
+    assert.deepEqual(list.body, { success: true, source: 'live_backend', count: 0, data: [] });
+    const totals = await read(await overview.GET(await request('/api/dashboard/overview', officer)));
+    assert.equal(totals.status, 200);
+    assert.equal(totals.body.source, 'live_backend');
+    assert.deepEqual(totals.body.data, {
+      districtCount: 0, totalReleases: null, sentimentPercent: null, crisisSlaPercent: null,
+    });
+  });
+
+  it('preserves a missing report endpoint as an unavailable 404 on both feeds', async () => {
+    process.env.NEXT_PUBLIC_MCC_DEMO_DATA = 'true';
+    backendReplies({ detail: 'Not Found' }, 404);
+    for (const [route, path] of [[districts, '/api/districts'], [overview, '/api/dashboard/overview']]) {
+      const { status, body } = await read(await route.GET(await request(path, { user: 'admin' })));
+      assert.equal(status, 404);
+      assert.equal(body.success, false);
+      assert.equal(body.source, 'unavailable');
+    }
+  });
+
+  it('distinguishes empty and malformed reports in the dashboard store', async () => {
+    const { useDashboardStore } = await import('../src/stores/dashboardStore.ts');
+    for (const [report, source] of [[{ leaderboard: [] }, 'live_backend'], [{}, 'unavailable']]) {
+      backendReplies(report);
+      const response = await districts.GET(await request('/api/districts', { user: 'admin' }));
+      stub(() => response);
+      await useDashboardStore.getState().fetchDistricts();
+      const state = useDashboardStore.getState();
+      assert.deepEqual(state.districts, []);
+      assert.equal(state.districtsSource, source);
+      assert.equal(state.districtsFetchedAt === null, source === 'unavailable');
+    }
+  });
+
   it('query parameters cannot widen the scope', async () => {
     const query = '?role=dg_admin&district=Thane&district_code=MH-04&division=All';
     backendReplies(FEEDS[0][3]);
