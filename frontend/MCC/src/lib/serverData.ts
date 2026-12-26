@@ -33,6 +33,30 @@ export const MOCK_USERS: Record<string, UserCredential> = {
       canAuthorizeRebuttals: true,
     },
   },
+  'dev.mankshu': {
+    user: {
+      id: 'user-dev-mankshu',
+      username: 'dev.mankshu',
+      name: 'Dev Mankshu',
+      marathiName: 'Dev Mankshu',
+      role: 'dg_admin',
+      designation: 'Demonstration Account',
+      division: 'All Maharashtra',
+      district: 'All',
+      avatarInitials: 'DM',
+      permittedDivisions: [
+        'All Maharashtra',
+        'Konkan',
+        'Pune',
+        'Nashik',
+        'Chhatrapati Sambhajinagar',
+        'Amravati',
+        'Nagpur',
+      ],
+      permittedDistricts: ['All'],
+      canAuthorizeRebuttals: true,
+    },
+  },
   director_konkan: {
     user: {
       id: 'user-div-director-konkan',

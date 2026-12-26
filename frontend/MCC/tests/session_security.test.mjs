@@ -97,6 +97,20 @@ describe('officer credentials', () => {
     assert.equal(checkOfficerPin(undefined, 'x'), 'invalid');
   });
 
+  it('signs in the demonstration account with its own password only', async () => {
+    const salt = randomBytes(16);
+    process.env.MCC_OFFICER_PIN_HASHES = JSON.stringify({
+      'dev.mankshu': `${salt.toString('hex')}:${scryptSync('correct horse', salt, 32).toString('hex')}`,
+    });
+    const attempt = (username) =>
+      login.POST(request('/api/auth/login', { body: { username, pin: 'correct horse' } }));
+    const response = await attempt('Dev.Mankshu');
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).user.username, 'dev.mankshu');
+    assert.equal((await attempt('admin')).status, 401);
+    delete process.env.MCC_OFFICER_PIN_HASHES;
+  });
+
   it('stops guessing after five wrong PINs, for that address only', async () => {
     const attempt = async (pin, address) => {
       const req = request('/api/auth/login', { body: { username: 'collector_palghar', pin } });

@@ -130,6 +130,8 @@ export const Header: React.FC = () => {
       ? 'collector.palghar@maharashtra.gov.in'
       : currentUser?.username === 'operator_konkan' || currentUser?.username === 'operator1' || currentUser?.username === 'mh-dgipr-konkan-04'
       ? 'operator_konkan@dgipr.maharashtra.gov.in'
+      : currentUser?.username === 'dev.mankshu'
+      ? 'dev.mankshu'
       : 'kishor.gangurde@maharashtra.gov.in';
 
   const roleLabel =

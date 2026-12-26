@@ -95,7 +95,7 @@ export const ProfileScreen: React.FC = () => {
 
   const officerInitials = currentUser?.avatarInitials || 'KG';
   const officerDesignation = currentUser
-    ? language === 'mr'
+    ? language === 'mr' && currentUser.username !== 'dev.mankshu'
       ? currentUser.role === 'dg_admin'
         ? 'महासंचालक (माहिती व जनसंपर्क), महाराष्ट्र शासन'
         : currentUser.role === 'director_konkan'
@@ -115,10 +115,14 @@ export const ProfileScreen: React.FC = () => {
       ? 'DIV-DIR-01'
       : currentUser?.username === 'collector_palghar'
       ? 'PALGHAR-DM-COLLECTOR-01'
+      : currentUser?.username === 'dev.mankshu'
+      ? 'DEMO-01'
       : 'PALGHAR-DIO-DESK-01';
 
   const cadreInfo =
-    language === 'mr'
+    currentUser?.username === 'dev.mankshu'
+      ? '-'
+      : language === 'mr'
       ? userRole === 'dg_admin'
         ? 'भा.प्र.से. (महाराष्ट्र: २००८)'
         : userRole === 'collector'
