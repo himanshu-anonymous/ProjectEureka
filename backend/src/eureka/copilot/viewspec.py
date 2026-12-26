@@ -1336,6 +1336,7 @@ class ViewSpecBuilder:
             )
 
         if tool_name in ("search_media_and_text", "hybrid_retriever"):
+            data = data or tool_result  # hybrid results are not wrapped in "data"
             snippets = (
                 (data.get("snippets") or data.get("hits") or [])
                 if isinstance(data, dict)
@@ -1346,7 +1347,7 @@ class ViewSpecBuilder:
                     "Source": s.get("source_table", "text"),
                     "Title": s.get("title", ""),
                     "Snippet": s.get("snippet", ""),
-                    "District": s.get("district_code", "Statewide"),
+                    "District": s.get("district_code") or "Statewide",
                     "Date": str(s.get("date", ""))[:10],
                 }
                 for s in snippets

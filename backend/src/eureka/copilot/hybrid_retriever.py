@@ -28,7 +28,7 @@ import unicodedata
 from urllib.parse import urlparse
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, literal, or_, select
 
 from eureka.copilot.config import get_copilot_settings
 from eureka.copilot.evidence import EvidencePack
@@ -229,6 +229,25 @@ def _differs_only_in_ending(word: str, other: str) -> bool:
 @lru_cache(maxsize=1024)
 def _names_district(term: str) -> bool:
     return bool(extract_referenced_districts(term))
+
+
+def _apply_term_rarity(candidates: List[Dict[str, Any]], keywords: Sequence[str]) -> None:
+    """Scale scores by how much of the query's distinctive wording each candidate contains.
+
+    Words most candidates share, such as योजना, count for little. A word sharing only the stem counts half.
+    """
+    terms = [(fold(term), _inflection_pattern(term)) for term in dict.fromkeys(keywords) if len(term) > 1]
+    if len(candidates) < 2 or len(terms) < 2:
+        return
+    texts = [fold(row["text"]) for row in candidates]
+    matches = [
+        [1.0 if term in text else 0.5 if pattern and re.search(pattern, text) else 0.0 for text in texts]
+        for term, pattern in terms
+    ]
+    weights = [0.1 + math.log((len(texts) + 1) / (sum(match == 1.0 for match in row) + 1)) for row in matches]
+    for index, candidate in enumerate(candidates):
+        covered = sum(weight * row[index] for weight, row in zip(weights, matches)) / sum(weights)
+        candidate["channel_score"] = round(candidate["channel_score"] * covered, 6)
 
 
 def _is_weak_match(text_content: str, keywords: Sequence[str]) -> bool:
@@ -434,11 +453,16 @@ def _retrieve_channel_lexical(
     keywords: Sequence[str],
     limit: int,
     as_of: str,
+    *,
+    include_statewide: bool = False,
 ) -> Tuple[List[Dict[str, Any]], str]:
     """Channel 2: PostgreSQL FTS (ts_rank_cd + ILIKE) with SQLite fallback on canonical tables ONLY."""
     allowed_list = sorted(allowed_set)
     if not allowed_list:
         return [], "empty_scope"
+    in_scope = CanonicalEvent.district_code.in_(allowed_list)
+    if include_statewide:
+        in_scope = or_(in_scope, CanonicalEvent.district_code.is_(None))
 
     try:
         if not _db_tcp_reachable(0.20):
@@ -465,6 +489,9 @@ def _retrieve_channel_lexical(
                 event_rank = func.ts_rank_cd(event_tsv, ts_query)
                 event_folded = func.translate(event_doc, _FOLD_FROM + _FOLD_DROP, _FOLD_TO)
                 event_ilike = _term_filters(event_folded, kw_terms)
+                terms_matched = sum(
+                    (case((event_folded.icontains(term, autoescape=True), 1), else_=0) for term in kw_terms), literal(0)
+                )
                 event_match = (
                     or_(event_tsv.op("@@")(ts_query), *event_ilike)
                     if event_ilike
@@ -475,15 +502,15 @@ def _retrieve_channel_lexical(
                     .where(
                         CanonicalEvent.status == _APPROVED,
                         CanonicalEvent.verification_status == _VERIFIED,
-                        CanonicalEvent.district_code.in_(allowed_list),
+                        in_scope,
                         event_match,
                     )
-                    .order_by(event_rank.desc(), CanonicalEvent.last_updated_at.desc())
+                    .order_by(event_rank.desc(), terms_matched.desc(), CanonicalEvent.last_updated_at.desc())
                     .limit(LEXICAL_SCAN_CAP)
                 )
                 for event, fts_rank in session.execute(event_stmt).all():
                     d_code = normalize_district_code(event.district_code or "")
-                    if not d_code or d_code not in allowed_set:
+                    if event.district_code and d_code not in allowed_set:
                         continue
                     full_text = f"{event.title}\n{event.summary}".strip()
                     matched_text = f"{full_text} {event.district_name or ''} {event.department_name or ''}"
@@ -566,7 +593,7 @@ def _retrieve_channel_lexical(
                 event_stmt = select(CanonicalEvent).where(
                     CanonicalEvent.status == _APPROVED,
                     CanonicalEvent.verification_status == _VERIFIED,
-                    CanonicalEvent.district_code.in_(allowed_list),
+                    in_scope,
                 )
                 if kw_terms:
                     event_stmt = event_stmt.where(
@@ -582,7 +609,7 @@ def _retrieve_channel_lexical(
                     .all()
                 ):
                     d_code = normalize_district_code(event.district_code or "")
-                    if not d_code or d_code not in allowed_set:
+                    if event.district_code and d_code not in allowed_set:
                         continue
                     full_text = f"{event.title}\n{event.summary}".strip()
                     matched_text = f"{full_text} {event.district_name or ''} {event.department_name or ''}"
@@ -659,6 +686,7 @@ def _retrieve_channel_lexical(
                         )
                 mode = f"ok:{dialect_name or 'sqlite'}_fallback"
 
+            _apply_term_rarity(candidates, keywords)
             candidates.sort(key=lambda row: (not row["weak_match"], row["channel_score"]), reverse=True)
             return candidates[:limit], mode
     except Exception as exc:
@@ -947,6 +975,7 @@ def hybrid_retrieve(
             keywords,
             bounded_channel_limit,
             as_of,
+            include_statewide=allowed_districts is None,
         )
         dense_hits, dense_status = dense_future.result()
         graph_hits, graph_neighbors, graph_status = graph_future.result()
@@ -985,7 +1014,8 @@ def hybrid_retrieve(
     selected: List[Dict[str, Any]] = []
     for hit in rerank_out["results"]:
         d_code = normalize_district_code(str(hit.get("district_code") or ""))
-        if not d_code or d_code not in effective_allowed_set:
+        statewide = allowed_districts is None and not hit.get("district_code")
+        if not statewide and d_code not in effective_allowed_set:
             continue
         if reranker_active:
             raw_rerank = hit.get("rerank_score")
