@@ -129,6 +129,19 @@ def latest_news(principal: CopilotPrincipal, codes: Sequence[str], topics: str, 
         return []
 
 
+def recent_news(principal: CopilotPrincipal, start: date, end: date) -> Optional[List[Dict[str, Any]]]:
+    """Every collected headline this officer may see in a period, newest first. None when they cannot be read."""
+    scope, denied = _scope(principal, [])
+    if denied:
+        return []
+    try:
+        with sync_db_context() as session:
+            return _read_news(session, principal, scope, "", start, end)
+    except Exception as exc:
+        logger.warning("Collected news could not be read: %s", type(exc).__name__)
+        return None
+
+
 def tool_sentiment_overview(principal: CopilotPrincipal, args: SentimentOverviewArgs) -> Dict[str, Any]:
     """Count collected headlines by tone and list the ones behind it."""
     as_of = datetime.now(timezone.utc).isoformat()

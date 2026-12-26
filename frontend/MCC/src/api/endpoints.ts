@@ -1,6 +1,7 @@
 // Typed endpoint wrappers for all BFF / FastAPI routes (no '@/' aliases for Node strip-types compatibility).
 
 import { apiRequest, apiRequestRaw, apiSafe, DISTRICT_FEED_TIMEOUT_MS, type ApiSafeResult } from './client.ts';
+import type { Activity } from '../lib/activity.ts';
 import type {
   ActiveAlertsResponse,
   PrintClippingRequestPayload,
@@ -145,6 +146,11 @@ export interface VerificationCase {
   closed_by: string | null;
   closed_at: string | null;
   proofs: VerificationProof[];
+}
+
+/** Recent news and releases for the officer's area. */
+export function getActivity(signal?: AbortSignal): Promise<Activity> {
+  return apiRequest('/api/v1/activity', { signal });
 }
 
 const VERIFICATION = '/api/v1/verification';

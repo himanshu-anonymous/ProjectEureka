@@ -102,6 +102,7 @@ from eureka.ingestion.print_ocr import router as print_ocr_router
 from eureka.api.routers.alerts_router import router as alerts_router
 from eureka.api.routers.predictive_router import router as predictive_router
 from eureka.api.routers.pipeline_health import router as pipeline_health_router
+from eureka.api.routers.activity_router import router as activity_router
 from eureka.api.routers.verification_router import router as verification_router
 
 app.include_router(health.router)
@@ -121,4 +122,5 @@ app.include_router(alerts_router)
 app.include_router(predictive_router)
 app.include_router(pipeline_health_router)
 app.include_router(verification_router)
+app.include_router(activity_router)
 

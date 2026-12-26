@@ -3,6 +3,8 @@
 import React, { useState, useMemo, useRef, useCallback } from 'react';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
+import { useActivity } from '@/hooks/useActivity';
+import { districtOfCode } from '@/lib/activity';
 import { displayValue } from '@/lib/displayValue';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { getDistrictName } from '@/lib/dataLocalization';
@@ -538,7 +540,7 @@ export interface LiveNewsQueueProps {
 
 export const LiveNewsQueue: React.FC<LiveNewsQueueProps> = () => {
   const { language, selectedDistrictId, isLoadingData, ocrFeed } = useDashboardStore();
-  const [activePlatform, setActivePlatform] = useState<MediaPlatform>('all');
+  const [activePlatform, setActivePlatform] = useState<MediaPlatform>('newspaper');
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedItem, setSelectedItem] = useState<OmniChannelItem | null>(null);
@@ -550,6 +552,7 @@ export const LiveNewsQueue: React.FC<LiveNewsQueueProps> = () => {
     : '';
 
   // Merge dynamic ingested OCR feed wires with static baseline
+  const { activity } = useActivity();
   const mergedItems = useMemo(() => {
     const dynamicItems: OmniChannelItem[] = ocrFeed.map((wire) => ({
       id: wire.id,
@@ -569,8 +572,25 @@ export const LiveNewsQueue: React.FC<LiveNewsQueueProps> = () => {
       url: 'https://x.com/MahaDGIPR',
     }));
 
-    return [...dynamicItems, ...OMNI_CHANNEL_DATA];
-  }, [ocrFeed]);
+    const collected: OmniChannelItem[] = (activity?.headlines ?? []).map((item, index) => ({
+      id: `live-${index}`,
+      platform: 'newspaper',
+      author: item.outlet ?? '',
+      handle: item.kind === 'release' ? 'Official release' : item.verified ? 'Verified news' : 'Unverified news',
+      district: districtOfCode(item.district_code)?.name ?? 'Statewide',
+      timeEn: item.date,
+      timeMr: item.date,
+      textEn: item.title,
+      textMr: item.title,
+      engagement: '',
+      engagementMr: '',
+      sentiment: item.tone === 'positive' ? 'Positive' : item.tone === 'negative' ? 'Alert' : 'Neutral',
+      verified: item.verified,
+      url: item.source_url ?? '',
+    }));
+    // Newspaper items are real. The other channels have no source yet, so they stay samples.
+    return [...dynamicItems, ...collected, ...OMNI_CHANNEL_DATA.filter((item) => item.platform !== 'newspaper')];
+  }, [ocrFeed, activity]);
 
   // Filtered feeds by platform, district, and search query with automatic backfill to guarantee zero blank space
   const filteredFeed = useMemo(() => {
@@ -675,7 +695,7 @@ export const LiveNewsQueue: React.FC<LiveNewsQueueProps> = () => {
       case 'Critical':
         return (
           <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 animate-pulse">
-            {language === 'mr' ? 'दक्षता इशारा' : 'Advisory / Alert'}
+            {language === 'mr' ? 'नकारात्मक' : 'Negative'}
           </span>
         );
       default:
@@ -711,7 +731,7 @@ export const LiveNewsQueue: React.FC<LiveNewsQueueProps> = () => {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <SampleDataBadge size="sm" />
+          {activePlatform !== 'newspaper' && <SampleDataBadge size="sm" />}
 
           <button
             type="button"
@@ -822,6 +842,7 @@ export const LiveNewsQueue: React.FC<LiveNewsQueueProps> = () => {
                         Fact-Check
                       </span>
                     )}
+                    {item.platform !== 'newspaper' && <SampleDataBadge />}
                     {getSentimentPill(item.sentiment)}
                     <span className="text-[10px] text-slate-400 font-mono">
                       {language === 'mr' ? item.timeMr : item.timeEn}

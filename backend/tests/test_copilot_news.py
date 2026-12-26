@@ -205,3 +205,38 @@ def test_new_tags_are_queued_and_old_ones_can_be_restored(store, monkeypatch, tm
     assert answer(MOOD_QUESTION)[1]["data"]["counts"]["negative"] == 2
     with pytest.raises(FileExistsError):
         retag.retag(saved)
+
+
+def _activity(role, district=None):
+    from fastapi.testclient import TestClient
+
+    from eureka.api.main import app
+    from eureka.api.auth import create_access_token
+
+    token = create_access_token("officer", role, district)
+    return TestClient(app).get("/api/v1/activity", headers={"Authorization": f"Bearer {token}"})
+
+
+def test_dashboard_activity_counts_real_records_only(store):
+    body = _activity(UserRole.DG_STATE_ADMIN).json()
+    districts = {row["district_code"]: row for row in body["districts"]}
+    assert len(districts) == 36 and (body["releases"], body["news"], body["unverified"]) == (2, 4, 4)
+    assert {key: districts["MH-03"][key] for key in ("releases", "news", "negative", "positive")} == {"releases": 0, "news": 3, "negative": 2, "positive": 1}
+    assert districts["MH-07"]["releases"] == 1
+    assert body["tone"] == {"negative": 3, "neutral": 0, "positive": 1}
+    assert len(body["headlines"]) == 6 and not any("sample" in item["title"] for item in body["headlines"])
+
+
+def test_dashboard_activity_stays_inside_the_officers_area(store):
+    store("Verified Palghar news", "MH-03", "positive", verified=True)
+    body = _activity(UserRole.DIO_DESK, district="MH-03").json()
+    assert [row["district_code"] for row in body["districts"]] == ["MH-03"]
+    assert body["unverified"] == 0 and [item["title"] for item in body["headlines"]] == ["Verified Palghar news"]
+
+
+def test_dashboard_activity_needs_a_login():
+    from fastapi.testclient import TestClient
+
+    from eureka.api.main import app
+
+    assert TestClient(app).get("/api/v1/activity").status_code == 401

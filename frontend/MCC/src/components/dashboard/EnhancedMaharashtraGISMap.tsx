@@ -36,6 +36,8 @@ import {
   GIS_GRATICULE_GRID,
 } from '@/data/maharashtraGISDetailData';
 import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
+import { useActivity } from '@/hooks/useActivity';
+import { activityCount, activityShade, districtId } from '@/lib/activity';
 import { displayValue } from '@/lib/displayValue';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import {
@@ -124,7 +126,7 @@ interface EnhancedMaharashtraGISMapProps {
   onDistrictSelect?: (district: DistrictMetricData) => void;
   className?: string;
   initialDistrictId?: string;
-  initialMetric?: MapThematicMetric;
+  initialMetric?: MapThematicMetric | 'activity';
   initialDivisionFilter?: string;
   initial3DMode?: boolean;
 }
@@ -133,12 +135,27 @@ export const EnhancedMaharashtraGISMap: React.FC<EnhancedMaharashtraGISMapProps>
   onDistrictSelect,
   className = '',
   initialDistrictId = '',
-  initialMetric = 'performance',
+  initialMetric = 'activity',
   initialDivisionFilter = 'all',
 }) => {
   const { selectedDistrictId, setSelectedDistrictId, setSearchDistrict, language } = useDashboardStore();
 
-  const [activeMetric, setActiveMetric] = useState<MapThematicMetric>(initialMetric);
+  const [activeMetric, setActiveMetric] = useState<MapThematicMetric | 'activity'>(initialMetric);
+  const { activity } = useActivity();
+  const records = useMemo(
+    () => new Map((activity?.districts ?? []).map((row) => [districtId(row.name), row])),
+    [activity]
+  );
+  const highestCount = Math.max(0, ...[...records.values()].map(activityCount));
+  const activityText = (id: string) => {
+    const row = records.get(districtId(id));
+    if (!row) return displayValue(null, language);
+    return language === 'mr' ? `${row.releases} प्रसिद्धीपत्रके, ${row.news} बातम्या` : `${row.releases} releases, ${row.news} news`;
+  };
+  const activityColor = (id: string) => {
+    const row = records.get(districtId(id));
+    return activityShade(row ? activityCount(row) : 0, highestCount);
+  };
   const [selectedDistrictName, setSelectedDistrictName] = useState<string>(initialDistrictId);
   const [isTelemetryCollapsed, setIsTelemetryCollapsed] = useState<boolean>(false);
   const [hoveredDistrict, setHoveredDistrict] = useState<{
@@ -281,7 +298,8 @@ export const EnhancedMaharashtraGISMap: React.FC<EnhancedMaharashtraGISMapProps>
     ).slice(0, 5);
   }, [searchQuery]);
 
-  const metricTabs: { id: MapThematicMetric; label: string }[] = [
+  const metricTabs: { id: MapThematicMetric | 'activity'; label: string }[] = [
+    { id: 'activity', label: language === 'mr' ? 'बातम्या व प्रसिद्धीपत्रके' : 'News & Releases' },
     { id: 'performance', label: 'Performance Index' },
     { id: 'coverage', label: 'Media Coverage' },
     { id: 'sentiment', label: 'Sentiment' },
@@ -300,7 +318,7 @@ export const EnhancedMaharashtraGISMap: React.FC<EnhancedMaharashtraGISMapProps>
           <span className="rounded bg-sky-100 text-sky-800 text-[10px] font-semibold px-1.5 py-0.5 border border-sky-200">
             36 Districts
           </span>
-          <SampleDataBadge />
+          {activeMetric !== 'activity' && <SampleDataBadge />}
         </div>
 
         {/* Thematic Metric Tabs + Search */}
@@ -358,7 +376,7 @@ export const EnhancedMaharashtraGISMap: React.FC<EnhancedMaharashtraGISMapProps>
                     <span className="font-medium text-slate-800">{d.name}</span>
                     <span
                       className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: getDistrictFillColor(d, activeMetric) }}
+                      style={{ backgroundColor: activeMetric === 'activity' ? activityColor(d.name) : getDistrictFillColor(d, activeMetric) }}
                     />
                   </button>
                 ))}
@@ -511,9 +529,17 @@ export const EnhancedMaharashtraGISMap: React.FC<EnhancedMaharashtraGISMapProps>
 
         {/* Floating Thematic Legend Overlay (Floating neatly in bottom area to maximize map size) */}
         <div className="absolute right-2 bottom-2 z-20 hidden md:flex items-center gap-1.5 px-2 py-1 bg-white/95 backdrop-blur-xs border border-slate-200/90 rounded-md shadow-xs text-[10px] text-slate-700 pointer-events-auto">
-          <span className="font-bold text-slate-800">{METRIC_LABELS[activeMetric]}:</span>
+          <span className="font-bold text-slate-800">
+            {activeMetric === 'activity' ? (language === 'mr' ? 'नोंदी, ३० दिवस' : 'Records, 30 days') : METRIC_LABELS[activeMetric]}:
+          </span>
           <div className="flex items-center gap-2">
-            {METRIC_LEGENDS[activeMetric].map((item) => (
+            {activeMetric === 'activity' && [0, highestCount].map((count, i) => (
+              <span key={i} className="flex items-center gap-1 font-semibold text-[9.5px]">
+                <span className="h-2 w-2 rounded-full shrink-0 shadow-2xs" style={{ backgroundColor: activityShade(count, highestCount) }} />
+                <span>{count}</span>
+              </span>
+            ))}
+            {activeMetric !== 'activity' && METRIC_LEGENDS[activeMetric].map((item) => (
               <span key={item.band} className="flex items-center gap-1 font-semibold text-[9.5px]">
                 <span
                   className="h-2 w-2 rounded-full shrink-0 shadow-2xs"
@@ -694,7 +720,7 @@ export const EnhancedMaharashtraGISMap: React.FC<EnhancedMaharashtraGISMapProps>
                 (selectedDistrictId && selectedDistrictId !== 'all') || selectedDistrictName
               );
 
-              const fillColor = data ? getDistrictFillColor(data, activeMetric) : '#CBD5E1';
+              const fillColor = activeMetric === 'activity' ? activityColor(district.id) : data ? getDistrictFillColor(data, activeMetric) : '#CBD5E1';
 
               // Check division filter
               const isDivisionDimmed =
@@ -733,7 +759,7 @@ export const EnhancedMaharashtraGISMap: React.FC<EnhancedMaharashtraGISMapProps>
                     onMouseLeave={() => setHoveredDistrict(null)}
                     onClick={() => handleSelectDistrict(district.name)}
                   >
-                    <title>{`${district.name} (${district.nameMr}) — ${displayValue(data?.performance, language, ' CPI')}`}</title>
+                    <title>{`${district.name} (${district.nameMr}) — ${activeMetric === 'activity' ? activityText(district.id) : displayValue(data?.performance, language, ' CPI')}`}</title>
                   </path>
 
                   {/* Pulsing indicator for Crisis Hotspots */}

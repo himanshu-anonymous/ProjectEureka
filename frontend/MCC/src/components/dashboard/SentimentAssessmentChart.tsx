@@ -1,24 +1,30 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
+import { EmptyFeed } from '@/components/shared/EmptyFeed';
 import { ChartContainer, DEFAULT_CHART_TOOLTIP } from '@/components/ui/ChartContainer';
 import { useDashboardStore } from '@/stores/dashboardStore';
-import { getDistrictSentiment } from '@/lib/sentimentEngine';
-import { INITIAL_QUEUE_ITEMS } from '@/data/newsQueueData';
+import { useActivity } from '@/hooks/useActivity';
+import { districtId } from '@/lib/activity';
 import { formatPercent } from '@/utils/formatters';
 
 export const SentimentAssessmentChart: React.FC = () => {
-  const { selectedDistrictId, selectedPeriod, language } = useDashboardStore();
+  const { selectedDistrictId, language } = useDashboardStore();
+  const { activity, status } = useActivity();
 
   const sentimentStats = useMemo(() => {
-    const raw = getDistrictSentiment(selectedDistrictId, selectedPeriod, INITIAL_QUEUE_ITEMS);
-    const positive = Math.round(raw.composite);
-    const critical = Math.max(5, Math.round(100 - raw.composite - (raw.composite > 75 ? 18 : 26)));
-    const neutral = Math.max(0, 100 - positive - critical);
+    const row = selectedDistrictId && selectedDistrictId !== 'all'
+      ? activity?.districts.find((district) => districtId(district.name) === districtId(selectedDistrictId))
+      : undefined;
+    const counts = row
+      ? { positive: row.positive, critical: row.negative, total: row.news }
+      : { positive: activity?.tone.positive ?? 0, critical: activity?.tone.negative ?? 0, total: activity?.news ?? 0 };
+    const share = (count: number) => (counts.total ? Math.round((count / counts.total) * 100) : 0);
+    const positive = share(counts.positive);
+    const critical = share(counts.critical);
 
-    return { positive, neutral, critical };
-  }, [selectedDistrictId, selectedPeriod]);
+    return { positive, neutral: Math.max(0, 100 - positive - critical), critical, total: counts.total };
+  }, [activity, selectedDistrictId]);
 
   const sentimentOption = useMemo(
     () => ({
@@ -59,7 +65,7 @@ export const SentimentAssessmentChart: React.FC = () => {
             },
             {
               value: sentimentStats.critical,
-              name: language === 'mr' ? 'गंभीर / लक्षवेधी' : 'Critical',
+              name: language === 'mr' ? 'नकारात्मक' : 'Negative',
               itemStyle: { color: '#E94B4B' },
             },
           ],
@@ -71,7 +77,7 @@ export const SentimentAssessmentChart: React.FC = () => {
 
   const breakdownItems = [
     {
-      label: language === 'mr' ? 'सकारात्मक प्रतिसाद' : 'Positive Feedback',
+      label: language === 'mr' ? 'सकारात्मक' : 'Positive',
       value: sentimentStats.positive,
       dotClass: 'bg-[var(--chart-positive)]',
       barClass: 'bg-[var(--chart-positive)]',
@@ -80,7 +86,7 @@ export const SentimentAssessmentChart: React.FC = () => {
       textClass: 'text-emerald-900',
     },
     {
-      label: language === 'mr' ? 'तटस्थ / माहितीपर' : 'Neutral / Informative',
+      label: language === 'mr' ? 'तटस्थ' : 'Neutral',
       value: sentimentStats.neutral,
       dotClass: 'bg-[var(--chart-neutral)]',
       barClass: 'bg-[var(--chart-neutral)]',
@@ -89,7 +95,7 @@ export const SentimentAssessmentChart: React.FC = () => {
       textClass: 'text-blue-900',
     },
     {
-      label: language === 'mr' ? 'गंभीर / दक्षता निवारण' : 'Critical / Escalations',
+      label: language === 'mr' ? 'नकारात्मक' : 'Negative',
       value: sentimentStats.critical,
       dotClass: 'bg-[var(--chart-critical)]',
       barClass: 'bg-[var(--chart-critical)]',
@@ -105,17 +111,19 @@ export const SentimentAssessmentChart: React.FC = () => {
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="w-2 h-2 rounded-full bg-[var(--chart-positive)] shrink-0" aria-hidden="true" />
           <h4 className="text-xs font-bold text-[var(--text-primary)] tracking-tight leading-none truncate">
-            {language === 'mr' ? 'लोकभावना व माध्यम सूर कल' : 'Sentiment Assessment'}
+            {language === 'mr' ? 'बातम्यांचा सूर' : 'Tone of the news'}
           </h4>
         </div>
         <div className="flex items-center gap-1 shrink-0">
           <span className="text-[10px] font-mono text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded font-bold leading-none whitespace-nowrap">
-            {formatPercent(sentimentStats.positive, 0)} {language === 'mr' ? 'सकारात्मक' : 'Pos'}
+            {language === 'mr' ? `३० दिवस · ${sentimentStats.total} बातम्या` : `30 days · ${sentimentStats.total} headlines`}
           </span>
-          <SampleDataBadge />
         </div>
       </div>
 
+      {sentimentStats.total === 0 ? (
+        status !== 'loading' && status !== 'idle' && <EmptyFeed source={status === 'unavailable' ? 'unavailable' : 'live_backend'} />
+      ) : (
       <div className="flex-1 min-h-[110px] grid grid-cols-1 sm:grid-cols-2 items-center gap-2 overflow-hidden">
         <ChartContainer
           option={sentimentOption}
@@ -152,6 +160,7 @@ export const SentimentAssessmentChart: React.FC = () => {
           ))}
         </div>
       </div>
+      )}
     </div>
   );
 };

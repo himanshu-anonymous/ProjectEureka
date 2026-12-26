@@ -8,6 +8,9 @@ import { DistrictPerformanceChart } from './DistrictPerformanceChart';
 import { DistrictSearchBar, DistrictViewScope } from './DistrictSearchBar';
 import { DistrictTable } from './DistrictTable';
 import { EmptyFeed } from '@/components/shared/EmptyFeed';
+import type { Language } from '@/types/dashboard';
+import { useActivity } from '@/hooks/useActivity';
+import { districtId, districtOfCode, rankByActivity, type DistrictActivity } from '@/lib/activity';
 import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { LeaderboardSkeleton } from '@/components/skeletons/LeaderboardSkeleton';
 
@@ -16,6 +19,52 @@ export interface DistrictLeaderboardProps {
   /** Optional prop to enable cross-panel highlighting when a district row is clicked */
   highlightDistrict?: (districtId: string) => void;
 }
+
+interface ActivityTableProps {
+  rows: DistrictActivity[];
+  selectedDistrictId: string;
+  onSelectDistrict: (id: string) => void;
+  language: Language;
+}
+
+/** Districts by number of real records, shown until scores exist. */
+const ActivityTable: React.FC<ActivityTableProps> = ({ rows, selectedDistrictId, onSelectDistrict, language }) => {
+  const mr = language === 'mr';
+  return (
+    <div className="overflow-auto max-h-[420px]">
+      <p className="pb-2 text-xs text-slate-500">
+        {mr ? 'गेल्या ३० दिवसांतील नोंदींची संख्या. हा कामगिरी गुणांक नाही.' : 'Number of records in the last 30 days. This is not a performance score.'}
+      </p>
+      <table className="w-full text-xs">
+        <thead className="text-left text-slate-500">
+          <tr>
+            <th className="py-1.5">{mr ? 'जिल्हा' : 'District'}</th>
+            <th className="py-1.5 text-right">{mr ? 'प्रसिद्धीपत्रके' : 'Releases'}</th>
+            <th className="py-1.5 text-right">{mr ? 'बातम्या' : 'News'}</th>
+            <th className="py-1.5 text-right">{mr ? 'नकारात्मक' : 'Negative'}</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {rows.map((row) => {
+            const id = districtId(row.name);
+            return (
+              <tr key={row.district_code} className={id === selectedDistrictId ? 'bg-blue-50' : 'hover:bg-slate-50'}>
+                <td className="py-1.5">
+                  <button type="button" className="font-semibold text-slate-900 cursor-pointer" onClick={() => onSelectDistrict(id)}>
+                    {mr ? districtOfCode(row.district_code)?.nameMr : row.name}
+                  </button>
+                </td>
+                <td className="py-1.5 text-right font-mono">{row.releases}</td>
+                <td className="py-1.5 text-right font-mono">{row.news}</td>
+                <td className="py-1.5 text-right font-mono">{row.negative}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+};
 
 export const DistrictLeaderboard: React.FC<DistrictLeaderboardProps> = (
   { showChart = true, highlightDistrict }: DistrictLeaderboardProps) => {
@@ -31,6 +80,8 @@ export const DistrictLeaderboard: React.FC<DistrictLeaderboardProps> = (
     isLoadingData,
   } = useDashboardStore();
   const t = useTranslation(language);
+  const { activity } = useActivity();
+  const unscored = !districts.some((d) => d.cpi !== null);
 
   const [activeTab, setActiveTab] = useState<LeaderboardTab>('cpi');
   const [viewScope, setViewScope] = useState<DistrictViewScope>('topBottom5');
@@ -92,7 +143,7 @@ export const DistrictLeaderboard: React.FC<DistrictLeaderboardProps> = (
 
       <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
         {/* Top 5 Bar Chart */}
-        {showChart && districts.length > 0 && (
+        {showChart && districts.length > 0 && !(unscored && activity) && (
           <DistrictPerformanceChart
             districts={districts}
             selectedDistrictId={selectedDistrictId}
@@ -111,6 +162,16 @@ export const DistrictLeaderboard: React.FC<DistrictLeaderboardProps> = (
         />
 
         {/* Ranked District Table - rows now support cross-panel highlighting and prominent KRA highlighting */}
+        {unscored && activity ? (
+          <ActivityTable
+            rows={rankByActivity(activity.districts, selectedDivision).filter((row) =>
+              row.name.toLowerCase().includes(searchDistrict.toLowerCase())
+            )}
+            selectedDistrictId={selectedDistrictId}
+            onSelectDistrict={setSelectedDistrictId}
+            language={language}
+          />
+        ) : (
         <DistrictTable
           districts={scopedDistricts}
           selectedDistrictId={selectedDistrictId}
@@ -118,6 +179,7 @@ export const DistrictLeaderboard: React.FC<DistrictLeaderboardProps> = (
           highlightDistrict={highlightDistrict}
           viewScope={viewScope}
         />
+        )}
         {districts.length === 0 && <EmptyFeed source={districtsSource} />}
       </div>
     </div>

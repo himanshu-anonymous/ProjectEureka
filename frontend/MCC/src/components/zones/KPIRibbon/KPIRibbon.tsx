@@ -8,6 +8,8 @@ import { useTranslation } from '@/lib/translations';
 import { displayValue, unavailableLabel } from '@/lib/displayValue';
 import { summariseDistricts } from '@/lib/backendClient';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import { useActivity } from '@/hooks/useActivity';
+import { districtId } from '@/lib/activity';
 import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 
 export interface KPIRibbonProps {
@@ -27,6 +29,7 @@ export const KPIRibbon: React.FC<KPIRibbonProps> = ({ layout = 'ribbon' }) => {
     isLoadingData,
   } = useDashboardStore();
 
+  const { activity } = useActivity();
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [districtFilterSearch, setDistrictFilterSearch] = useState('');
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -76,12 +79,25 @@ export const KPIRibbon: React.FC<KPIRibbonProps> = ({ layout = 'ribbon' }) => {
       ? isMr ? 'सर्व नोंदी' : 'All recorded data'
       : isMr ? `${summary.districtCount} जिल्हे · सर्व नोंदी` : `${summary.districtCount} districts · all recorded data`;
 
+    // Without scores, count the real records of the last 30 days instead.
+    const row = currentDistrict && activity?.districts.find((d) => districtId(d.name) === currentDistrict.id);
+    const counts = currentDistrict
+      ? row && { releases: row.releases, news: row.news, positive: row.positive }
+      : activity && { releases: activity.releases, news: activity.news, positive: activity.tone.positive };
+    const recent = isMr ? 'गेले ३० दिवस' : 'Last 30 days';
+
     return {
       ...summary,
       scopeText,
+      totalReleases: summary.totalReleases || counts?.releases || summary.totalReleases,
+      releasesText: summary.totalReleases ? scopeText : counts ? recent : scopeText,
+      sentimentPercent: summary.sentimentPercent ?? (counts?.news ? Math.round((counts.positive / counts.news) * 100) : null),
+      sentimentText: summary.sentimentPercent !== null || !counts?.news
+        ? scopeText
+        : isMr ? `${counts.news} बातम्यांपैकी सकारात्मक, ३० दिवस` : `Positive among ${counts.news} headlines, 30 days`,
       openTickets: incidentsSource === 'unavailable' ? null : scoped.filter((inc) => !inc.authorized).length,
     };
-  }, [currentDistrict, districts, incidents, incidentsSource, language]);
+  }, [currentDistrict, districts, incidents, incidentsSource, language, activity]);
 
   if (isLoadingData) {
     return <KPIRibbonSkeleton cardsCount={4} />;
@@ -254,7 +270,7 @@ export const KPIRibbon: React.FC<KPIRibbonProps> = ({ layout = 'ribbon' }) => {
           icon="description"
           title={t.zone1.totalReleases}
           value={displayValue(metrics.totalReleases, language)}
-          targetText={metrics.scopeText}
+          targetText={metrics.releasesText}
           methodologyKey="totalReleases"
         />
         <KPICard
@@ -271,7 +287,7 @@ export const KPIRibbon: React.FC<KPIRibbonProps> = ({ layout = 'ribbon' }) => {
           icon="sentiment_satisfied"
           title={t.zone1.sentimentIndex}
           value={displayValue(metrics.sentimentPercent, language, '%')}
-          targetText={metrics.scopeText}
+          targetText={metrics.sentimentText}
           methodologyKey="sentimentIndex"
         />
         <KPICard

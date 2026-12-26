@@ -9,6 +9,8 @@ import {
   getDistrictName,
   getDivisionName,
 } from '@/lib/dataLocalization';
+import { useActivity } from '@/hooks/useActivity';
+import { activityCount, districtId, districtOfCode, rankByActivity } from '@/lib/activity';
 import { EmptyFeed } from '@/components/shared/EmptyFeed';
 import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { TopLowerMatrixSkeleton } from '@/components/skeletons/TopLowerMatrixSkeleton';
@@ -27,6 +29,7 @@ export const TopLowerMatrix: React.FC = () => {
   const { districts, districtsSource, selectedDivision, selectedDistrictId, setSelectedDistrictId, language, isLoadingData } =
     useDashboardStore();
   const t = useTranslation(language);
+  const { activity } = useActivity();
   const [filterMode, setFilterMode] = useState<'all' | 'top' | 'lower'>('all');
 
   // Compute dynamic top 5 and bottom 5 from live store
@@ -36,7 +39,26 @@ export const TopLowerMatrix: React.FC = () => {
       (d): d is DistrictData & { cpi: number } =>
         d.cpi !== null && (selectedDivision === 'All Maharashtra' || d.division === selectedDivision)
     );
-    if (pool.length < 2) return [];
+    if (pool.length < 2) {
+      // No scores yet: rank by the number of real records instead, and say so in the heading.
+      const ranked = rankByActivity(activity?.districts ?? [], selectedDivision);
+      if (ranked.length < 2) return [];
+      const highest = activityCount(ranked[0]) || 1;
+      const size = Math.min(5, Math.ceil(ranked.length / 2));
+      const toRow = (row: (typeof ranked)[number], extreme: MatrixRow['extreme']): MatrixRow => ({
+        id: districtId(row.name),
+        rank: ranked.indexOf(row) + 1,
+        name: row.name,
+        division: districtOfCode(row.district_code)?.division ?? '',
+        extreme,
+        metricPercent: Math.round((activityCount(row) / highest) * 100),
+        cpi: activityCount(row),
+      });
+      return [
+        ...ranked.slice(0, size).map((row) => toRow(row, 'Top High')),
+        ...ranked.slice(Math.max(size, ranked.length - 5)).reverse().map((row) => toRow(row, 'Lower Band')),
+      ];
+    }
 
     // Sort pool by CPI descending
     const sorted = [...pool].sort((a, b) => b.cpi - a.cpi);
@@ -60,7 +82,8 @@ export const TopLowerMatrix: React.FC = () => {
       ...topSource.map((d) => toMatrixRow(d, 'Top High')),
       ...bottomSource.map((d) => toMatrixRow(d, 'Lower Band')),
     ];
-  }, [districts, selectedDivision]);
+  }, [districts, selectedDivision, activity]);
+  const byActivity = matrixData.length > 0 && !districts.some((d) => d.cpi !== null);
 
   const displayedRows = matrixData.filter((r) => {
     if (filterMode === 'top') return r.extreme === 'Top High';
@@ -78,7 +101,7 @@ export const TopLowerMatrix: React.FC = () => {
       <div className="px-2 py-1 border-b border-slate-100 bg-white flex items-center justify-between flex-wrap gap-1 shrink-0">
         <div className="flex items-center gap-1.5">
           <h3 className="text-xs sm:text-sm font-bold text-gov-primary tracking-tight">
-            {t.leadership.matrixTitle}
+            {byActivity ? (language === 'mr' ? 'बातम्या व प्रसिद्धीपत्रके, ३० दिवस' : 'News and releases, 30 days') : t.leadership.matrixTitle}
           </h3>
           {districtsSource === 'demo' && <SampleDataBadge />}
           {selectedDivision !== 'All Maharashtra' && (
@@ -143,9 +166,9 @@ export const TopLowerMatrix: React.FC = () => {
                 <th
                   style={{ padding: '6px 4px' }}
                   className="py-3 px-3 text-[11px] sm:text-xs font-bold text-slate-800 truncate"
-                  title={language === 'mr' ? 'सक्रियता व सीपीआय' : 'Activity & CPI'}
+                  title={byActivity ? (language === 'mr' ? 'नोंदींची संख्या, गुणांक नाही' : 'Number of records, not a score') : language === 'mr' ? 'सक्रियता व सीपीआय' : 'Activity & CPI'}
                 >
-                  {language === 'mr' ? 'सीपीआय' : 'CPI'}
+                  {byActivity ? (language === 'mr' ? 'नोंदी' : 'Records') : language === 'mr' ? 'सीपीआय' : 'CPI'}
                 </th>
                 <th
                   style={{ padding: '6px 4px' }}
@@ -221,7 +244,7 @@ export const TopLowerMatrix: React.FC = () => {
                         ) : (
                           <ArrowTrendingDownIcon className="w-2.5 h-2.5 shrink-0 text-amber-600" />
                         )}
-                        <span>{isTop ? 'Top' : 'Low'}</span>
+                        <span>{byActivity ? (isTop ? (language === 'mr' ? 'जास्त' : 'Most') : language === 'mr' ? 'कमी' : 'Fewest') : isTop ? 'Top' : 'Low'}</span>
                       </span>
                     </td>
                   </tr>

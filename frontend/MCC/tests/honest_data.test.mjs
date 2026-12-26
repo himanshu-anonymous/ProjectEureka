@@ -18,6 +18,7 @@ const webauthn = await api('v1/auth/webauthn/[...action]');
 const transcription = await api('v1/transcription/stream');
 const sources = await api('v1/sources/[type]/[id]');
 const hoardings = await api('v1/hoardings');
+const activity = await api('v1/activity');
 
 const savedEnv = { ...process.env };
 const savedFetch = globalThis.fetch;
@@ -299,6 +300,7 @@ describe('routes that forward the session token', () => {
   const ROUTES = [
     ['transcription', (r) => transcription.GET(r), '/api/v1/transcription/stream'],
     ['source detail', (r) => sources.GET(r, { params: Promise.resolve({ type: 'clipping', id: 'CLIP-1' }) }), '/api/v1/sources/clipping/CLIP-1'],
+    ['activity', (r) => activity.GET(r), '/api/v1/activity'],
     ['hoardings', (r) => hoardings.GET(r), '/api/v1/hoardings?district_code=MH-04'],
   ];
 
