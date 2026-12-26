@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import sys
+import tempfile
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -14,9 +16,9 @@ from typing import Any, Dict, List
 
 import httpx
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = BACKEND_ROOT / "src"
@@ -54,11 +56,13 @@ from eureka.models.orm import CanonicalEvent, FactCheckTicket
 
 
 def _make_sqlite_session():
+    folder = Path(tempfile.mkdtemp())
     engine = create_engine(
-        "sqlite:///:memory:",
+        f"sqlite:///{folder / 'test.db'}",
         connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
+        poolclass=NullPool,  # the router reads from several threads, which must not share a connection
     )
+    event.listen(engine, "engine_disposed", lambda _engine: shutil.rmtree(folder, ignore_errors=True))
     Base.metadata.create_all(bind=engine)
     SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
     return engine, SessionLocal

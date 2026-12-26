@@ -28,7 +28,7 @@ import unicodedata
 from urllib.parse import urlparse
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-from sqlalchemy import case, func, literal, or_, select
+from sqlalchemy import func, literal, literal_column, or_, select, text, union_all
 
 from eureka.copilot.config import get_copilot_settings
 from eureka.copilot.evidence import EvidencePack
@@ -57,6 +57,7 @@ logger = logging.getLogger("eureka.copilot.hybrid_retriever")
 
 RRF_K = 60
 LEXICAL_SCAN_CAP = 500
+EVENT_CANDIDATES = 100
 DEFAULT_RRF_WEIGHTS: Dict[str, float] = {
     "dense": 1.0,
     "lexical": 1.0,
@@ -196,19 +197,25 @@ _FOLD_DROP = "\u200c\u200d\u093c"
 _FOLD_TABLE = str.maketrans(_FOLD_FROM, _FOLD_TO, _FOLD_DROP)
 
 
+@lru_cache(maxsize=512)
 def fold(text: str) -> str:
     """Lowercase and drop spelling noise: nukta, joiners and Devanagari digits."""
     return unicodedata.normalize("NFC", text or "").translate(_FOLD_TABLE).lower()
 
 
 @lru_cache(maxsize=1024)
-def _inflection_pattern(term: str) -> Optional[str]:
-    """Regex for words sharing a Devanagari term's stem, e.g. पाणी and पाण्याची."""
+def _stem(term: str) -> Optional[str]:
+    """The part of a Devanagari term its inflected forms share, e.g. पाण for पाणी and पाण्याची."""
     folded = fold(term)
     if not re.fullmatch(r"[\u0900-\u097F]+", folded):
         return None
-    stem = folded[:4].rstrip("\u094D") if len(folded) > 4 else re.sub(r"(?<=..)[\u093E-\u094C]$", "", folded)
-    return f"(^|[^\u0900-\u097F]){stem}"
+    return folded[:4].rstrip("\u094D") if len(folded) > 4 else re.sub(r"(?<=..)[\u093E-\u094C]$", "", folded)
+
+
+def _inflection_pattern(term: str) -> Optional[str]:
+    """Regex for words that start with the term's stem."""
+    stem = _stem(term)
+    return f"(^|[^\u0900-\u097F]){stem}" if stem else None
 
 
 def _term_filters(column: Any, terms: Sequence[str]) -> List[Any]:
@@ -231,23 +238,73 @@ def _names_district(term: str) -> bool:
     return bool(extract_referenced_districts(term))
 
 
-def _apply_term_rarity(candidates: List[Dict[str, Any]], keywords: Sequence[str]) -> None:
-    """Scale scores by how much of the query's distinctive wording each candidate contains.
+def _rarity_weights(total: int, counts: Sequence[int]) -> List[float]:
+    """Weight each term by how few records contain it, so common words such as योजना count for little."""
+    return [0.1 + math.log((total + 1) / (min(count, total) + 1)) for count in counts]
 
-    Words most candidates share, such as योजना, count for little. A word sharing only the stem counts half.
-    """
-    terms = [(fold(term), _inflection_pattern(term)) for term in dict.fromkeys(keywords) if len(term) > 1]
-    if len(candidates) < 2 or len(terms) < 2:
+
+def _apply_term_rarity(
+    candidates: List[Dict[str, Any]], terms: Sequence[str], weights: Optional[Sequence[float]] = None
+) -> None:
+    """Scale scores by the weight of the terms a candidate contains. A word sharing only the stem counts half."""
+    if not candidates or len(terms) < 2:
         return
     texts = [fold(row["text"]) for row in candidates]
+    patterns = [_inflection_pattern(term) for term in terms]
     matches = [
         [1.0 if term in text else 0.5 if pattern and re.search(pattern, text) else 0.0 for text in texts]
-        for term, pattern in terms
+        for term, pattern in zip(terms, patterns)
     ]
-    weights = [0.1 + math.log((len(texts) + 1) / (sum(match == 1.0 for match in row) + 1)) for row in matches]
+    weights = weights or _rarity_weights(len(texts), [row.count(1.0) for row in matches])
     for index, candidate in enumerate(candidates):
         covered = sum(weight * row[index] for weight, row in zip(weights, matches)) / sum(weights)
         candidate["channel_score"] = round(candidate["channel_score"] * covered, 6)
+
+
+def _prefix_query(term: str) -> Any:
+    quoted = term.replace("\\", "").replace("'", "''")
+    return func.to_tsquery("simple", f"'{quoted}':*")
+
+
+def _search_events(session: Any, query: str, terms: Sequence[str], in_scope: Any) -> Tuple[List[Any], List[float]]:
+    """Approved events holding the most distinctive query terms, read from the index added in migration 009."""
+    search = literal_column("canonical_events.search_tsv")
+    # For common words the planner picks a full scan, which unpacks every stored vector and is about 60 times slower.
+    session.execute(text("SET LOCAL enable_seqscan = off"))
+    counts = session.execute(
+        select(
+            select(func.count()).select_from(CanonicalEvent).scalar_subquery(),
+            *[
+                select(func.count()).select_from(CanonicalEvent).where(search.op("@@")(_prefix_query(term))).scalar_subquery()
+                for term in terms
+            ],
+        )
+    ).one()
+    weights = _rarity_weights(counts[0], counts[1:])
+
+    scans = []
+    for term, weight in zip(terms, weights):
+        stem = _stem(term)
+        for prefix, share in ([(term, 0.5), (stem, 0.5)] if stem else [(term, 1.0)]):
+            scans.append(
+                select(CanonicalEvent.id, CanonicalEvent.last_updated_at, literal(weight * share).label("weight")).where(
+                    CanonicalEvent.status == _APPROVED,
+                    CanonicalEvent.verification_status == _VERIFIED,
+                    in_scope,
+                    search.op("@@")(_prefix_query(prefix)),
+                )
+            )
+    found = union_all(*scans).subquery()
+    best = (
+        select(found.c.id)
+        .group_by(found.c.id, found.c.last_updated_at)
+        .order_by(func.sum(found.c.weight).desc(), found.c.last_updated_at.desc())
+        .limit(EVENT_CANDIDATES)
+        .subquery()
+    )
+    rank = func.ts_rank_cd(search, func.plainto_tsquery("simple", fold(query)))
+    rows = session.execute(select(CanonicalEvent, rank).join(best, best.c.id == CanonicalEvent.id)).all()
+    return rows, weights
 
 
 def _is_weak_match(text_content: str, keywords: Sequence[str]) -> bool:
@@ -473,42 +530,14 @@ def _retrieve_channel_lexical(
             is_postgres = dialect_name == "postgresql"
             candidates: List[Dict[str, Any]] = []
             raw_terms = [k for k in keywords if len(k) >= 2][:8]
-            kw_terms = [fold(k) for k in raw_terms]
+            kw_terms = list(dict.fromkeys(fold(k) for k in raw_terms))
+            weights: Optional[List[float]] = None
 
             if is_postgres:
-                # 1. CanonicalEvent via PostgreSQL to_tsvector + plainto_tsquery + ts_rank_cd + ILIKE
-                event_doc = func.concat_ws(
-                    " ",
-                    CanonicalEvent.title,
-                    CanonicalEvent.summary,
-                    func.coalesce(CanonicalEvent.district_name, ""),
-                    func.coalesce(CanonicalEvent.department_name, ""),
-                )
-                event_tsv = func.to_tsvector("simple", event_doc)
+                # 1. CanonicalEvent via the stored search column
                 ts_query = func.plainto_tsquery("simple", query)
-                event_rank = func.ts_rank_cd(event_tsv, ts_query)
-                event_folded = func.translate(event_doc, _FOLD_FROM + _FOLD_DROP, _FOLD_TO)
-                event_ilike = _term_filters(event_folded, kw_terms)
-                terms_matched = sum(
-                    (case((event_folded.icontains(term, autoescape=True), 1), else_=0) for term in kw_terms), literal(0)
-                )
-                event_match = (
-                    or_(event_tsv.op("@@")(ts_query), *event_ilike)
-                    if event_ilike
-                    else event_tsv.op("@@")(ts_query)
-                )
-                event_stmt = (
-                    select(CanonicalEvent, event_rank.label("fts_rank"))
-                    .where(
-                        CanonicalEvent.status == _APPROVED,
-                        CanonicalEvent.verification_status == _VERIFIED,
-                        in_scope,
-                        event_match,
-                    )
-                    .order_by(event_rank.desc(), terms_matched.desc(), CanonicalEvent.last_updated_at.desc())
-                    .limit(LEXICAL_SCAN_CAP)
-                )
-                for event, fts_rank in session.execute(event_stmt).all():
+                event_rows, weights = _search_events(session, query, kw_terms, in_scope) if kw_terms else ([], [])
+                for event, fts_rank in event_rows:
                     d_code = normalize_district_code(event.district_code or "")
                     if event.district_code and d_code not in allowed_set:
                         continue
@@ -589,18 +618,18 @@ def _retrieve_channel_lexical(
             else:
                 # SQLite / offline dialect fallback using strict RBAC SQL filters + ILIKE + Python overlap.
                 # It has no translate(), so the raw spelling is matched as well.
-                kw_terms = list(dict.fromkeys(raw_terms + kw_terms))
+                like_terms = list(dict.fromkeys(raw_terms + kw_terms))
                 event_stmt = select(CanonicalEvent).where(
                     CanonicalEvent.status == _APPROVED,
                     CanonicalEvent.verification_status == _VERIFIED,
                     in_scope,
                 )
-                if kw_terms:
+                if like_terms:
                     event_stmt = event_stmt.where(
                         or_(
-                            *_term_filters(CanonicalEvent.title, kw_terms),
-                            *_term_filters(CanonicalEvent.summary, kw_terms),
-                            *_term_filters(CanonicalEvent.district_name, kw_terms),
+                            *_term_filters(CanonicalEvent.title, like_terms),
+                            *_term_filters(CanonicalEvent.summary, like_terms),
+                            *_term_filters(CanonicalEvent.district_name, like_terms),
                         )
                     )
                 for event in (
@@ -646,12 +675,12 @@ def _retrieve_channel_lexical(
                         FactCheckTicket.status.in_(_APPROVED_TICKET_STATUSES),
                     )
                 )
-                if kw_terms:
+                if like_terms:
                     ticket_stmt = ticket_stmt.where(
                         or_(
-                            *_term_filters(FactCheckTicket.claim_text, kw_terms),
-                            *_term_filters(FactCheckTicket.resolution_notes, kw_terms),
-                            *_term_filters(CanonicalEvent.title, kw_terms),
+                            *_term_filters(FactCheckTicket.claim_text, like_terms),
+                            *_term_filters(FactCheckTicket.resolution_notes, like_terms),
+                            *_term_filters(CanonicalEvent.title, like_terms),
                         )
                     )
                 for ticket, event in session.execute(
@@ -686,7 +715,7 @@ def _retrieve_channel_lexical(
                         )
                 mode = f"ok:{dialect_name or 'sqlite'}_fallback"
 
-            _apply_term_rarity(candidates, keywords)
+            _apply_term_rarity(candidates, kw_terms, weights)
             candidates.sort(key=lambda row: (not row["weak_match"], row["channel_score"]), reverse=True)
             return candidates[:limit], mode
     except Exception as exc:

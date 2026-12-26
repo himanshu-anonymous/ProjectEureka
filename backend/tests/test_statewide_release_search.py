@@ -1,8 +1,10 @@
 """Statewide releases are found by statewide officers only, and distinctive words rank first."""
 
+import importlib.util
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine
@@ -86,3 +88,12 @@ def test_search_view_lists_the_hits():
     table = next(part for part in view.components if part.component == "DataTable")
     assert len(table.rows) == len(result["hits"]) > 0
     assert "Statewide" in {row["District"] for row in table.rows}
+
+
+def test_stored_search_column_uses_the_same_spelling_rules():
+    path = Path(__file__).parents[1] / "alembic" / "versions" / "009_event_search_column.py"
+    spec = importlib.util.spec_from_file_location("event_search_column", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    assert migration.FOLD_FROM == hybrid_retriever._FOLD_FROM + hybrid_retriever._FOLD_DROP
+    assert migration.FOLD_TO == hybrid_retriever._FOLD_TO
