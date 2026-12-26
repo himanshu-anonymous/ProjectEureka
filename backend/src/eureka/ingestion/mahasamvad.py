@@ -15,14 +15,17 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator, Optional
 
 import httpx
-from sqlalchemy import delete, select
+from sqlalchemy import String, cast, delete, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from eureka.core.celery_app import celery_app
 from eureka.core.database import sync_db_context
 from eureka.core.reference_data import DISTRICTS
 from eureka.models.enums import CanonicalEventStatus, DetectedLanguage, IngestionRunStatus, SourceLane, VerificationStatus
-from eureka.models.orm import MAHASAMVAD_BINDING, CanonicalEvent, EventSourceLink, IngestionRun, NormalizedRecord, RawEvent, SourceRegistry
+from eureka.models.orm import (
+    MAHASAMVAD_BINDING, BindingDecision, CanonicalEvent, EntityMention, EventSourceLink, ExtractedRelation,
+    FactCheckTicket, HumanReviewAction, IngestionRun, NormalizedRecord, OutboxEvent, RawEvent, SourceRegistry,
+)
 from eureka.processor.onnx_muril import detect_text_language
 
 logger = logging.getLogger(__name__)
@@ -183,29 +186,85 @@ def import_file(path: Path, apply: bool) -> Counter:
     return store_releases(read_releases(path, counts), counts, apply)
 
 
+def _check_dependencies(session: Session, records, events) -> None:
+    """Reject both FK dependencies and source references stored without foreign keys."""
+    ids = records.union_all(events).subquery()
+    source_ids = select(cast(ids.c.id, String))
+
+    def references(column):
+        # SQLite stores UUIDs without hyphens, whereas extraction stores str(uuid).
+        if session.get_bind().dialect.name == "sqlite":
+            column = func.replace(column, "-", "")
+        return column.in_(source_ids)
+
+    for model, condition in (
+        (FactCheckTicket, FactCheckTicket.canonical_event_id.in_(events)),
+        (BindingDecision, or_(BindingDecision.normalized_record_id.in_(records),
+                              BindingDecision.canonical_event_id.in_(events))),
+        (HumanReviewAction, HumanReviewAction.entity_id.in_(select(ids.c.id))),
+        (OutboxEvent, references(OutboxEvent.aggregate_id)),
+        (EntityMention, references(EntityMention.source_id)),
+        (ExtractedRelation, references(ExtractedRelation.source_id)),
+    ):
+        if session.scalar(select(model.id).where(condition).limit(1)) is not None:
+            raise ValueError(f"Rollback refused: dependent rows in {model.__tablename__}.")
+
+
 def remove_run(run_id: uuid.UUID, apply: bool) -> int:
-    """Delete what one import added, and nothing else."""
+    """Remove only a complete, exclusively owned import in a single transaction."""
     with sync_db_context() as session:
+        if apply and session.get_bind().dialect.name == "sqlite":
+            connection = session.connection()
+            if not connection.connection.driver_connection.in_transaction:
+                connection.exec_driver_sql("BEGIN IMMEDIATE")
         source_id = session.scalar(select(SourceRegistry.id).where(SourceRegistry.name == SOURCE_NAME))
-        run = session.get(IngestionRun, run_id)
-        if run is None or run.source_id != source_id:
+        run = session.get(IngestionRun, run_id, with_for_update=apply)
+        if source_id is None or run is None or run.source_id != source_id:
             raise ValueError(f"{run_id} is not a Mahasamvad import.")
+        if run.status != IngestionRunStatus.COMPLETED or run.items_ingested <= 0:
+            raise ValueError("Rollback refused: import is incomplete.")
+
+        # Lock both endpoints and the original links before checking for additional FK references.
+        owned = (
+            select(RawEvent.id, NormalizedRecord.id, EventSourceLink.id, CanonicalEvent.id)
+            .join(NormalizedRecord, NormalizedRecord.raw_event_id == RawEvent.id)
+            .join(EventSourceLink, EventSourceLink.normalized_record_id == NormalizedRecord.id)
+            .join(CanonicalEvent, CanonicalEvent.id == EventSourceLink.canonical_event_id)
+            .where(RawEvent.ingestion_run_id == run_id, RawEvent.source_id == source_id,
+                   RawEvent.raw_metadata["ingested_via"].as_string() == "mahasamvad",
+                   EventSourceLink.bound_by == APPROVED_BY)
+        )
+        rows = session.execute(owned.with_for_update() if apply else owned).all()
+        expected = run.items_ingested
+        raw_ids = select(RawEvent.id).where(RawEvent.ingestion_run_id == run_id)
+        if (len(rows) != expected or any(len(set(column)) != expected for column in zip(*rows))
+                or session.scalar(select(func.count()).select_from(raw_ids.subquery())) != expected):
+            raise ValueError("Rollback refused: missing, changed or ambiguous import records.")
+
         records = select(NormalizedRecord.id).join(RawEvent).where(RawEvent.ingestion_run_id == run_id)
-        events = select(EventSourceLink.canonical_event_id).where(
+        events = select(EventSourceLink.canonical_event_id.label("id")).where(
             EventSourceLink.normalized_record_id.in_(records), EventSourceLink.bound_by == APPROVED_BY
         )
-        ids = list(session.scalars(events))
+        linked = or_(EventSourceLink.normalized_record_id.in_(records), EventSourceLink.canonical_event_id.in_(events))
+        if session.scalar(select(func.count()).select_from(EventSourceLink).where(linked)) != expected:
+            raise ValueError("Rollback refused: additional source links exist.")
+
+        if apply and session.get_bind().dialect.name == "postgresql":
+            # These references lack FK locks. Refuse a busy table instead of racing a writer.
+            session.execute(text("LOCK TABLE human_review_actions, outbox_events, entity_mentions, "
+                                 "extracted_relations IN SHARE MODE NOWAIT"))
+        _check_dependencies(session, records, events)
         if apply:
-            for start in range(0, len(ids), BATCH_SIZE):
-                batch = ids[start:start + BATCH_SIZE]
-                session.execute(delete(EventSourceLink).where(EventSourceLink.canonical_event_id.in_(batch)))
-                session.execute(delete(CanonicalEvent).where(CanonicalEvent.id.in_(batch)))
-            raw_ids = select(RawEvent.id).where(RawEvent.ingestion_run_id == run_id)
-            session.execute(delete(NormalizedRecord).where(NormalizedRecord.raw_event_id.in_(raw_ids)))
-            session.execute(delete(RawEvent).where(RawEvent.ingestion_run_id == run_id))
+            for start in range(0, expected, BATCH_SIZE):
+                raw, normalized, links, canonical = zip(*rows[start:start + BATCH_SIZE])
+                for model, keys in ((EventSourceLink, links), (CanonicalEvent, canonical),
+                                    (NormalizedRecord, normalized), (RawEvent, raw)):
+                    result = session.execute(delete(model).where(model.id.in_(keys)))
+                    if result.rowcount != len(keys):
+                        raise ValueError("Rollback refused: import changed during removal.")
             session.execute(delete(IngestionRun).where(IngestionRun.id == run_id))
             session.commit()
-        return len(ids)
+        return expected
 
 
 def fetch_recent(days: int) -> list[dict[str, Any]]:

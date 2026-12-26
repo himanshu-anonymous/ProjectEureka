@@ -72,7 +72,11 @@ These stay off: new connectors, crawling, and requeueing outbox rows that have a
 
 ### Official release archive (approval)
 
-`scripts/fetch_mahasamvad.py` downloads DGIPR's releases and `scripts/import_mahasamvad.py` loads them as approved, verified events. The API image does not contain `scripts/`, so mount that folder. Run the import without `--apply` first, and note the run id it prints: `--remove RUN_ID --apply` undoes that import. Releases do not change scores. Smart search then needs its index refreshed, which embeds every release once on `ml_worker`.
+`scripts/fetch_mahasamvad.py` downloads DGIPR's releases and `scripts/import_mahasamvad.py` loads them as approved, verified events. The API image does not contain `scripts/`, so mount that folder.
+
+1. Run `python scripts/import_mahasamvad.py releases.jsonl` to preview counts. A dry run creates no run ID.
+2. After approval, repeat with `--apply`. Save the ID logged as `Mahasamvad import run` and confirm completion. An import with no new releases creates no run ID. Refresh the smart search index to embed the releases on `ml_worker`.
+3. To check rollback eligibility, run `python scripts/import_mahasamvad.py --remove RUN_ID` with the applied run's ID. Add `--apply` to remove the entire run atomically. Incomplete runs, changed links and downstream dependencies block removal. Investigate a refusal before proceeding.
 
 ## 8. Smoke tests
 

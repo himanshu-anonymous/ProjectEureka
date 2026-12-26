@@ -2,6 +2,7 @@
 
     python import_mahasamvad.py releases.jsonl            report only
     python import_mahasamvad.py releases.jsonl --apply    write to the configured database
+    python import_mahasamvad.py --remove RUN_ID           check rollback eligibility
     python import_mahasamvad.py --remove RUN_ID --apply   undo one import
 """
 
@@ -23,7 +24,11 @@ def main() -> None:
         parser.error("Give either a releases file or --remove RUN_ID.")
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     if args.remove:
-        print(f"{remove_run(args.remove, args.apply)} events {'removed' if args.apply else 'would be removed'}")
+        try:
+            count = remove_run(args.remove, args.apply)
+        except ValueError as exc:
+            parser.error(str(exc))
+        print(f"{count} events {'removed' if args.apply else 'would be removed'}")
         return
     for name, count in sorted(import_file(args.releases, args.apply).items()):
         print(f"{name}: {count}")
