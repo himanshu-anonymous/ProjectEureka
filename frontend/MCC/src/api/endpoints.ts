@@ -1,6 +1,6 @@
 // Typed endpoint wrappers for all BFF / FastAPI routes (no '@/' aliases for Node strip-types compatibility).
 
-import { apiRequest, apiRequestRaw, apiSafe, type ApiSafeResult } from './client.ts';
+import { apiRequest, apiRequestRaw, apiSafe, DISTRICT_FEED_TIMEOUT_MS, type ApiSafeResult } from './client.ts';
 import type {
   ActiveAlertsResponse,
   PrintClippingRequestPayload,
@@ -65,6 +65,7 @@ export function getOverviewMetrics(params: {
   division?: string;
 }): Promise<ApiEnvelope<OverviewMetricsResponse>> {
   return apiRequest<ApiEnvelope<OverviewMetricsResponse>>('/api/dashboard/overview', {
+    timeoutMs: DISTRICT_FEED_TIMEOUT_MS,
     query: params,
   });
 }
@@ -75,6 +76,7 @@ export function getDistricts(params: {
   division?: string;
 }): Promise<DistrictsListResponse> {
   return apiRequest<DistrictsListResponse>('/api/districts', {
+    timeoutMs: DISTRICT_FEED_TIMEOUT_MS,
     query: params,
   });
 }

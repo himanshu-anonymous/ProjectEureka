@@ -47,6 +47,8 @@ export class ApiError extends Error {
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
+/** The district proxy waits up to 16 s for the backend report. */
+export const DISTRICT_FEED_TIMEOUT_MS = 20_000;
 const RETRYABLE_STATUSES = new Set([502, 503, 504]);
 
 export function getApiBaseUrl(): string {

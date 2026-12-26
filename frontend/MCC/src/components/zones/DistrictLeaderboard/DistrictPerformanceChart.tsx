@@ -68,7 +68,7 @@ export const DistrictPerformanceChart: React.FC<DistrictPerformanceChartProps> =
           return `<div style="font-size:12px; padding:8px 10px; min-width:210px; line-height:1.45;">
             <div style="font-weight:bold; color:#0F172A; border-bottom:1px solid #F1F5F9; padding-bottom:5px; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center;">
               <span style="font-size:13px;">${districtName}</span>
-              <span style="color:#047857; font-family:monospace; font-weight:bold; background:#ECFDF5; padding:1px 6px; border-radius:4px; font-size:11px;">#${displayValue(currentDistrict?.rank, language)} • ${displayValue(currentDistrict?.cpi, language)} CPI</span>
+              <span style="color:#047857; font-family:monospace; font-weight:bold; background:#ECFDF5; padding:1px 6px; border-radius:4px; font-size:11px;">${currentDistrict?.rank ? `#${currentDistrict.rank} • ` : ''}${displayValue(currentDistrict?.cpi, language)} CPI</span>
             </div>
             <div style="display:flex; justify-content:space-between; gap:12px; margin-bottom:4px;">
               <span style="color:#475569;">${language === 'mr' ? 'प्रसिद्धीपत्रके:' : 'Releases Issued:'}</span>

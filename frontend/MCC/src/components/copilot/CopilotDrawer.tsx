@@ -436,6 +436,7 @@ export const CopilotDrawer: React.FC = () => {
         },
         token
       );
+      setFeedbackGiven((prev) => ({ ...prev, [runId]: rating }));
     } catch {
       setToast({
         type: 'error',

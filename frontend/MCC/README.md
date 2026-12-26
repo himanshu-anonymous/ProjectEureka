@@ -41,7 +41,7 @@ The platform serves as the central nervous system for statewide media intelligen
 ## 2. Test Login Credentials & Personas
 
 The platform features an enterprise-grade government authentication gateway supporting **dual-mode authentication**:
-* **Security PIN Authentication**: Officer ID / Email + 4-digit Security PIN (`8842`).
+* **Security PIN Authentication**: Officer ID / Email + Security PIN. `8842` works only in local development, never in production.
 * **Official Password Authentication**: Officer ID / Email + official secure password.
 * **Evaluation Quick-Auth**: A sliding demo drawer in the bottom right corner with one-click credential pre-filling for all 5 authorized personas.
 * **Anti-Automation CAPTCHA**: Security math challenge (auto-refreshed, click-to-solve supported for authorized testing).
@@ -535,7 +535,7 @@ All internal API routes are implemented as Next.js Route Handlers (`src/app/api/
 | `POST` | **`/api/news`** | Ingests a new verified news wire item into the live operations stream. |
 | `GET` | **`/api/ocr/stream`** | Returns real-time newspaper clipping OCR records with sentiment classifications. |
 | `GET` | **`/api/departments/daily-report`** | Returns departmental SLA compliance metrics and response turnaround times. |
-| `POST` | **`/api/auth/login`** | Validates officer credentials or security PIN (`8842`) and issues a cryptographically signed 12-hour JWT cookie (`maha_auth_token`). |
+| `POST` | **`/api/auth/login`** | Validates officer credentials or security PIN and issues a cryptographically signed 12-hour JWT cookie (`maha_auth_token`). |
 | `POST` | **`/api/auth/logout`** | Clears session cookies and invalidates the officer authentication session. |
 | `GET` | **`/api/auth/me`** | Validates active JWT cookie/header and returns the authenticated officer's profile, role, and clearance scope. |
 
@@ -569,7 +569,9 @@ Copy `.env.example` to `.env.local` and adjust for your environment:
 | `BACKEND_URL` / `FASTAPI_BACKEND_URL` | `http://127.0.0.1:8000` | Server-side FastAPI upstream used by Next.js API routes and rewrites |
 | `NEXT_PUBLIC_API_BASE_URL` | *(empty = same-origin)* | Optional browser-facing base URL override for `src/api/client.ts` |
 | `NEXT_PUBLIC_COPILOT_ENABLED` | `true` | Enables/disables the Nirdeshak AI Copilot drawer and triggers |
-| `JWT_SECRET_KEY` / `FASTAPI_JWT_SECRET` | *(dev default)* | HMAC-SHA256 signing secrets (set strong random values in production) |
+| `JWT_SECRET` | *(dev default, refused in production)* | Signs MCC officer sessions |
+| `JWT_SECRET_KEY` / `FASTAPI_JWT_SECRET` | *(dev default, refused in production)* | Signs tokens sent to the backend. Must match the backend's `JWT_SECRET_KEY` |
+| `MCC_OFFICER_PIN_HASHES` | *(empty, required in production)* | Officer PIN hashes from `node scripts/hash-officer-pin.mjs <username>` |
 
 ### Refined Folder Structure (`src/`)
 Routes remain under `src/app/` (Next.js 16 App Router — do **not** create `src/pages/`):

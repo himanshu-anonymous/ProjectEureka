@@ -1,4 +1,4 @@
-import { apiRequestRaw } from '@/api/client';
+import { apiRequestRaw, DISTRICT_FEED_TIMEOUT_MS } from '@/api/client';
 import { create } from 'zustand';
 import { UserRole, Language, DistrictData, IncidentData, OCRRecord, AuthUser } from '@/types/dashboard';
 import type { DataSource } from '@/lib/backendClient';
@@ -8,7 +8,7 @@ export type FeedSource = DataSource | 'loading';
 /** Reads one feed. Any failure clears the data, so an old or partial figure is never left on screen. */
 async function loadFeed<T>(url: string): Promise<{ data: T[]; source: DataSource }> {
   try {
-    const res = await apiRequestRaw(url, { cache: 'no-store', retries: 0 });
+    const res = await apiRequestRaw(url, { cache: 'no-store', retries: 0, timeoutMs: DISTRICT_FEED_TIMEOUT_MS });
     const result = await res.json();
     if (res.ok && result.success && Array.isArray(result.data)) {
       return { data: result.data, source: result.source === 'demo' ? 'demo' : 'live_backend' };

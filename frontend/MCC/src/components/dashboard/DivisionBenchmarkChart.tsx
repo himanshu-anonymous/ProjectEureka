@@ -4,6 +4,7 @@ import React, { useMemo } from 'react';
 import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { ChartContainer, DEFAULT_CHART_TOOLTIP } from '@/components/ui/ChartContainer';
 import { useDashboardStore } from '@/stores/dashboardStore';
+import { loadingLabel, noDataLabel, unavailableLabel } from '@/lib/displayValue';
 import { formatFixed } from '@/utils/formatters';
 
 export const DivisionBenchmarkChart: React.FC = () => {
@@ -86,6 +87,8 @@ export const DivisionBenchmarkChart: React.FC = () => {
     };
   }, [divisionData]);
 
+  const emptyLabels = { loading: loadingLabel, unavailable: unavailableLabel, live_backend: noDataLabel, demo: noDataLabel };
+
   return (
     <ChartContainer
       title={language === 'mr' ? 'विभागीय सीपीआय कामगिरी' : 'Division CPI Benchmark'}
@@ -93,7 +96,7 @@ export const DivisionBenchmarkChart: React.FC = () => {
       badge={districtsSource === 'demo' && <SampleDataBadge />}
       option={divisionOption}
       empty={divisionData.length === 0}
-      emptyTitle="No division metrics available."
+      emptyTitle={emptyLabels[districtsSource](language)}
       heightClass="h-48"
     />
   );
