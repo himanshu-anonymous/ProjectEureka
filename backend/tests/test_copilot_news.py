@@ -88,7 +88,7 @@ def test_mumbai_news_is_answered_with_the_news_only(store):
     assert tool == "records_overview"
     assert [part.component for part in components] == ["Heading", "Callout", "RecordList", "RecordList"]
     assert listed(components) == {"मुंबई मेट्रोचे उद्घाटन": None, "Mumbai local trains delayed": "Unverified"}
-    assert "mention Mumbai" in components[1].message
+    assert "name Mumbai City in the title" in components[1].message
 
 
 def test_mood_question_gives_the_mood_then_its_reasons(store):
@@ -98,6 +98,23 @@ def test_mood_question_gives_the_mood_then_its_reasons(store):
     assert components[0].message.startswith("Mostly negative: 2 of 3 news headlines for Palghar")
     assert [item["title"] for item in components[1].items] == ["Palghar bridge collapse", "Palghar water shortage"]
     assert "too few" in components[3].content and "3 of these headlines are unverified" in components[3].content
+
+
+def test_a_weak_tag_counts_as_neutral(store):
+    with news.sync_db_context() as session:
+        for event in session.query(CanonicalEvent).filter(CanonicalEvent.title == "Palghar school wins award"):
+            event.sentiment_score = 0.2
+        session.commit()
+    assert answer(MOOD_QUESTION)[1]["data"]["counts"] == {"negative": 2, "neutral": 1, "positive": 0}
+
+
+def test_an_agency_dateline_does_not_make_a_story_about_mumbai(store):
+    store("Energy exploration expands", "MH-01", "positive")
+    with news.sync_db_context() as session:
+        for raw in session.query(RawEvent).filter(RawEvent.raw_content == "Energy exploration expands"):
+            raw.raw_metadata = {**raw.raw_metadata, "outlet": news.MUMBAI_DATELINE}
+        session.commit()
+    assert "Energy exploration expands" not in listed(answer(MUMBAI_QUESTION)[2])
 
 
 def test_a_mood_with_enough_headlines_gets_a_chart(store):
@@ -151,3 +168,31 @@ def test_a_district_without_a_score_shows_no_empty_cards():
     profile = {"data": {"district_code": "MH-03", "name_en": "Palghar", "name_mr": "पालघर", "composite_index": None, "pillars": {}}}
     components = ViewSpecBuilder.build_from_tool_result("district_profile", profile).components
     assert [part.component for part in components] == ["Heading", "Callout"]
+
+
+def test_new_tags_are_queued_and_old_ones_can_be_restored(store, monkeypatch, tmp_path):
+    import importlib.util
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    spec = importlib.util.spec_from_file_location("retag", Path(__file__).parents[1] / "scripts" / "retag_news_tone.py")
+    retag = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(retag)
+    monkeypatch.setattr(retag, "sync_db_context", news.sync_db_context)
+    with news.sync_db_context() as session:
+        for raw in session.query(RawEvent).filter(RawEvent.raw_content.startswith("Palghar"), RawEvent.raw_content.notlike("%sample%")):
+            raw.raw_metadata = {**raw.raw_metadata, "ingested_via": "rss_connector"}
+        session.commit()
+    queued = []
+    from eureka.processor import muril_tasks
+    monkeypatch.setattr(muril_tasks, "process_muril_sentiment_task", SimpleNamespace(delay=queued.append))
+    saved = tmp_path / "tags.json"
+    assert retag.retag(saved) == len(queued) == 3
+    with news.sync_db_context() as session:
+        for event_id in queued:
+            session.get(CanonicalEvent, uuid.UUID(event_id)).sentiment_label = "neutral"
+        session.commit()
+    assert retag.restore(saved) == 3
+    assert answer(MOOD_QUESTION)[1]["data"]["counts"]["negative"] == 2
+    with pytest.raises(FileExistsError):
+        retag.retag(saved)

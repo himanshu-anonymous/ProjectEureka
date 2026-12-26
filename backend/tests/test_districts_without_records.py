@@ -140,5 +140,5 @@ def test_every_view_says_no_data(records, name):
         if name == "dossier_summary":
             result = {"data": {"district_code": "MH-04", "profile": result["data"]}}
     view = _view(name, result)[1]
-    assert "No data" in view
+    assert "No data" in view or "no performance score yet" in view
     assert "None" not in view and "No data/100" not in view

@@ -209,8 +209,8 @@ def _periods(start: date, end: date) -> Tuple[str, List[str]]:
     return "year", [str(year) for year in range(start.year, end.year + 1)]
 
 
-def tool_records_overview(principal: CopilotPrincipal, args: RecordsOverviewArgs) -> Dict[str, Any]:
-    """Count official releases by district and date, and list the newest."""
+def tool_records_overview(principal: CopilotPrincipal, args: RecordsOverviewArgs, in_title: str = "") -> Dict[str, Any]:
+    """Count official releases by district and date, and list the newest. `in_title` keeps releases whose title has that word."""
     as_of = datetime.now(timezone.utc).isoformat()
     requested = list(dict.fromkeys(code.upper() for code in args.district_codes))
     allowed, denied = resolve_allowed_districts(principal)
@@ -229,6 +229,8 @@ def tool_records_overview(principal: CopilotPrincipal, args: RecordsOverviewArgs
     ]
     if codes is not None:
         conditions.append(CanonicalEvent.district_code.in_(codes))
+    if in_title:
+        conditions.append(CanonicalEvent.title.contains(in_title, autoescape=True))
     topics = [
         [word_root(word) for word in {fold(term), fold(_IN_MARATHI.get(term.lower(), term))}] for term in args.query.split()
     ]
@@ -346,19 +348,19 @@ def records_for_question(query: str, principal: CopilotPrincipal) -> Optional[Tu
     from eureka.copilot.policy_guardrail import drop_out_of_scope_excerpts
 
     args = args_for_question(query, principal)
-    result = tool_records_overview(principal, args)
+    result: Dict[str, Any] = {}
+    if principal.role == UserRole.DG_STATE_ADMIN and args.district_codes and NOT_FILED.issuperset(args.district_codes):
+        # Mumbai releases are filed as statewide. Their text always names Mumbai as the place of issue, so only titles count.
+        result = tool_records_overview(principal, args.model_copy(update={"district_codes": []}), in_title="मुंबई")
+        if (result.get("data") or {}).get("total"):
+            result["data"]["mentions"] = args.district_codes
+        else:
+            result = {}
+    result = result or tool_records_overview(principal, args)
     if result.get("error") == "DATA_UNAVAILABLE":
         return None
     if "error" in result:
         return args, result
-    if not result["data"]["total"] and principal.role == UserRole.DG_STATE_ADMIN and NOT_FILED.issuperset(args.district_codes or ["-"]):
-        # Mumbai releases are filed as statewide, so they are found by name.
-        named = args.model_copy(update={"district_codes": [], "query": f"{args.query} मुंबई".strip()})
-        mentions = tool_records_overview(principal, named)
-        if (mentions.get("data") or {}).get("total"):
-            result = mentions
-            result["data"]["mentions"] = args.district_codes
-            result["data"]["topic"] = args.query
     result["list_only"] = not wants_chart(query, args)
     news = latest_news(principal, args.district_codes, args.query, args.start, args.end) if result["list_only"] else []
     if not news and not result["data"]["total"] and (args.query or not result["data"]["loaded"]):

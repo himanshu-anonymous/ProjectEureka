@@ -85,9 +85,9 @@ def test_statewide_release_stays_out_of_a_district_scope(principal, filters):
 def test_search_view_lists_the_hits():
     result = search(STATE)
     view = ViewSpecBuilder.build_from_tool_result("hybrid_retriever", result)
-    table = next(part for part in view.components if part.component == "DataTable")
-    assert len(table.rows) == len(result["hits"]) > 0
-    assert "Statewide" in {row["District"] for row in table.rows}
+    listed = next(part for part in view.components if part.component == "RecordList")
+    assert len(listed.items) == len(result["hits"]) > 0
+    assert "Statewide" in {item["place"] for item in listed.items}
 
 
 def test_stored_search_column_uses_the_same_spelling_rules():

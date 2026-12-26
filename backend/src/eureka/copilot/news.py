@@ -29,6 +29,11 @@ RECENT_DAYS = 30
 LISTED = 8
 REASONS = 5
 TONES = ("negative", "neutral", "positive")
+# Weaker tags were wrong too often on a sample of 90 real headlines.
+MIN_TONE_STRENGTH = 0.5
+# This agency's stories all carry a Mumbai dateline, whatever they are about.
+MUMBAI_DATELINE = "PIB Mumbai"
+_NAMES_MUMBAI = re.compile(r"mumbai|मुंबई", re.IGNORECASE)
 
 _TONE_WORDS = re.compile(r"\b(?:(?:public|people'?s?) )?(?:sentiments?|mood|tone|opinion)\b|(?:लोगों|लोकांच\S*|जनता|जनतेच\S*)\s+(?:का|की|के)?\s*(?=मूड|भावना)|भावना|भावनि\S*|जनभावना|जनमत|मूड")
 _RANKING_WORDS = re.compile(
@@ -87,11 +92,16 @@ def _read_news(
     found: Dict[Any, Dict[str, Any]] = {}
     for event, metadata in session.execute(stmt.order_by(CanonicalEvent.first_detected_at.desc(), CanonicalEvent.id)):
         code = CODE_OF_PLACE.get(event.district_code)
+        if code == "MH-01" and metadata.get("outlet") == MUMBAI_DATELINE and not _NAMES_MUMBAI.search(event.title):
+            code = None
+            if codes is not None:
+                continue
+        strength = abs(event.sentiment_score or 0.0)
+        tone = (event.sentiment_label or "").lower()
         found.setdefault(event.id, {
             "source_type": "canonical_events", "source_id": str(event.id), "title": event.title,
             "date": _local_day(event.first_detected_at).isoformat(), "district_code": code,
-            "source_url": metadata.get("url"), "outlet": metadata.get("outlet"), "tone": (event.sentiment_label or "").lower(),
-            "strength": abs(event.sentiment_score or 0.0),
+            "source_url": metadata.get("url"), "outlet": metadata.get("outlet"), "tone": "neutral" if tone and strength < MIN_TONE_STRENGTH else tone, "strength": strength,
             "verified": event.verification_status == VerificationStatus.VERIFIED.value,
         })
     # Outlets repeat a headline under several addresses.

@@ -46,10 +46,11 @@ def process_muril_sentiment_task(self, canonical_event_id: str) -> Dict[str, Any
         guardrail = MlPolicyGuardrail()
         scrubbed_summary, summary_pii_flags = scrub_pii(canonical.summary)
 
+        # Long summaries made the model call nearly every story positive, so it reads the headline.
         if onnx_enabled:
             try:
                 engine = OnnxMurilSentimentEngine.get_instance()
-                onnx_result = engine.analyze(canonical.summary, lang=lang_code)
+                onnx_result = engine.analyze(canonical.title, lang=lang_code)
             except FileNotFoundError as exc:
                 logger.error("MuRIL ONNX enabled but model artifacts are missing: %s", exc)
                 return {
@@ -69,7 +70,7 @@ def process_muril_sentiment_task(self, canonical_event_id: str) -> Dict[str, Any
             model_name = guarded["model"]
             provenance = guarded["provenance"]
         else:
-            result = MuRILSentimentPipeline.analyze(canonical.summary, lang=lang_code)
+            result = MuRILSentimentPipeline.analyze(canonical.title, lang=lang_code)
             guarded = guardrail.apply(
                 {
                     "label": result.label,
