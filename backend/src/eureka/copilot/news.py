@@ -37,6 +37,7 @@ MUMBAI_DATELINE = "PIB Mumbai"
 _NAMES_MUMBAI = re.compile(r"mumbai|मुंबई", re.IGNORECASE)
 
 _TONE_WORDS = re.compile(r"\b(?:(?:public|people'?s?) )?(?:sentiments?|mood|tone|opinion)\b|(?:लोगों|लोकांच\S*|जनता|जनतेच\S*)\s+(?:का|की|के)?\s*(?=मूड|भावना)|भावना|भावनि\S*|जनभावना|जनमत|मूड")
+_PEOPLE = re.compile(r"\b(?:people|public|citizens?|residents)(?:'?s)?\b")
 _FEELING_WORDS = re.compile(r"\b(?:people|public|citizens?|residents)\b.*\b(?:feel\w*|angry|anger|upset|unhappy|happy|satisfied)\b|\b(?:angry|upset|unhappy|happy)\b.*\b(?:people|public|citizens?|residents)\b")
 _RANKING_WORDS = re.compile(
     r"\b(?:scores?|rank(?:ing|ed)?|pillars?|index|leaderboard|compare|versus|vs|which districts?|by district|all districts|division)\b"
@@ -204,7 +205,7 @@ def tone_for_question(
 
     query = normalize_numerals(query)
     start, end = parse_period(query)
-    terms = topic_terms(_SCORE_WORDS.sub(" ", _TONE_WORDS.sub(" ", _FEELING_WORDS.sub(" ", query.lower()))))
+    terms = topic_terms(_SCORE_WORDS.sub(" ", _TONE_WORDS.sub(" ", _FEELING_WORDS.sub(" ", _PEOPLE.sub(" ", query.lower())))))
     args = SentimentOverviewArgs(
         query=" ".join(known_topics(terms) if free_wording else terms),
         district_codes=extract_districts_from_query(query, principal), start=start, end=end, view=detect_chart_view(query),
@@ -212,12 +213,17 @@ def tone_for_question(
     result = tool_sentiment_overview(principal, args)
     if result.get("error") == "DATA_UNAVAILABLE" or ("error" not in result and not result["data"]["loaded"]):
         return None
-    if "error" not in result and not result["data"]["total"] and args.district_codes and args.query and all(
-        term in TOWNS or term in TOWNS.values() for term in args.query.split()
-    ):
+    from eureka.copilot.records_view import FEW_HEADLINES
+
+    # A town, or a word that is no known subject, must not hide the mood of the district that was asked about.
+    subjects = [term for term in known_topics(args.query.split()) if term not in TOWNS and term not in TOWNS.values()]
+    if "error" not in result and result["data"]["total"] < FEW_HEADLINES and args.district_codes and args.query and not subjects:
         whole = tool_sentiment_overview(principal, args.model_copy(update={"query": ""}))
-        if (whole.get("data") or {}).get("total"):
+        found = (whole.get("data") or {}).get("total", 0)
+        if found and not result["data"]["total"]:
             whole["data"]["unmatched"], args.query, result = args.query, "", whole
+        elif found > result["data"]["total"]:
+            result["data"]["whole"] = {"total": found, "counts": whole["data"]["counts"]}
     if "error" not in result and not result["data"]["total"]:
         releases = args_for_question(query, principal)
         releases.query, releases.group, releases.view = args.query, "time", "auto"

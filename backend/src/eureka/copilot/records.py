@@ -79,6 +79,8 @@ _NOT_A_TOPIC = re.compile(_WORD.format(
     r"had|was|were|been|there|any|and|with|from|between|please|me|best|worst|better|good|bad|highest|lowest|least|fewest|compare|"
     r"comparison|versus|vs|as|of|now|right now|at the moment|percent|percentage|verified|unverified|affect|affects|affected|affecting|"
     r"impact|impacts|impacted|effect|effects|परिणाम\S*|प्रभाव\S*|असर|टक्के|प्रतिशत|hot|breaking|trending|current|currently|happening|major|important|big|reasons?|causes?|why|its|it|are|is|"
+    r"analy[sz]\w*|analytics|factors?|based|basis|reports?|reporting|detail(?:s|ed)?|overall|explain\w*|explanation|summar\w+|insights?|"
+    r"overview|influenc\w+|driv(?:es|ing|ers?)|behind|according|using|complete|full|quick|brief|विश्लेषण\S*|घटक\S*|अहवाल\S*|सविस्तर|सारांश|तपशील\S*|रिपोर्ट|विस्तार|विस्तृत|"
     r"mumbai|suburban|मुंबई\S*|उपनगर\S*|सध्या\S*|वर्तमान|मौजूदा|प्रमुख|ठळक|महत्त्वाच\S*|ब्रेकिंग|कारण\S*|वजह|क्यों|"
     r"सर्वोत्तम|सर्वाधिक|सर्वात|तुलना|चांगल\S*|सबसे|अच्छा|अच्छी|ज्यादा|अधिक|"
     r"जिल्ह\S*|जिल\S*|महाराष्ट्र\S*|राज्य\S*|शासकीय|सरकारी|अधिकृत|ताज्या|ताजी|ताज़ा|नवीन|नवीनतम|किती|कितने|कितनी|संख्या|एकूण|कुल|"
@@ -170,7 +172,7 @@ def _names_district(term: str) -> bool:
     from eureka.copilot.policy_guardrail import _extract_district_mentions
 
     return bool(extract_referenced_districts(term)) or any(
-        fold(name).lower().startswith(term[:3]) for code in _extract_district_mentions(term) for name in NAMES[code]
+        part.startswith(term[:3]) for code in _extract_district_mentions(term) for name in NAMES[code] for part in fold(name).lower().split()
     )
 
 
