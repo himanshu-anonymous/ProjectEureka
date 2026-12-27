@@ -448,8 +448,15 @@ class ViewSpecBuilder:
             )
 
         from eureka.copilot.records_view import (
-            records_components, records_heading, search_components, tone_components, unscored_components,
+            records_components, records_heading, rumour_components, search_components, share_components, tone_components, unscored_components,
         )
+
+        if tool_name == "verified_share":
+            codes = data["district_codes"]
+            return ViewSpec(
+                title="Verified news", as_of=as_of, source_status=status, fallback=fallback,
+                district_code=codes[0] if len(codes) == 1 else None, components=share_components(data, language),
+            )
 
         if tool_name == "sentiment_overview":
             codes = data["district_codes"]
@@ -1094,53 +1101,7 @@ class ViewSpecBuilder:
         if tool_name == "active_rumors":
             tickets = data.get("tickets", []) if isinstance(data, dict) else data
             district_code = data.get("district_code") if isinstance(data, dict) else None
-            rows = []
-            urgency_counts: Dict[str, int] = {}
-            for t in tickets:
-                urg = str(t.get("urgency_level", "NORMAL"))
-                urgency_counts[urg] = urgency_counts.get(urg, 0) + 1
-                rows.append({
-                    "Ticket ID": t.get("ticket_id"),
-                    "Claim": t.get("claim_text", "")[:60],
-                    "District": t.get("district_code"),
-                    "SLA Remaining": t.get("sla_remaining_formatted", "N/A"),
-                    "Urgency": urg,
-                })
-
-            table_spec = DataTableSpec(
-                columns=["Ticket ID", "Claim", "District", "SLA Remaining", "Urgency"],
-                rows=rows,
-                caption="Active Crisis & Rumor SLA Queue",
-            )
-
-            urgent_count = sum(1 for t in tickets if t.get("urgency_level") == "CRITICAL")
-            callout = CalloutSpec(
-                type="critical" if urgent_count > 0 else "info",
-                message=f"{len(tickets)} pending fact-check tickets active ({urgent_count} critical SLA breaches pending).",
-            )
-
-            comps: List[AnyComponentSpec] = [
-                HeadingSpec(
-                    level=2,
-                    text="90-Minute Crisis SLA Incident Queue" + (f" — {district_code}" if district_code else ""),
-                ),
-                callout,
-            ]
-            if urgency_counts:
-                urg_items = [{"urgency": k, "count": v} for k, v in urgency_counts.items()]
-                eff_view = view_mode if view_mode in ("bar", "pie", "donut") else "donut"
-                comps.append(
-                    _build_categorical_chart(
-                        eff_view,
-                        "Active Crisis Tickets by Urgency",
-                        "urgency",
-                        "count",
-                        urg_items,
-                        f"{len(tickets)} active rumor tickets grouped by SLA urgency.",
-                        table_spec,
-                    )
-                )
-            comps.append(table_spec)
+            comps = rumour_components(tickets, district_code, data.get("scope") if isinstance(data, dict) else None, view_mode, language)
 
             return ViewSpec(
                 title="Active Rumors & Crisis Queue",

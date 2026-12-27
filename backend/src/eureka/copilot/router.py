@@ -61,7 +61,8 @@ from eureka.copilot.intent_gate import (
     classify_nirdeshak_intent,
 )
 from eureka.copilot import news, public_records  # noqa: F401  (register their tools)
-from eureka.copilot.records import add_records_when_unscored
+from eureka.copilot.question_normalizer import Reading, ask_which_place, normalize_question, with_choice
+from eureka.copilot.records import add_records_when_unscored, keep_on_subject
 from eureka.copilot.local_llm_client import LocalLLMClient, NirdeshakBrief, bind_numbers
 from eureka.copilot.trajectory_logger import log_trajectory
 from eureka.copilot.viewspec import ViewSpec, ViewSpecBuilder, CalloutSpec, TextSpec, forecast_labels
@@ -101,7 +102,7 @@ router = APIRouter(prefix="/api/v1/copilot", tags=["Open UI Copilot"])
 _gemma_client = GemmaClient()
 _local_llm_client = LocalLLMClient()
 # These already state their finding from counted records, so a model would only add delay.
-ANSWERED_FROM_COUNTS = {"records_overview", "sentiment_overview", "public_records"}
+ANSWERED_FROM_COUNTS = {"records_overview", "sentiment_overview", "public_records", "verified_share", "active_rumors"}
 _claim_verifier = ClaimVerifier(gemma_client=_gemma_client)
 _policy_guardrail = NirdeshakPolicyGuardrail()
 
@@ -351,8 +352,13 @@ async def copilot_query(
         validation_time_ms = 0.0
         c1_time_ms = 0.0
 
-        user_query = payload.query.strip()
-        lang = payload.language if payload.language in ("mr", "hi", "en") else detect_language(user_query)
+        asked = payload.query.strip()
+        lang = payload.language if payload.language in ("mr", "hi", "en") else detect_language(asked)
+        reading = normalize_question(asked) if settings.COPILOT_NORMALIZER_ENABLED else Reading(asked, False)
+        asked_intent = classify_nirdeshak_intent(asked, principal, language_hint=lang)
+        if not asked_intent.requires_retrieval:
+            reading = Reading(asked, False)
+        user_query = reading.text
 
         # 1. Yield & Flush Initial Status Immediately (before memory/RBAC/retrieval/LLM work)
         if first_byte_ms is None:
@@ -367,7 +373,7 @@ async def copilot_query(
             preferences = await asyncio.wait_for(
                 mem_mgr.search_preferences(
                     principal.username,
-                    user_query,
+                    asked,
                     role=principal.role,
                     division=principal.division,
                     district_code=principal.district_code,
@@ -433,21 +439,25 @@ async def copilot_query(
             return res
 
         t_gate_start = time.time()
-        nirdeshak_intent: NirdeshakIntent = classify_nirdeshak_intent(
-            user_query,
-            principal,
-            language_hint=payload.language,
+        nirdeshak_intent: NirdeshakIntent = (
+            classify_nirdeshak_intent(user_query, principal, language_hint=lang) if reading.changed else asked_intent
         )
         lang = nirdeshak_intent.language
         norm_user_query = normalize_numerals(user_query)
         q_lower = norm_user_query.lower()
-        extracted_districts = list(nirdeshak_intent.extracted_districts)
+        extracted_districts = list(dict.fromkeys([*asked_intent.extracted_districts, *nirdeshak_intent.extracted_districts]))
         auth_err = None
         for d_code in extracted_districts:
             err = verify_district_authorization(principal, d_code)
             if err:
                 auth_err = err
                 break
+        choices = [
+            name for name, code in zip(reading.choices, reading.choice_codes)
+            if code is None or not verify_district_authorization(principal, code)
+        ]
+        if reading.choices and not choices and not auth_err:
+            auth_err = verify_district_authorization(principal, next(code for code in reading.choice_codes if code))
 
         plan_meta: Dict[str, Any] = {
             "mode": "llm_agentic",
@@ -510,6 +520,14 @@ async def copilot_query(
             )
             await asyncio.to_thread(_enforce_policy, force_abstained=True)
             yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'abstention'})}\n\n"
+        elif choices:
+            intent_routing_time_ms = max(0.1, round((time.time() - t_gate_start) * 1000, 2))
+            handled_by_intent_gate = True
+            plan_meta["mode"] = "clarify"
+            final_markup, final_view_spec = ask_which_place(choices, lang)
+            ver_result = VerificationResult(follow_ups=[with_choice(asked, name) for name in choices])
+            await asyncio.to_thread(_enforce_policy, force_abstained=False)
+            yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'clarify'})}\n\n"
         else:
             t_intent_start = time.time()
             analytical_plan = detect_analytical_plan(user_query, principal)
@@ -846,6 +864,9 @@ async def copilot_query(
                     found_hits = isinstance(hybrid_res, dict) and bool(hybrid_res.get("hits"))
                     hybrid_res = await asyncio.to_thread(drop_out_of_scope_excerpts, hybrid_res, principal)
                     all_out_of_scope = found_hits and not hybrid_res["hits"]
+                    if isinstance(hybrid_res, dict) and not all_out_of_scope:
+                        hybrid_res = keep_on_subject(hybrid_res, user_query)
+                    off_subject = hybrid_res.get("off_subject") if isinstance(hybrid_res, dict) else ""
                     tool_calls_ms += round((time.time() - t_hybrid_start) * 1000, 2)
                     if isinstance(hybrid_res, dict) and "reranker_used" in hybrid_res:
                         reranker_used = bool(hybrid_res.get("reranker_used"))
@@ -872,7 +893,7 @@ async def copilot_query(
                             ],
                         )
                         await asyncio.to_thread(_enforce_policy, force_abstained=True)
-                    elif all_out_of_scope or (
+                    elif all_out_of_scope or off_subject or (
                         isinstance(hybrid_res, dict) and hybrid_res.get("reranker_used") is True and len(hybrid_res.get("hits", [])) == 0
                     ):
                         # Hard relevance floor (< COPILOT_RERANKER_MIN_SCORE): Abstain cleanly without dumping MH-01
@@ -895,6 +916,9 @@ async def copilot_query(
                         ver_result.what_is_missing = [
                             f"No verified records scored >= {settings.COPILOT_RERANKER_MIN_SCORE:.2f} for this query."
                         ]
+                        if off_subject:
+                            ver_result.what_was_found = ["The search found records, but none on this subject."]
+                            ver_result.what_is_missing = [f"No record you can see mentions: {off_subject.replace(' ', ', ')}."]
                         if all_out_of_scope:
                             ver_result.what_was_found = ["No matching official records found within authorized scope."]
                             ver_result.what_is_missing = ["No evidence within your authorized scope answers this query."]
@@ -1339,7 +1363,7 @@ async def copilot_query(
                     yield f"event: chunk\ndata: {json.dumps({'text': final_markup, 'provenance': 'auto_grounding', 'replace': True})}\n\n"
 
         # 5. Build Fallback ViewSpec if needed
-        if plan_meta.get("mode") not in ("analytical_fast_path", "intent_gate"):
+        if plan_meta.get("mode") not in ("analytical_fast_path", "intent_gate", "clarify"):
             primary_tool = tools_called_names[0] if tools_called_names else "league_table"
             primary_data = executed_tools_data[0] if executed_tools_data else {}
             try:
@@ -1432,7 +1456,7 @@ async def copilot_query(
                     principal_role=principal.role,
                     model_id=settings.COPILOT_MODEL,
                     prompt_version_hash=prompt_hash,
-                    user_query=user_query,
+                    user_query=asked,
                     language=lang,
                     tools_called=executed_tool_calls_audit,
                     validation_result=validation_result,
@@ -1454,7 +1478,7 @@ async def copilot_query(
                 principal.username,
                 principal.role,
                 lang,
-                user_query,
+                asked,
                 division=principal.division,
                 district_code=principal.district_code,
             )
@@ -1473,7 +1497,7 @@ async def copilot_query(
             for it in (evidence_pack.items if evidence_pack else [])
         ]
         log_trajectory(
-            query=user_query,
+            query=asked,
             role=principal.role,
             scope=principal.district_code or principal.division or "Statewide",
             plan=plan_meta,
@@ -1505,6 +1529,7 @@ async def copilot_query(
                 "model_id": effective_model_id,
                 "model_used": local_llm_used or remote_llm_used or (settings.COPILOT_UI_ENGINE == "c1" and not fallback_used),
                 "machine_generated": True,
+                "understood_as": user_query if reading.changed and not reading.choices and not auth_err else None,
                 "source_status": primary_data.get("source_status", "live") if isinstance(primary_data, dict) else "live",
                 "intent_type": nirdeshak_intent.intent_type,
                 "latency_ms": total_latency,

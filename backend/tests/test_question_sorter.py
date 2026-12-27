@@ -42,6 +42,22 @@ def test_an_unrelated_question_about_a_district_gets_no_district_profile(sorter)
     assert intent_router.match_fast_path("best hotel in Satara", STATE) is None
 
 
+def test_a_district_score_is_answered_even_when_the_sorter_says_other(sorter):
+    sorter("other")
+    assert intent_router.match_fast_path("Sangli score how many", STATE)[0] == "district_profile"
+
+
+def test_the_sorter_tells_a_verified_share_from_a_news_count(sorter, monkeypatch):
+    from eureka.copilot import news, records
+
+    monkeypatch.setattr(news, "verified_share_for_question", lambda *a: (news.VerifiedShareArgs(), {"data": {}}))
+    monkeypatch.setattr(records, "records_for_question", lambda *a, **k: (records.RecordsOverviewArgs(), {"data": {}}))
+    sorter("verified")
+    assert intent_router.match_fast_path("how many news stories turned out true in Pune", STATE)[0] == "verified_share"
+    sorter("releases")
+    assert intent_router.match_fast_path("how many news stories in Pune", STATE)[0] == "records_overview"
+
+
 def test_keyword_rules_come_first(sorter):
     asked = sorter("ranking")
     assert intent_router.match_fast_path("active rumors in Pune", STATE)[0] == "active_rumors"
@@ -107,8 +123,8 @@ def test_evaluation_questions_are_never_practice_questions():
     spec = importlib.util.spec_from_file_location("trainer", root / "scripts" / "train_question_sorter.py")
     trainer = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(trainer)
-    practice = {text.lower() for text, _, _ in trainer.practice_questions(400, seed=7)}
-    for name in ("question_sorter_test", "nirdeshak_questionnaire_100", "nirdeshak_heldout_45", "nirdeshak_boundary_24"):
+    practice = {text.lower() for text, _, _ in trainer.practice_questions(700, seed=7)}
+    for name in ("question_sorter_test", "question_normalizer_test", "question_normalizer_final", "question_normalizer_gate", "nirdeshak_questionnaire_100", "nirdeshak_heldout_45", "nirdeshak_boundary_24"):
         data = json.loads((root / "evals" / f"{name}.json").read_text(encoding="utf-8"))
         cases = data if isinstance(data, list) else data.get("cases") or data["questions"]
         assert practice.isdisjoint(case["query"].lower() for case in cases)

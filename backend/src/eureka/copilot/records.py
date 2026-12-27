@@ -77,7 +77,8 @@ _NOT_A_TOPIC = re.compile(_WORD.format(
     r"by|each|every|all|across|most|top|which|what|where|when|how|chart|graph|plot|map|heat|heatmap|table|list|bar|pie|line|donut|"
     r"trend|timeline|over|show|give|tell|about|regarding|related|records?|data|issued|published|dgipr|mahasamvad|did|has|have|"
     r"had|was|were|been|there|any|and|with|from|between|please|me|best|worst|better|good|bad|highest|lowest|least|fewest|compare|"
-    r"comparison|versus|vs|hot|breaking|trending|current|currently|happening|major|important|big|reasons?|causes?|why|its|it|are|is|"
+    r"comparison|versus|vs|as|of|now|right now|at the moment|percent|percentage|verified|unverified|affect|affects|affected|affecting|"
+    r"impact|impacts|impacted|effect|effects|परिणाम\S*|प्रभाव\S*|असर|टक्के|प्रतिशत|hot|breaking|trending|current|currently|happening|major|important|big|reasons?|causes?|why|its|it|are|is|"
     r"mumbai|suburban|मुंबई\S*|उपनगर\S*|सध्या\S*|वर्तमान|मौजूदा|प्रमुख|ठळक|महत्त्वाच\S*|ब्रेकिंग|कारण\S*|वजह|क्यों|"
     r"सर्वोत्तम|सर्वाधिक|सर्वात|तुलना|चांगल\S*|सबसे|अच्छा|अच्छी|ज्यादा|अधिक|"
     r"जिल्ह\S*|जिल\S*|महाराष्ट्र\S*|राज्य\S*|शासकीय|सरकारी|अधिकृत|ताज्या|ताजी|ताज़ा|नवीन|नवीनतम|किती|कितने|कितनी|संख्या|एकूण|कुल|"
@@ -99,9 +100,28 @@ _IN_MARATHI = {
         "industry industries": "उद्योग", "investment निवेश": "गुंतवणूक", "road roads सड़क": "रस्ते", "electricity बिजली": "वीज",
         "housing": "घरकुल", "tourism": "पर्यटन", "election elections चुनाव": "निवडणूक", "police पुलिस": "पोलीस",
         "budget": "अर्थसंकल्प", "sports sport खेल": "क्रीडा", "kumbh kumbhmela कुंभ": "कुंभमेळा",
+        "protest protests agitation agitations": "आंदोलन", "accident accidents दुर्घटना": "अपघात",
     }.items()
     for word in words.split()
 }
+# Towns officers ask about by their English name, while most headlines are in Marathi.
+TOWNS = {
+    "kalyan": "कल्याण", "dombivli": "डोंबिवली", "ulhasnagar": "उल्हासनगर", "bhiwandi": "भिवंडी", "ambernath": "अंबरनाथ",
+    "badlapur": "बदलापूर", "shahapur": "शहापूर", "murbad": "मुरबाड", "vasai": "वसई", "virar": "विरार", "dahanu": "डहाणू",
+    "boisar": "बोईसर", "panvel": "पनवेल", "alibag": "अलिबाग", "karjat": "कर्जत", "khopoli": "खोपोली", "mahad": "महाड",
+    "chiplun": "चिपळूण", "pimpri": "पिंपरी", "chinchwad": "चिंचवड", "baramati": "बारामती", "shirur": "शिरूर", "indapur": "इंदापूर",
+    "lonavala": "लोणावळा", "karad": "कराड", "phaltan": "फलटण", "mahabaleshwar": "महाबळेश्वर", "pandharpur": "पंढरपूर",
+    "barshi": "बार्शी", "akkalkot": "अक्कलकोट", "sangola": "सांगोला", "ichalkaranji": "इचलकरंजी", "miraj": "मिरज",
+    "paithan": "पैठण", "sillod": "सिल्लोड", "malegaon": "मालेगाव", "igatpuri": "इगतपुरी", "sinnar": "सिन्नर", "niphad": "निफाड",
+    "yeola": "येवला", "manmad": "मनमाड", "lasalgaon": "लासलगाव",
+}
+# Places outside the state. A record answers a question about one only when it names it.
+OUTSIDE = {
+    "delhi": "दिल्ली", "gujarat": "गुजरात", "karnataka": "कर्नाटक", "telangana": "तेलंगणा", "goa": "गोवा", "bihar": "बिहार",
+    "punjab": "पंजाब", "kerala": "केरळ", "rajasthan": "राजस्थान", "haryana": "हरियाणा", "bengaluru": "बेंगळुरू",
+    "hyderabad": "हैदराबाद", "manipur": "मणिपूर", "kashmir": "काश्मीर", "bangladesh": "बांगलादेश", "pakistan": "पाकिस्तान",
+}
+_IN_MARATHI |= TOWNS | OUTSIDE
 
 
 class RecordsOverviewArgs(BaseModel):
@@ -170,6 +190,28 @@ def known_topics(terms: Sequence[str]) -> List[str]:
     """Only the words that are common subjects. A freely worded question also holds verbs and feelings."""
     subjects = {word_root(word) for pair in _IN_MARATHI.items() for word in pair}
     return [term for term in terms if word_root(term) in subjects]
+
+
+def names_outside_place(terms: Sequence[str]) -> bool:
+    return any(term in OUTSIDE or word_root(term) in map(word_root, OUTSIDE.values()) for term in terms)
+
+
+def _mentions(text: str, term: str) -> bool:
+    return any(word_root(fold(word)).lower() in text for word in (term, _IN_MARATHI.get(term.lower(), term)))
+
+
+def keep_on_subject(result: Dict[str, Any], query: str) -> Dict[str, Any]:
+    """Drop search hits that miss the event or the outside place a question names, e.g. a protest in Delhi."""
+    terms = known_topics(topic_terms(query))
+    if not names_outside_place(terms) or not result.get("hits"):
+        return result
+    groups = [[term for term in terms if names_outside_place([term]) is outside] for outside in (True, False)]
+    hits = []
+    for hit in result["hits"]:
+        text = fold(f"{hit.get('title') or ''} {hit.get('text') or hit.get('snippet') or ''}").lower()
+        if all(any(_mentions(text, term) for term in group) for group in groups if group):
+            hits.append(hit)
+    return {**result, "hits": hits, "snippets": hits, "total_results": len(hits), "off_subject": " ".join(terms) if not hits else ""}
 
 
 def word_root(term: str) -> str:
