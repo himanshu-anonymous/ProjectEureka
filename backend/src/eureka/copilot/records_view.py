@@ -42,6 +42,7 @@ _LABELS = {
         "why_negative": "Negative headlines", "why_neutral": "Neutral headlines", "why_positive": "Positive headlines",
         "no_tone": "No news you can see shows the public mood for {place}{topic}, {span}.",
         "results": "What the records say", "only_samples": "Only sample events match. They are not real news.",
+        "whole": "For all of {place}: {total} headlines, negative {negative}, neutral {neutral}, positive {positive}.",
         "no_town": "No headline names “{topic}”, so this is the mood for all of {place}.",
         "no_effect": "These records name the event. They do not measure its effect on Maharashtra.",
         "share": "{verified} of {headlines} collected headlines for {place} are verified ({percent}%), {span}.",
@@ -92,6 +93,7 @@ _LABELS = {
         "why_negative": "नकारात्मक बातम्या", "why_neutral": "तटस्थ बातम्या", "why_positive": "सकारात्मक बातम्या",
         "no_tone": "{place}{topic}, {span}: जनभावना दर्शवणारी बातमी उपलब्ध नाही.",
         "results": "नोंदींनुसार माहिती", "only_samples": "फक्त नमुना घटना जुळतात. त्या खऱ्या बातम्या नाहीत.",
+        "whole": "संपूर्ण {place} जिल्ह्यासाठी: {total} बातम्या, नकारात्मक {negative}, तटस्थ {neutral}, सकारात्मक {positive}.",
         "no_town": "“{topic}” चा उल्लेख असलेली बातमी आढळली नाही, म्हणून संपूर्ण {place} जिल्ह्याची जनभावना दाखवली आहे.",
         "no_effect": "या नोंदींमध्ये घटनेचा उल्लेख आहे. महाराष्ट्रावर झालेला परिणाम त्यांत मोजलेला नाही.",
         "share": "{place}, {span}: {headlines} पैकी {verified} संकलित बातम्या पडताळलेल्या आहेत ({percent}%).",
@@ -142,6 +144,7 @@ _LABELS = {
         "why_negative": "नकारात्मक समाचार", "why_neutral": "तटस्थ समाचार", "why_positive": "सकारात्मक समाचार",
         "no_tone": "{place}{topic}, {span}: जनभावना दिखाने वाला कोई समाचार उपलब्ध नहीं है।",
         "results": "रिकॉर्ड के अनुसार", "only_samples": "केवल नमूना घटनाएँ मिलीं। वे असली समाचार नहीं हैं।",
+        "whole": "पूरे {place} जिले के लिए: {total} समाचार, नकारात्मक {negative}, तटस्थ {neutral}, सकारात्मक {positive}।",
         "no_town": "“{topic}” का उल्लेख करने वाला कोई समाचार नहीं मिला, इसलिए पूरे {place} ज़िले की जनभावना दिखाई गई है।",
         "no_effect": "इन रिकॉर्ड में घटना का उल्लेख है। महाराष्ट्र पर उसका असर इनमें मापा नहीं गया है।",
         "share": "{place}, {span}: {headlines} में से {verified} एकत्रित समाचार सत्यापित हैं ({percent}%)।",
@@ -356,6 +359,8 @@ def tone_components(result: Dict[str, Any], language: str = "en") -> List[AnyCom
     summary = labels["tone"].format(lead=labels["lead_mixed" if mixed else f"lead_{ranked[0]}"], n=data["counts"][ranked[0]], **values)
     if data["total"] < FEW_HEADLINES:
         summary = labels["few"].format(**values)
+        if whole := data.get("whole"):
+            summary = f"{summary} {labels['whole'].format(place=values['place'], total=whole['total'], **whole['counts'])}"
     if data.get("unmatched"):
         summary = f"{labels['no_town'].format(topic=data['unmatched'].title(), place=values['place'])} {summary}"
     rows = [{"tone": labels[tone], labels["headlines"]: data["counts"][tone]} for tone in ("negative", "neutral", "positive")]

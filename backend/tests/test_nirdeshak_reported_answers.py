@@ -55,6 +55,30 @@ def test_a_town_without_headlines_gets_its_districts_mood_and_says_so(store):  #
     assert texts(components).startswith("No headline names “Kalyan”, so this is the mood for all of Thane.")
 
 
+@pytest.mark.parametrize("question,code", [
+    ("thane sentiment analysis", "MH-04"), ("mumbai sentiment analysis and factors affecting it", "MH-01"),
+    ("sambhajinagar sentiment analysis based on reports", "MH-17"), ("give me a detailed sentiment report for pune", "MH-07"),
+    ("overall public mood in nashik with explanation", "MH-21"), ("पुणे भावना विश्लेषण", "MH-07"),
+])
+def test_words_about_the_answer_are_not_a_topic(store, question, code):  # noqa: F811
+    store("नवा पूल", code, "positive")
+    tool, result, _components = answer(question)
+    assert (tool, result["data"]["topic"]) == ("sentiment_overview", "") and result["data"]["total"]
+
+
+def test_a_word_no_headline_has_does_not_hide_the_districts_mood(store):  # noqa: F811
+    store("ठाण्यात नवा पूल", "MH-04", "positive")
+    _tool, result, components = answer("thane sentiment zzgauge")
+    assert result["data"]["total"] == 1 and "this is the mood for all of Thane" in texts(components)
+
+
+def test_a_town_with_few_headlines_also_shows_its_district(store):  # noqa: F811
+    store("कल्याण स्थानकात गर्दी", "MH-04", "negative")
+    store("ठाण्यात नवा पूल", "MH-04", "positive")
+    text = texts(answer("what is kalyan sentiment")[2])
+    assert "only 1 for Thane" in text and "For all of Thane: 2 headlines, negative 1, neutral 0, positive 1." in text
+
+
 def test_another_topic_without_headlines_is_not_widened(store):  # noqa: F811
     store("ठाण्यात नवा पूल", "MH-04", "positive")
     assert answer("sentiment about water in thane")[1]["data"]["total"] == 0
