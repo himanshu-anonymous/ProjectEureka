@@ -5,6 +5,7 @@ and the authoritative alias table without waiting for an LLM call.
 Enables sub-second (<1.5s) Time-to-First-View by executing governed tools directly.
 """
 
+import logging
 import re
 from typing import Optional, Tuple, Dict, Any, List
 
@@ -32,6 +33,8 @@ from eureka.copilot.tools import (
     tool_division_rollup,
     DivisionRollupArgs,
 )
+
+logger = logging.getLogger("eureka.copilot.intent_router")
 
 
 _DIVISION_ALIASES: Dict[str, str] = {
@@ -274,7 +277,18 @@ def detect_analytical_plan(query: str, principal: CopilotPrincipal) -> Optional[
     return None
 
 
+_SCORE_MOVES = re.compile(r"\b(?:score|index)\b.*\b(?:rising|falling|going (?:up|down)|improv\w+|declin\w+)\b|(?:स्कोर|निर्देशांक|गुणांक).*(?:बढ़|बढ|घट|वाढ|कमी हो)")
+
 FastPath = Tuple[str, Dict[str, Any], Dict[str, Any]]
+
+
+def _or_none(answer: Any, query: str, principal: CopilotPrincipal) -> Any:
+    """Run an answer path, or leave the question to the paths after it when this one fails."""
+    try:
+        return answer(query, principal)
+    except Exception:
+        logger.exception("%s failed, so the next answer path is used", answer.__name__)
+        return None
 
 
 def _run_rumors(principal: CopilotPrincipal, district_code: Optional[str], view: str) -> FastPath:
@@ -402,6 +416,14 @@ def match_fast_path(
 
     # 4b. OFFICIAL RELEASES (news, events, announcements)
     from eureka.copilot.records import add_records_when_unscored, asks_for_records, records_for_question
+    from eureka.copilot.news import asks_for_a_share, asks_for_verified_share, outside_event_for_question, verified_share_for_question
+
+    wants_share = asks_for_verified_share(norm_query) or (
+        # "How many stories turned out true" also asks for news, so the sorter tells the two apart.
+        asks_for_records(norm_query) and asks_for_a_share(norm_query) and sort_question(query) == "verified"
+    )
+    if wants_share and (found := _or_none(verified_share_for_question, query, principal)):
+        return "verified_share", found[0].model_dump(mode="json"), found[1]
 
     if asks_for_records(norm_query) and (found := records_for_question(query, principal)):
         return "records_overview", found[0].model_dump(mode="json"), found[1]
@@ -413,7 +435,7 @@ def match_fast_path(
         return "sentiment_overview", found[0].model_dump(mode="json"), found[1]
 
     # 5. TREND / HISTORICAL TRAJECTORY (must run BEFORE district_profile so district trends use LineChart)
-    if preferred_view == "line" and named_or_own:
+    if (preferred_view == "line" or _SCORE_MOVES.search(q_lower)) and named_or_own:
         days = 7 if any(w in q_lower for w in ["7 day", "7-day", "week", "७ दिवस"]) else 14
         metric = "sentiment" if "sentiment" in q_lower else ("volume" if "volume" in q_lower else ("crisis_sla" if "sla" in q_lower or "crisis" in q_lower else "composite_index"))
         return _run_trend(principal, named_or_own, metric, days)
@@ -435,14 +457,21 @@ def match_fast_path(
             res_l["group_by"] = "division"
             return "league_table", args_l.model_dump(), res_l
 
+    # 6a. EVENTS OUTSIDE THE STATE (e.g. a protest in Delhi)
+    if found := _or_none(outside_event_for_question, query, principal):
+        return "records_overview", found[0].model_dump(mode="json"), found[1]
+
     # 6b. No keyword matched, so the trained sorter picks the tool.
     kind = sort_question(query)
-    if kind == "other":
+    asks_score = named_or_own and re.search(r"\b(?:scores?|index)\b|स्कोर|गुणांक|निर्देशांक", q_lower)
+    if kind == "other" and not asks_score:
         return None
     if kind == "releases" and (found := records_for_question(query, principal, free_wording=True)):
         return "records_overview", found[0].model_dump(mode="json"), found[1]
     if kind == "mood" and (found := tone_for_question(query, principal, free_wording=True)):
         return "sentiment_overview", found[0].model_dump(mode="json"), found[1]
+    if kind == "verified" and (found := _or_none(verified_share_for_question, query, principal)):
+        return "verified_share", found[0].model_dump(mode="json"), found[1]
     if kind == "rumours":
         return _run_rumors(principal, extract_district_from_query(query, principal), preferred_view)
     # Pune, Nashik, Nagpur and others name both a district and a division.

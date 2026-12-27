@@ -24,6 +24,9 @@ class CopilotSettings(BaseSettings):
     )
 
     COPILOT_ENABLED: bool = Field(default=False, description="Master feature toggle for Open UI Copilot")
+    COPILOT_NORMALIZER_ENABLED: bool = Field(
+        default=True, description="Correct typos and read Hinglish or Roman Marathi before an answer is chosen",
+    )
     COPILOT_UI_ENGINE: str = Field(
         default="deterministic",
         description="Generative UI engine: 'deterministic' (ViewSpec) or 'c1' (Thesys C1)",

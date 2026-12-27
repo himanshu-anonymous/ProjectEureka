@@ -15,7 +15,8 @@ from sqlalchemy import or_, select
 
 from eureka.copilot.hybrid_retriever import fold, resolve_allowed_districts
 from eureka.copilot.records import (
-    _IN_MARATHI, _SCORE_WORDS, _local_day, _midnight, _today, args_for_question, known_topics, parse_period, tool_records_overview, topic_terms, word_root,
+    _IN_MARATHI, _RECORD_WORDS, _SCORE_WORDS, NOT_FILED, TOWNS, RecordsOverviewArgs, _local_day, _midnight, _today, args_for_question,
+    known_topics, names_outside_place, parse_period, tool_records_overview, topic_terms, word_root,
 )
 from eureka.copilot.tools import COPILOT_TOOLS_MAP, CopilotPrincipal, extract_districts_from_query
 from eureka.core.database import sync_db_context
@@ -36,10 +37,25 @@ MUMBAI_DATELINE = "PIB Mumbai"
 _NAMES_MUMBAI = re.compile(r"mumbai|मुंबई", re.IGNORECASE)
 
 _TONE_WORDS = re.compile(r"\b(?:(?:public|people'?s?) )?(?:sentiments?|mood|tone|opinion)\b|(?:लोगों|लोकांच\S*|जनता|जनतेच\S*)\s+(?:का|की|के)?\s*(?=मूड|भावना)|भावना|भावनि\S*|जनभावना|जनमत|मूड")
+_FEELING_WORDS = re.compile(r"\b(?:people|public|citizens?|residents)\b.*\b(?:feel\w*|angry|anger|upset|unhappy|happy|satisfied)\b|\b(?:angry|upset|unhappy|happy)\b.*\b(?:people|public|citizens?|residents)\b")
 _RANKING_WORDS = re.compile(
     r"\b(?:scores?|rank(?:ing|ed)?|pillars?|index|leaderboard|compare|versus|vs|which districts?|by district|all districts|division)\b"
     r"|निर्देशांक|क्रमवारी|तुलना|गुणांक|स्कोर|रँकिंग|विभाग"
 )
+
+_VERIFIED_WORDS = re.compile(r"\b(?:(?:un)?(?:verified|confirmed)|verification)\b|पडताळ|सत्यापित")
+_SHARE_WORDS = re.compile(r"\b(?:percent(?:age)?|proportion|ratio|rate|share|how much|how many|number of)\b|%|टक्के|प्रमाण|प्रतिशत|किती|कितन")
+# "percentage verified" can only mean news, unless it names something else that is counted.
+_PERCENT_WORDS = re.compile(r"\b(?:percent(?:age)?|proportion|ratio|rate|share)\b|%|टक्के|प्रमाण|प्रतिशत")
+_OTHER_COUNTS = re.compile(r"\b(?:rumou?rs?|tickets?|complaints?|grievances?|claims?|schemes?)\b|अफ़?वा|तक्रार|शिकायत|योजना")
+_EFFECT_WORDS = re.compile(r"\b(?:affect\w*|impact\w*|effects?)\b|परिणाम|प्रभाव|असर")
+
+
+class VerifiedShareArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    district_codes: List[str] = Field(default_factory=list, max_length=36, description="Districts to include, e.g. MH-09")
+    start: Optional[date] = Field(default=None, description="First day, Indian time")
+    end: Optional[date] = Field(default=None, description="Last day, Indian time")
 
 
 class SentimentOverviewArgs(BaseModel):
@@ -53,7 +69,7 @@ class SentimentOverviewArgs(BaseModel):
 
 def asks_for_tone(query: str) -> bool:
     lowered = query.lower()
-    return bool(_TONE_WORDS.search(lowered)) and not _RANKING_WORDS.search(lowered)
+    return bool(_TONE_WORDS.search(lowered) or _FEELING_WORDS.search(lowered)) and not _RANKING_WORDS.search(lowered)
 
 
 def _collected() -> Any:
@@ -188,7 +204,7 @@ def tone_for_question(
 
     query = normalize_numerals(query)
     start, end = parse_period(query)
-    terms = topic_terms(_SCORE_WORDS.sub(" ", _TONE_WORDS.sub(" ", query.lower())))
+    terms = topic_terms(_SCORE_WORDS.sub(" ", _TONE_WORDS.sub(" ", _FEELING_WORDS.sub(" ", query.lower()))))
     args = SentimentOverviewArgs(
         query=" ".join(known_topics(terms) if free_wording else terms),
         district_codes=extract_districts_from_query(query, principal), start=start, end=end, view=detect_chart_view(query),
@@ -196,6 +212,12 @@ def tone_for_question(
     result = tool_sentiment_overview(principal, args)
     if result.get("error") == "DATA_UNAVAILABLE" or ("error" not in result and not result["data"]["loaded"]):
         return None
+    if "error" not in result and not result["data"]["total"] and args.district_codes and args.query and all(
+        term in TOWNS or term in TOWNS.values() for term in args.query.split()
+    ):
+        whole = tool_sentiment_overview(principal, args.model_copy(update={"query": ""}))
+        if (whole.get("data") or {}).get("total"):
+            whole["data"]["unmatched"], args.query, result = args.query, "", whole
     if "error" not in result and not result["data"]["total"]:
         releases = args_for_question(query, principal)
         releases.query, releases.group, releases.view = args.query, "time", "auto"
@@ -203,6 +225,74 @@ def tone_for_question(
         if (found.get("data") or {}).get("total"):
             result["records"] = {**drop_out_of_scope_excerpts(found, principal), "list_only": True}
     return args, drop_out_of_scope_excerpts(result, principal)
+
+
+def asks_for_a_share(query: str) -> bool:
+    return bool(_SHARE_WORDS.search(query.lower()))
+
+
+def asks_for_verified_share(query: str) -> bool:
+    lowered = query.lower()
+    if not (_VERIFIED_WORDS.search(lowered) and _SHARE_WORDS.search(lowered)):
+        return False
+    return bool(_RECORD_WORDS.search(lowered) or (_PERCENT_WORDS.search(lowered) and not _OTHER_COUNTS.search(lowered)))
+
+
+def tool_verified_share(principal: CopilotPrincipal, args: VerifiedShareArgs) -> Dict[str, Any]:
+    """Count verified and unverified headlines, and the official releases, for a place and period."""
+    as_of = datetime.now(timezone.utc).isoformat()
+    end = args.end or _today()
+    start = args.start or end - timedelta(days=RECENT_DAYS - 1)
+    releases = tool_records_overview(principal, RecordsOverviewArgs(district_codes=args.district_codes, start=start, end=end))
+    if "error" in releases:
+        return releases
+    codes, _denied = _scope(principal, releases["data"]["district_codes"])
+    try:
+        with sync_db_context() as session:
+            items = _read_news(session, principal, codes, "", start, end)
+    except Exception as exc:
+        logger.warning("Collected news could not be read: %s", type(exc).__name__)
+        return {
+            "error": "DATA_UNAVAILABLE", "message": "Collected news is currently unavailable.", "as_of": as_of, "source_status": "unavailable",
+        }
+    verified = sum(item["verified"] for item in items)
+    sees_all = principal.role == UserRole.DG_STATE_ADMIN
+    return {
+        "data": {
+            "district_codes": releases["data"]["district_codes"], "area": list(codes) if codes is not None else [],
+            "start": start.isoformat(), "end": end.isoformat(), "releases": releases["data"]["total"], "headlines": len(items), "verified": verified,
+            "percent": round(100 * verified / len(items)) if sees_all and items else None, "sees_all": sees_all,
+            "not_filed": bool(NOT_FILED.intersection(releases["data"]["district_codes"])),
+        },
+        "as_of": as_of, "source_status": "live",
+    }
+
+
+def verified_share_for_question(query: str, principal: CopilotPrincipal) -> Optional[Tuple[VerifiedShareArgs, Dict[str, Any]]]:
+    from eureka.copilot.intent_router import normalize_numerals
+
+    query = normalize_numerals(query)
+    start, end = parse_period(query)
+    args = VerifiedShareArgs(district_codes=extract_districts_from_query(query, principal), start=start, end=end)
+    result = tool_verified_share(principal, args)
+    return None if result.get("error") == "DATA_UNAVAILABLE" else (args, result)
+
+
+def outside_event_for_question(query: str, principal: CopilotPrincipal) -> Optional[Tuple[RecordsOverviewArgs, Dict[str, Any]]]:
+    """Recent records on an event outside the state, or None when nothing names both the event and the place."""
+    from eureka.copilot.intent_router import normalize_numerals
+    from eureka.copilot.records import records_for_question
+
+    query = normalize_numerals(query)
+    terms = known_topics(topic_terms(query))
+    if len(terms) < 2 or not names_outside_place(terms):
+        return None
+    if parse_period(query) == (None, None):
+        query = f"{query} last {RECENT_DAYS} days"
+    found = records_for_question(query, principal, free_wording=True)
+    if found and "error" not in found[1]:
+        found[1]["asked_effect"] = bool(_EFFECT_WORDS.search(query.lower()))
+    return found
 
 
 def mark_samples(hits: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -233,4 +323,5 @@ def mark_samples(hits: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return sorted(hits, key=lambda hit: hit["sample"])
 
 
+COPILOT_TOOLS_MAP["verified_share"] = (VerifiedShareArgs, tool_verified_share)
 COPILOT_TOOLS_MAP["sentiment_overview"] = (SentimentOverviewArgs, tool_sentiment_overview)

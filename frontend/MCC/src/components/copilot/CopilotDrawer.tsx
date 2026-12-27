@@ -49,6 +49,7 @@ interface Message {
   }>;
   gaps?: string[];
   followUps?: string[];
+  understoodAs?: string;
   evidencePack?: Record<string, any>;
   timings?: {
     total_ms?: number;
@@ -383,6 +384,7 @@ export const CopilotDrawer: React.FC = () => {
                       claims: payload.claims,
                       gaps: payload.gaps,
                       followUps: payload.follow_ups,
+                      understoodAs: payload.understood_as || undefined,
                       evidencePack: payload.evidence_pack,
                       timings: payload.timings,
                     }
@@ -738,7 +740,7 @@ export const CopilotDrawer: React.FC = () => {
     return (
       <div className="bg-white border border-slate-200 text-slate-800 text-xs p-4 rounded-2xl rounded-tl-none shadow-sm w-full space-y-3">
         {/* Explicit Fallback Warning Banner when running without live FastAPI telemetry */}
-        {(msg.fallback || (msg.sourceStatus && msg.sourceStatus !== 'live')) && (
+        {(msg.fallback || (msg.sourceStatus && msg.sourceStatus !== 'live')) && !(msg.abstained && msg.sourceStatus === 'live') && (
           <div
             role="alert"
             className="rounded-lg border border-amber-300 bg-amber-50/90 px-3 py-2 text-[11px] text-amber-950 flex items-center gap-2"
@@ -747,9 +749,17 @@ export const CopilotDrawer: React.FC = () => {
             <span>
               {msg.sourceStatus === 'unavailable'
                 ? 'Live data is unavailable for this request.'
+                : msg.sourceStatus === 'live'
+                ? 'These are live records, but the written summary could not be prepared.'
                 : 'Backend telemetry offline or unreachable. Displaying unverified fallback/demo data — not live FastAPI backend records.'}
             </span>
           </div>
+        )}
+
+        {msg.understoodAs && (
+          <p className="text-[11px] text-slate-500">
+            {language === 'mr' ? 'असे समजले' : 'Understood as'}: <span className="font-medium text-slate-700">{msg.understoodAs}</span>
+          </p>
         )}
 
         {/* ViewSpec Render if available, plus verified evidence claims; else OpenUI Lang markup parser */}

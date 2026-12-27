@@ -1,12 +1,13 @@
 """Turns official-release counts into charts chosen from the shape of the data."""
 
 import re
+from collections import Counter
 from datetime import date
-from typing import Any, Dict, List, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 from eureka.copilot.viewspec import (
     AnyComponentSpec, BarChartSpec, CalloutSpec, DataTableSpec, HeadingSpec, HeatmapSpec, KpiCardSpec, LineChartSpec,
-    MapViewSpec, PieChartSpec, RecordListSpec, TextSpec,
+    MapViewSpec, PieChartSpec, RecordListSpec, TextSpec, _build_categorical_chart,
 )
 from eureka.copilot.records import NAMES, NOT_FILED
 from eureka.core.reference_data import DISTRICTS
@@ -41,6 +42,32 @@ _LABELS = {
         "why_negative": "Negative headlines", "why_neutral": "Neutral headlines", "why_positive": "Positive headlines",
         "no_tone": "No news you can see shows the public mood for {place}{topic}, {span}.",
         "results": "What the records say", "only_samples": "Only sample events match. They are not real news.",
+        "no_town": "No headline names “{topic}”, so this is the mood for all of {place}.",
+        "no_effect": "These records name the event. They do not measure its effect on Maharashtra.",
+        "share": "{verified} of {headlines} collected headlines for {place} are verified ({percent}%), {span}.",
+        "share_none": "No collected headlines were found for {place}, {span}.",
+        "share_own": "{verified} verified headlines were found for {place}, {span}. Only state administrators can see how many are unverified.",
+        "share_releases": "The official portal also published {releases} releases. These come from DGIPR and count as verified.",
+        "kind": "Kind",
+        "count": "Count",
+        "verified": "Verified headlines",
+        "releases_row": "Official releases",
+        "rumours": "Rumour tickets",
+        "open_none": "No open rumour tickets for {place}.",
+        "open": "{total} open rumour tickets for {place}. {late} are past the 90-minute limit.",
+        "most": "Most: {names}.",
+        "all_sample": "These are sample tickets, not real reports.",
+        "some_sample": "{n} of these are sample tickets, not real reports.",
+        "by_district": "Open tickets by district",
+        "by_urgency": "Open tickets by time left",
+        "claim": "Claim",
+        "left": "Time left",
+        "state": "State",
+        "ticket": "Ticket",
+        "BREACHED": "Past limit",
+        "AT_RISK": "Under 20 minutes",
+        "WATCH": "Under 50 minutes",
+        "ON_TRACK": "On time",
     },
     "mr": {
         "heading": "अधिकृत बातम्या", "releases": "बातम्या", "district": "जिल्हा", "period": "कालावधी", "date": "दिनांक",
@@ -65,6 +92,32 @@ _LABELS = {
         "why_negative": "नकारात्मक बातम्या", "why_neutral": "तटस्थ बातम्या", "why_positive": "सकारात्मक बातम्या",
         "no_tone": "{place}{topic}, {span}: जनभावना दर्शवणारी बातमी उपलब्ध नाही.",
         "results": "नोंदींनुसार माहिती", "only_samples": "फक्त नमुना घटना जुळतात. त्या खऱ्या बातम्या नाहीत.",
+        "no_town": "“{topic}” चा उल्लेख असलेली बातमी आढळली नाही, म्हणून संपूर्ण {place} जिल्ह्याची जनभावना दाखवली आहे.",
+        "no_effect": "या नोंदींमध्ये घटनेचा उल्लेख आहे. महाराष्ट्रावर झालेला परिणाम त्यांत मोजलेला नाही.",
+        "share": "{place}, {span}: {headlines} पैकी {verified} संकलित बातम्या पडताळलेल्या आहेत ({percent}%).",
+        "share_none": "{place}, {span}: संकलित बातम्या आढळल्या नाहीत.",
+        "share_own": "{place}, {span}: {verified} पडताळलेल्या बातम्या आढळल्या. अपडताळलेल्या बातम्यांची संख्या फक्त राज्य प्रशासकांना दिसते.",
+        "share_releases": "अधिकृत संकेतस्थळावर {releases} बातम्याही प्रसिद्ध झाल्या. त्या DGIPR च्या असल्याने पडताळलेल्या मानल्या जातात.",
+        "kind": "प्रकार",
+        "count": "संख्या",
+        "verified": "पडताळलेल्या बातम्या",
+        "releases_row": "अधिकृत बातम्या",
+        "rumours": "अफवा तिकिटे",
+        "open_none": "{place}: एकही अफवा तिकीट प्रलंबित नाही.",
+        "open": "{place}: {total} अफवा तिकिटे प्रलंबित. त्यांपैकी {late} ची ९० मिनिटांची मुदत संपली आहे.",
+        "most": "सर्वाधिक: {names}.",
+        "all_sample": "ही नमुना तिकिटे आहेत, खऱ्या तक्रारी नाहीत.",
+        "some_sample": "यांपैकी {n} नमुना तिकिटे आहेत, खऱ्या तक्रारी नाहीत.",
+        "by_district": "जिल्हानिहाय प्रलंबित तिकिटे",
+        "by_urgency": "उरलेल्या वेळेनुसार तिकिटे",
+        "claim": "दावा",
+        "left": "उरलेला वेळ",
+        "state": "स्थिती",
+        "ticket": "तिकीट",
+        "BREACHED": "मुदत संपली",
+        "AT_RISK": "२० मिनिटांपेक्षा कमी",
+        "WATCH": "५० मिनिटांपेक्षा कमी",
+        "ON_TRACK": "वेळेत",
     },
     "hi": {
         "heading": "आधिकारिक समाचार", "releases": "समाचार", "district": "ज़िला", "period": "अवधि", "date": "दिनांक",
@@ -89,6 +142,32 @@ _LABELS = {
         "why_negative": "नकारात्मक समाचार", "why_neutral": "तटस्थ समाचार", "why_positive": "सकारात्मक समाचार",
         "no_tone": "{place}{topic}, {span}: जनभावना दिखाने वाला कोई समाचार उपलब्ध नहीं है।",
         "results": "रिकॉर्ड के अनुसार", "only_samples": "केवल नमूना घटनाएँ मिलीं। वे असली समाचार नहीं हैं।",
+        "no_town": "“{topic}” का उल्लेख करने वाला कोई समाचार नहीं मिला, इसलिए पूरे {place} ज़िले की जनभावना दिखाई गई है।",
+        "no_effect": "इन रिकॉर्ड में घटना का उल्लेख है। महाराष्ट्र पर उसका असर इनमें मापा नहीं गया है।",
+        "share": "{place}, {span}: {headlines} में से {verified} एकत्रित समाचार सत्यापित हैं ({percent}%)।",
+        "share_none": "{place}, {span}: कोई एकत्रित समाचार नहीं मिला।",
+        "share_own": "{place}, {span}: {verified} सत्यापित समाचार मिले। असत्यापित समाचारों की संख्या केवल राज्य प्रशासक देख सकते हैं।",
+        "share_releases": "आधिकारिक पोर्टल पर {releases} समाचार भी प्रकाशित हुए। वे DGIPR के हैं, इसलिए सत्यापित माने जाते हैं।",
+        "kind": "प्रकार",
+        "count": "संख्या",
+        "verified": "सत्यापित समाचार",
+        "releases_row": "आधिकारिक समाचार",
+        "rumours": "अफ़वाह टिकट",
+        "open_none": "{place}: कोई अफ़वाह टिकट लंबित नहीं है।",
+        "open": "{place}: {total} अफ़वाह टिकट लंबित। इनमें से {late} की 90 मिनट की समय-सीमा बीत चुकी है।",
+        "most": "सबसे अधिक: {names}।",
+        "all_sample": "ये नमूना टिकट हैं, असली शिकायतें नहीं।",
+        "some_sample": "इनमें से {n} नमूना टिकट हैं, असली शिकायतें नहीं।",
+        "by_district": "ज़िलेवार लंबित टिकट",
+        "by_urgency": "बचे समय के अनुसार टिकट",
+        "claim": "दावा",
+        "left": "बचा समय",
+        "state": "स्थिति",
+        "ticket": "टिकट",
+        "BREACHED": "समय-सीमा बीती",
+        "AT_RISK": "20 मिनट से कम",
+        "WATCH": "50 मिनट से कम",
+        "ON_TRACK": "समय पर",
     },
 }
 
@@ -150,6 +229,8 @@ def records_components(result: Dict[str, Any], language: str = "en") -> List[Any
     data, view, labels = result["data"], result.get("view") or "auto", _labels(language)
     summary = records_summary(data, language, bool(result.get("list_only")))
     news = [news_list(labels["news"], data["news"], language)] if data.get("news") else []
+    if result.get("asked_effect"):
+        summary = f"{summary} {labels['no_effect']}"
     if not data["total"]:
         return [CalloutSpec(type="info" if news else "warning", message=summary), *news]
 
@@ -275,6 +356,8 @@ def tone_components(result: Dict[str, Any], language: str = "en") -> List[AnyCom
     summary = labels["tone"].format(lead=labels["lead_mixed" if mixed else f"lead_{ranked[0]}"], n=data["counts"][ranked[0]], **values)
     if data["total"] < FEW_HEADLINES:
         summary = labels["few"].format(**values)
+    if data.get("unmatched"):
+        summary = f"{labels['no_town'].format(topic=data['unmatched'].title(), place=values['place'])} {summary}"
     rows = [{"tone": labels[tone], labels["headlines"]: data["counts"][tone]} for tone in ("negative", "neutral", "positive")]
     table = DataTableSpec(columns=["tone", labels["headlines"]], rows=rows, caption=labels["tone_title"])
     charts: List[AnyComponentSpec] = []
@@ -303,6 +386,81 @@ def tone_components(result: Dict[str, Any], language: str = "en") -> List[AnyCom
         if (items := [hit for hit in data["hits"] if hit["tone"] == tone])
     ]
     return [CalloutSpec(type="info", message=summary), *charts, *lists, TextSpec(content=labels["tagged"].format(unverified=data["unverified"]))]
+
+
+def share_components(data: Dict[str, Any], language: str = "en") -> List[AnyComponentSpec]:
+    """How much of the collected news is verified, with the official releases counted apart."""
+    labels = _labels(language)
+    values = {
+        "place": _district_names(data["district_codes"], language) or labels["area" if data["area"] else "maharashtra"],
+        "span": f"{_day(data['start'])} – {_day(data['end'])}", **{key: data[key] for key in ("releases", "headlines", "verified", "percent")},
+    }
+    message = labels["share_own" if not data["sees_all"] else "share" if data["headlines"] else "share_none"].format(**values)
+    message += " " + (labels["not_filed"] if data["not_filed"] else labels["share_releases"].format(**values))
+    rows = [(labels["verified"], data["verified"])]
+    if data["sees_all"]:
+        rows.append((labels["unverified"], data["headlines"] - data["verified"]))
+    if not data["not_filed"]:
+        rows.append((labels["releases_row"], data["releases"]))
+    return [
+        CalloutSpec(type="info", message=message),
+        DataTableSpec(columns=[labels["kind"], labels["count"]], rows=[{labels["kind"]: kind, labels["count"]: count} for kind, count in rows]),
+    ]
+
+
+def rumour_components(
+    tickets: Sequence[Dict[str, Any]], district_code: Optional[str], scope: Optional[str], view: str = "auto", language: str = "en",
+) -> List[AnyComponentSpec]:
+    """Open rumour tickets: how many, how late, and which districts have the most."""
+    labels = _labels(language)
+    if district_code in NAMES:
+        place = _district_names([district_code], language)
+    else:
+        place = labels["maharashtra"] if scope == "Authorized Scope" else labels["area"]
+    heading = HeadingSpec(level=2, text=f"{labels['rumours']}: {place}" + (f" ({district_code})" if district_code else ""))
+    if not tickets:
+        return [heading, CalloutSpec(type="info", message=labels["open_none"].format(place=place))]
+
+    late = sum(ticket.get("urgency_level") == "BREACHED" for ticket in tickets)
+    counts = Counter(ticket.get("district_code") for ticket in tickets if ticket.get("district_code") in NAMES)
+    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    parts = [labels["open"].format(total=len(tickets), late=late, place=place)]
+    if len(ranked) > 1:
+        # Districts level with the third are named too, so a tie is not hidden.
+        leaders = [item for item in ranked if item[1] >= ranked[min(2, len(ranked) - 1)][1]][:5]
+        parts.append(labels["most"].format(names=", ".join(f"{_district_names([code], language)} ({count})" for code, count in leaders)))
+    comps: List[AnyComponentSpec] = [heading, CalloutSpec(type="critical" if late else "info", message=" ".join(parts))]
+    if samples := sum(bool(ticket.get("sample")) for ticket in tickets):
+        comps.append(CalloutSpec(type="warning", message=labels["all_sample" if samples == len(tickets) else "some_sample"].format(n=samples)))
+
+    table = DataTableSpec(
+        columns=[labels[key] for key in ("claim", "district", "left", "state", "ticket")],
+        rows=[
+            {
+                labels["claim"]: str(ticket.get("claim_text") or "")[:160],
+                labels["district"]: _district_names([ticket["district_code"]], language) if ticket.get("district_code") in NAMES else "",
+                labels["left"]: ticket.get("sla_remaining_formatted", ""),
+                labels["state"]: labels.get(str(ticket.get("urgency_level")), ticket.get("urgency_level")),
+                labels["ticket"]: ticket.get("ticket_id"),
+            }
+            for ticket in tickets
+        ],
+        caption=labels["rumours"],
+    )
+    if len(ranked) > 1:
+        title, bars = labels["by_district"], [(_district_names([code], language), count) for code, count in ranked]
+    else:
+        title = labels["by_urgency"]
+        bars = [(labels.get(str(level), str(level)), count) for level, count in Counter(ticket.get("urgency_level") for ticket in tickets).items()]
+    if len(bars) > 1:
+        limit = MAX_SHARES if view in ("pie", "donut") else MAX_BARS
+        if len(bars) > limit:
+            bars = bars[:limit - 1] + [(labels["other"], sum(count for _name, count in bars[limit - 1:]))]
+        comps.append(_build_categorical_chart(
+            view if view in ("pie", "donut") else "bar", title, "name", labels["count"],
+            [{"name": name, labels["count"]: count} for name, count in bars], parts[0], table,
+        ))
+    return [*comps, table]
 
 
 def search_components(hits: Sequence[Dict[str, Any]], language: str = "en") -> List[AnyComponentSpec]:

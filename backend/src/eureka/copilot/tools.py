@@ -636,6 +636,12 @@ def tool_active_rumors(principal: CopilotPrincipal, args: ActiveRumorsArgs) -> D
             "source_url": f"/sources/ticket/{ticket.id}",
         })
 
+    from eureka.copilot.news import mark_samples
+
+    marked = mark_samples([{"source_id": str(getattr(event, "id", "")), "ticket": row} for row, (_ticket, event) in zip(tickets, rows)])
+    for entry in marked:
+        entry["ticket"]["sample"] = bool(entry.get("sample"))
+
     return build_tool_response({
         "scope": district_code or principal.division or "Authorized Scope",
         "district_code": district_code,
@@ -984,6 +990,18 @@ def get_copilot_function_declarations() -> List[Dict[str, Any]]:
                     "by_district": {"type": "boolean", "description": "Compare districts instead of departments"},
                 },
                 "required": ["subject"],
+            },
+        },
+        {
+            "name": "verified_share",
+            "description": "Count how many collected headlines are verified, next to the official releases. Use for the share of verified news.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "district_codes": {"type": "array", "items": {"type": "string"}, "description": "District codes such as MH-09, or empty for all"},
+                    "start": {"type": "string", "description": "First day, YYYY-MM-DD"},
+                    "end": {"type": "string", "description": "Last day, YYYY-MM-DD"},
+                },
             },
         },
         {

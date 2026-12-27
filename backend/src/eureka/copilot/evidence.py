@@ -198,6 +198,18 @@ def build_evidence_pack_from_tool_data(
         for item in public_records_evidence(data):
             pack.add_item(**item, as_of=as_of, source_status=source_status)
 
+    elif tool_name == "verified_share":
+        counts = {"official_releases": data["releases"], "verified_headlines": data["verified"]}
+        if data["sees_all"]:
+            counts["collected_headlines"] = data["headlines"]
+            if data["percent"] is not None:
+                counts["verified_percent"] = data["percent"]
+        for metric, count in counts.items():
+            pack.add_item(
+                entity=f"News records, {data['start']} to {data['end']}", metric=metric, value=count,
+                source_table="canonical_events", source_id=f"verified:{metric}", as_of=as_of, source_status=source_status,
+            )
+
     elif tool_name == "sentiment_overview":
         for tone, count in data["counts"].items():
             pack.add_item(
@@ -367,7 +379,7 @@ def build_evidence_pack_from_tool_data(
                 source_table="incident_tickets",
                 source_id=t_id,
                 as_of=as_of,
-                source_status=source_status,
+                source_status="unverified" if t.get("sample") else source_status,
                 source_url=f"/sources/ticket/{t_id}",
                 raw_data=t,
             )
