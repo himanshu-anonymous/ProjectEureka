@@ -9,7 +9,7 @@
 > **Reference documents:**
 > - [`writing-block.md`](writing-block.md) — Master specification
 > - [`analysis.md`](analysis.md) — Extracted requirements analysis
-> - [`architecture.md`](../ARCHITECTURE.md) — Component architecture & file structure
+> - [`architecture.md`](../../ARCHITECTURE.md) — Component architecture & file structure
 > - [`design-system.md`](design-system.md) — Design tokens, typography, component specs
 > - [`tech-stack.md`](tech-stack.md) — Technology stack & library details
 > - [`Maha-Command Center Dashboard.png`](Maha-Command%20Center%20Dashboard.png) — Reference screenshot

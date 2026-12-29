@@ -13,7 +13,7 @@ Measures:
 
 Runs 12 scripted questions across 6 intents in Marathi, Hindi, and English.
 Computes p50 and p95 per stage.
-Outputs markdown summary to docs/latency/baseline.md (or after.md).
+Outputs markdown summary to docs/archive/latency/baseline.md (or after.md).
 """
 
 import argparse
@@ -298,7 +298,7 @@ async def run_benchmark(iterations: int = 5, output_file: Optional[Path] = None)
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Copilot Latency Benchmark")
     parser.add_argument("--iterations", type=int, default=3, help="Warm iterations per question (default: 3 for quota safety; use 20 for full load)")
-    parser.add_argument("--output", type=str, default="docs/latency/baseline.md", help="Output markdown path")
+    parser.add_argument("--output", type=str, default="docs/archive/latency/baseline.md", help="Output markdown path")
     args = parser.parse_args()
 
     out_path = Path(args.output) if args.output else None
