@@ -1063,7 +1063,7 @@ uv run python backend/evals/run_live_questionnaire_eval.py --testclient --json-o
 
 **Technical**
 
-- The website can be reached only on the Tailscale network.
+- The website is open through a temporary demonstration link. The API stays on the private Tailscale network. A permanent public address is not decided.
 - There is one server and no standby.
 - The forecast route has the two faults described on sheet 12. It must be repaired before it is used.
 - Some score columns have misleading names (sheet 07).
