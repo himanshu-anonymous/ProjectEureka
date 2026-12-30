@@ -1,10 +1,10 @@
 # Project EUREKA — Phase 0 Repository Audit & Implementation Plan
 
-**Project:** Project EUREKA (Maharashtra DGIPR Maha-Command Center)  
-**Feature:** Newspaper Ingestion & OCR  
-**Audit Date:** 2026-12-13 (Updated after Phase 0 Completion Directive)  
-**Base Commit:** `0d576ab` (`main`)  
-**Feature Branch:** `feature/newspaper-ingestion-ocr` (created from `0d576ab`, no commits/pushes made)  
+**Project:** Project EUREKA (Maharashtra DGIPR Maha-Command Center)\
+**Feature:** Newspaper Ingestion & OCR\
+**Audit Date:** 2026-12-13 (Updated after Phase 0 Completion Directive)\
+**Base Commit:** `0d576ab` (`main`)\
+**Feature Branch:** `feature/newspaper-ingestion-ocr` (created from `0d576ab`, no commits/pushes made)\
 **Phase Status:** **COMPLETE WITH APPROVED EXCEPTION** (`P0-L2-02` Docker API build classified as `APPROVED ENVIRONMENTAL EXCEPTION — NOT APPLICATION BUILD VERIFIED`; all other L1–L4 baseline checks, including Celery `inspect ping`, passed)
 
 ---
@@ -247,4 +247,3 @@ frontend/MCC/
   - **Compensating Verification:** Host CPython `3.11.17` baseline (`288 passed, 1 skipped`), `uv pip compile backend/requirements.txt --python-version 3.12` (85 packages resolved), `docker compose config --quiet`, live `postgres:16-alpine` (5433) + `redis:7-alpine` (6379), live Uvicorn FastAPI, Celery worker (`inspect ping` OK, 5 queues, 15 tasks) & Beat, and MCC Next.js test/lint/tsc/build/live checks.
   - **Remaining Limitation:** Host execution does not verify that `backend/Dockerfile` builds inside a Linux container.
   - **Release Requirement:** Retry `docker compose -f backend/docker-compose.yml build api` in a trusted CI or deployment environment before containerized release.
-

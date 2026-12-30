@@ -1,9 +1,9 @@
 # Project EUREKA — Phase 4D: Production Pipeline Foundation & Integration (`phase4d-pipeline-integration.md`)
 
-**Branch:** `feature/newspaper-ingestion-ocr` (at `0d576ab0a798ee76f2dfcdec71c1c239f3fb9efb`, uncommitted & unpushed)  
-**Subsystem Location:** [backend/src/eureka/newspaper/](file:///c:/Users/ACER%20ASPIRE%205/OneDrive/Desktop/ProjectEureka/backend/src/eureka/newspaper)  
-**Migration Head:** `007_newspaper_foundation` *(unchanged — zero `008_*` migration required)*  
-**Phase Status:** **COMPLETE WITHIN TESTED SCOPE** *(Independent permissive PDF page rendering, provisional PaddleOCR GPU adapter, pull-only SFTP acquisition, integrated asynchronous vertical slice, live Celery/Redis/PG16/`pypdfium2`/SFTP-simulator execution, and full 33-file backend regression [`361 passed, 2 skipped, 0 failed`] verified cleanly. Live GPU PaddleOCR inference, live SSH2 TCP SFTP server loopback, Kaggle smoke verification, and `24/24 VERIFIED` Marathi ground-truth engine selection remain open/deferred.)*  
+**Branch:** `feature/newspaper-ingestion-ocr` (at `0d576ab0a798ee76f2dfcdec71c1c239f3fb9efb`, uncommitted & unpushed)\
+**Subsystem Location:** [backend/src/eureka/newspaper/](file:///c:/Users/ACER%20ASPIRE%205/OneDrive/Desktop/ProjectEureka/backend/src/eureka/newspaper)\
+**Migration Head:** `007_newspaper_foundation` *(unchanged — zero `008_*` migration required)*\
+**Phase Status:** **COMPLETE WITHIN TESTED SCOPE** *(Independent permissive PDF page rendering, provisional PaddleOCR GPU adapter, pull-only SFTP acquisition, integrated asynchronous vertical slice, live Celery/Redis/PG16/`pypdfium2`/SFTP-simulator execution, and full 33-file backend regression [`361 passed, 2 skipped, 0 failed`] verified cleanly. Live GPU PaddleOCR inference, live SSH2 TCP SFTP server loopback, Kaggle smoke verification, and `24/24 VERIFIED` Marathi ground-truth engine selection remain open/deferred.)*\
 **Date:** 2026-12-17
 
 ---

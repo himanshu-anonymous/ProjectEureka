@@ -1,9 +1,9 @@
 # Project EUREKA — Phase 4A: Newspaper Asynchronous Processing Foundation (`phase4a-worker-foundation.md`)
 
-**Branch:** `feature/newspaper-ingestion-ocr` (at `0d576ab`, uncommitted & unpushed)  
-**Subsystem Location:** [backend/src/eureka/newspaper/](file:///c:/Users/ACER%20ASPIRE%205/OneDrive/Desktop/ProjectEureka/backend/src/eureka/newspaper)  
-**Migration Head:** `007_newspaper_foundation` *(unchanged — zero `008_*` migration required)*  
-**Phase Status:** **COMPLETE** *(All four verification levels — Level 1 unit/mock/isolation, Level 2 PostgreSQL 16 `5433` concurrent `SKIP LOCKED` / crash-window / lease CAS / Celery entrypoint checks, Level 3 full 29-file backend regression suite [`311 passed, 1 skipped, 0 failed`], and Level 4 5-page E2E simulation — passed cleanly. Production OCR engine integration, Marathi accuracy benchmarking, HTTP routes, and UI/Manual Clipping remain intentionally deferred per scope.)*  
+**Branch:** `feature/newspaper-ingestion-ocr` (at `0d576ab`, uncommitted & unpushed)\
+**Subsystem Location:** [backend/src/eureka/newspaper/](file:///c:/Users/ACER%20ASPIRE%205/OneDrive/Desktop/ProjectEureka/backend/src/eureka/newspaper)\
+**Migration Head:** `007_newspaper_foundation` *(unchanged — zero `008_*` migration required)*\
+**Phase Status:** **COMPLETE** *(All four verification levels — Level 1 unit/mock/isolation, Level 2 PostgreSQL 16 `5433` concurrent `SKIP LOCKED` / crash-window / lease CAS / Celery entrypoint checks, Level 3 full 29-file backend regression suite [`311 passed, 1 skipped, 0 failed`], and Level 4 5-page E2E simulation — passed cleanly. Production OCR engine integration, Marathi accuracy benchmarking, HTTP routes, and UI/Manual Clipping remain intentionally deferred per scope.)*\
 **Date:** 2026-12-14
 
 ---

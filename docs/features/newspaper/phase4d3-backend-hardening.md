@@ -1,9 +1,9 @@
 # Project EUREKA — Phase 4D.3: Newspaper Backend Hardening, Operational Reliability & API Readiness
 
-**Status:** `COMPLETE WITHIN APPROVED SCOPE`  
-**Branch:** `feature/newspaper-ingestion-ocr`  
-**HEAD:** `0d576ab0a798ee76f2dfcdec71c1c239f3fb9efb`  
-**Date:** 2026-12-20  
+**Status:** `COMPLETE WITHIN APPROVED SCOPE`\
+**Branch:** `feature/newspaper-ingestion-ocr`\
+**HEAD:** `0d576ab0a798ee76f2dfcdec71c1c239f3fb9efb`\
+**Date:** 2026-12-20\
 
 ---
 

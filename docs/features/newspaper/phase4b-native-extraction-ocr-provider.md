@@ -1,8 +1,8 @@
 # Project EUREKA — Phase 4B: Native PDF Extraction & Real OCR Provider Integration (`phase4b-native-extraction-ocr-provider.md`)
 
-**Branch:** `feature/newspaper-ingestion-ocr` (at `0d576ab`, uncommitted & unpushed)  
-**Subsystem Location:** [backend/src/eureka/newspaper/](file:///c:/Users/ACER%20ASPIRE%205/OneDrive/Desktop/ProjectEureka/backend/src/eureka/newspaper)  
-**Phase Status:** **IMPLEMENTATION COMPLETE — REAL MARATHI ACCURACY & LIVE CLOUD EXECUTION BLOCKED** *(Native PDF text extraction, conservative Devanagari-safe usability gate, Google Document AI Enterprise OCR candidate adapter behind `BaseOCREngine`, worker pipeline integration, Phase 1 harness extensions, and all mocked/PG16 L1–L4 tests [`32 passed, 0 failed` + `pypdfium2` real *Lokmat Samachar* rejection verified] passed cleanly. Live GCP Document AI calls and real 4-publication Marathi OCR accuracy scoring remain **BLOCKED / NOT RUN** pending cloud data-processing authorization, GCP credentials, and authorized Marathi broadsheet samples + verified human ground truth.)*  
+**Branch:** `feature/newspaper-ingestion-ocr` (at `0d576ab`, uncommitted & unpushed)\
+**Subsystem Location:** [backend/src/eureka/newspaper/](file:///c:/Users/ACER%20ASPIRE%205/OneDrive/Desktop/ProjectEureka/backend/src/eureka/newspaper)\
+**Phase Status:** **IMPLEMENTATION COMPLETE — REAL MARATHI ACCURACY & LIVE CLOUD EXECUTION BLOCKED** *(Native PDF text extraction, conservative Devanagari-safe usability gate, Google Document AI Enterprise OCR candidate adapter behind `BaseOCREngine`, worker pipeline integration, Phase 1 harness extensions, and all mocked/PG16 L1–L4 tests [`32 passed, 0 failed` + `pypdfium2` real *Lokmat Samachar* rejection verified] passed cleanly. Live GCP Document AI calls and real 4-publication Marathi OCR accuracy scoring remain **BLOCKED / NOT RUN** pending cloud data-processing authorization, GCP credentials, and authorized Marathi broadsheet samples + verified human ground truth.)*\
 **Date:** 2026-12-14
 
 ---

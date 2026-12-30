@@ -1,10 +1,10 @@
 # Project EUREKA — Phase 5B.1: Frontend Corrections, Authentication Isolation & Browser Verification
 
-**Status:** `COMPLETE WITHIN APPROVED SCOPE` *(all authorized Newspaper-feature corrections, auth-bridge isolation Matrix A–L, image-dimension source proof, edition/128-page inventory verification, interactive Chrome 159 verification including Bug 1 & Bug 2 re-checks, L4 regression, `tsc`, `eslint`, and production `next build` pass; ordinary production login backend-token issuance remains an external platform dependency)*  
-**Branch:** `feature/newspaper-ingestion-ocr`  
-**HEAD:** `0d576ab0a798ee76f2dfcdec71c1c239f3fb9efb`  
-**Migration `007_newspaper_foundation.py` SHA-256:** `e2ff28a80d5adf613a459e0085de73e52c2b2dfa8f857cc90c80d2b8dfc51829` (unchanged)  
-**Date:** 2026-12-20  
+**Status:** `COMPLETE WITHIN APPROVED SCOPE` *(all authorized Newspaper-feature corrections, auth-bridge isolation Matrix A–L, image-dimension source proof, edition/128-page inventory verification, interactive Chrome 159 verification including Bug 1 & Bug 2 re-checks, L4 regression, `tsc`, `eslint`, and production `next build` pass; ordinary production login backend-token issuance remains an external platform dependency)*\
+**Branch:** `feature/newspaper-ingestion-ocr`\
+**HEAD:** `0d576ab0a798ee76f2dfcdec71c1c239f3fb9efb`\
+**Migration `007_newspaper_foundation.py` SHA-256:** `e2ff28a80d5adf613a459e0085de73e52c2b2dfa8f857cc90c80d2b8dfc51829` (unchanged)\
+**Date:** 2026-12-20\
 
 ---
 

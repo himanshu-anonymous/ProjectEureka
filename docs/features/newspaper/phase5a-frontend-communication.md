@@ -1,11 +1,11 @@
 # Project EUREKA — Phase 5A: Authenticated Frontend Proxy & Typed Newspaper API Client
 
-**Status:** `COMPLETE WITHIN APPROVED SCOPE`  
-**Branch:** `feature/newspaper-ingestion-ocr`  
-**HEAD:** `0d576ab0a798ee76f2dfcdec71c1c239f3fb9efb`  
-**Feature Flag Defaults:** `NEWSPAPER_INTEGRATION_ENABLED=false` (server proxy), `NEXT_PUBLIC_NEWSPAPER_ENABLED=false` (Phase 5B UI), `NEWSPAPER_PIPELINE_ENABLED=false` (backend router)  
-**Migration `007_newspaper_foundation.py` SHA-256:** `e2ff28a80d5adf613a459e0085de73e52c2b2dfa8f857cc90c80d2b8dfc51829` (unchanged)  
-**Date:** 2026-12-20  
+**Status:** `COMPLETE WITHIN APPROVED SCOPE`\
+**Branch:** `feature/newspaper-ingestion-ocr`\
+**HEAD:** `0d576ab0a798ee76f2dfcdec71c1c239f3fb9efb`\
+**Feature Flag Defaults:** `NEWSPAPER_INTEGRATION_ENABLED=false` (server proxy), `NEXT_PUBLIC_NEWSPAPER_ENABLED=false` (Phase 5B UI), `NEWSPAPER_PIPELINE_ENABLED=false` (backend router)\
+**Migration `007_newspaper_foundation.py` SHA-256:** `e2ff28a80d5adf613a459e0085de73e52c2b2dfa8f857cc90c80d2b8dfc51829` (unchanged)\
+**Date:** 2026-12-20\
 
 ---
 

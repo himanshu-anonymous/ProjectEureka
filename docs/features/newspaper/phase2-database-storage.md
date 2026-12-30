@@ -1,9 +1,9 @@
 # Project EUREKA — Phase 2: Newspaper Database & Storage Foundation (`phase2-database-storage.md`)
 
-**Branch:** `feature/newspaper-ingestion-ocr` (at `0d576ab`, zero commits/pushes)  
-**Subsystem Location:** [backend/src/eureka/newspaper/](file:///c:/Users/ACER%20ASPIRE%205/OneDrive/Desktop/ProjectEureka/backend/src/eureka/newspaper)  
-**Migration Head:** `007_newspaper_foundation` (`down_revision = '006_reconcile_ownership'`)  
-**Phase Status:** **COMPLETE** *(All four verification levels — L1 unit/model, L2 PostgreSQL 16 (`5433`) migration/constraints/`pg_trgm`/storage, L3 E2E persistence/retrieval workflow, and L4 full 28-file regression + repository integrity — passed cleanly. Phase 1 real-world Marathi OCR benchmark remains **OPEN / BLOCKED** independently; no production OCR engine selected.)*  
+**Branch:** `feature/newspaper-ingestion-ocr` (at `0d576ab`, zero commits/pushes)\
+**Subsystem Location:** [backend/src/eureka/newspaper/](file:///c:/Users/ACER%20ASPIRE%205/OneDrive/Desktop/ProjectEureka/backend/src/eureka/newspaper)\
+**Migration Head:** `007_newspaper_foundation` (`down_revision = '006_reconcile_ownership'`)\
+**Phase Status:** **COMPLETE** *(All four verification levels — L1 unit/model, L2 PostgreSQL 16 (`5433`) migration/constraints/`pg_trgm`/storage, L3 E2E persistence/retrieval workflow, and L4 full 28-file regression + repository integrity — passed cleanly. Phase 1 real-world Marathi OCR benchmark remains **OPEN / BLOCKED** independently; no production OCR engine selected.)*\
 **Date:** 2026-12-13
 
 ---

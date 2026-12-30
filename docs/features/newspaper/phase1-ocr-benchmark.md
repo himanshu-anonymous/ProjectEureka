@@ -1,8 +1,8 @@
 # Project EUREKA — Phase 1: Newspaper OCR Feasibility Benchmark (`phase1-ocr-benchmark.md`)
 
-**Branch:** `feature/newspaper-ingestion-ocr` (at `0d576ab`, zero commits/pushes)  
-**Benchmark Harness Package:** `backend/benchmarks/newspaper_ocr/`  
-**Phase Status:** **COMPLETE PARTIAL INVESTIGATION — BLOCKED FOR FINAL ACCURACY EVALUATION** *(Benchmark harness, cropper, subprocess isolation, L1/L2 synthetic verification, **`HINDI / DEVANAGARI LAYOUT BENCHMARK`** Stage A PDF forensics, full-page Tesseract `5.5.0 mar+eng` runs, identical-crop sequential `PaddleOCR mobile` vs `Tesseract 5.4.0 mar+eng & hin+eng` comparisons, AND isolated `PaddleOCR lang="hi"` model-resolution verification are complete; **Level 3 quantitative CER/WER evaluation, authentic Marathi-language broadsheet evaluation, and final OCR engine selection remain BLOCKED** awaiting human-verified reference transcriptions and authentic Marathi samples.)*  
+**Branch:** `feature/newspaper-ingestion-ocr` (at `0d576ab`, zero commits/pushes)\
+**Benchmark Harness Package:** `backend/benchmarks/newspaper_ocr/`\
+**Phase Status:** **COMPLETE PARTIAL INVESTIGATION — BLOCKED FOR FINAL ACCURACY EVALUATION** *(Benchmark harness, cropper, subprocess isolation, L1/L2 synthetic verification, **`HINDI / DEVANAGARI LAYOUT BENCHMARK`** Stage A PDF forensics, full-page Tesseract `5.5.0 mar+eng` runs, identical-crop sequential `PaddleOCR mobile` vs `Tesseract 5.4.0 mar+eng & hin+eng` comparisons, AND isolated `PaddleOCR lang="hi"` model-resolution verification are complete; **Level 3 quantitative CER/WER evaluation, authentic Marathi-language broadsheet evaluation, and final OCR engine selection remain BLOCKED** awaiting human-verified reference transcriptions and authentic Marathi samples.)*\
 **Date:** 2026-12-13 (Corrected & Updated with Identical-Crop `mar+eng` / `hin+eng` vs `PP-OCRv5` Evidence)
 
 ---
@@ -76,7 +76,7 @@ Per Phase 1 governance requirements (`B3`, `B12`), the comparative benchmark req
 ## 5. Installation & Runtime Discovery Findings
 
 1. **PaddlePaddle 3.3.1 + PaddleOCR 3.4.1 CPU PIR/oneDNN Crash (`onednn_instruction.cc:118`):**
-   - **Observed Failure:** Default `PaddleOCR(lang="mr", ocr_version="PP-OCRv5", device="cpu")` failed on inference with:  
+   - **Observed Failure:** Default `PaddleOCR(lang="mr", ocr_version="PP-OCRv5", device="cpu")` failed on inference with:\
      `(Unimplemented) ConvertPirAttribute2RuntimeAttribute not support [pir::ArrayAttribute<pir::DoubleAttribute>] (at ..\paddle\fluid\framework\new_executor\instruction\onednn\onednn_instruction.cc:118)`
    - **Resolution Verified:** Explicitly passing `enable_mkldnn=False` (now the safe CPU default in [paddle_engine.py](file:///c:/Users/ACER%20ASPIRE%205/OneDrive/Desktop/ProjectEureka/backend/benchmarks/newspaper_ocr/engines/paddle_engine.py)) eliminated the crash on both Python `3.11.17` and Python `3.12.15`.
 2. **HuggingFace Xet CAS Proxy TLS Blocker (`hf-xet`):**

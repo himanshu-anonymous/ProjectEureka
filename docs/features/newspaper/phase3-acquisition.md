@@ -1,8 +1,8 @@
 # Project EUREKA — Phase 3: Engine-Neutral Newspaper Acquisition (`phase3-acquisition.md`)
 
-**Branch:** `feature/newspaper-ingestion-ocr` (at `0d576ab`, zero commits/pushes)  
-**Subsystem Location:** [backend/src/eureka/newspaper/](file:///c:/Users/ACER%20ASPIRE%205/OneDrive/Desktop/ProjectEureka/backend/src/eureka/newspaper)  
-**Phase Status:** **COMPLETE** *(Engine-neutral acquisition contracts, security-hardened PDF/ZIP validators, `DirectUploadAdapter`, idempotent `NewspaperAcquisitionService`, orphan cleanup, and all four verification levels — L1 unit/security, L2 PG16 `5433` + storage integration, L3 E2E PDF & ZIP acquisition workflows, and L4 regression/isolation/licensing checks — passed cleanly with `305 passed, 1 skipped, 0 failed` across the full 28-file backend test suite. Phase 1 real-world OCR accuracy benchmark remains independently **COMPLETE PARTIAL INVESTIGATION — BLOCKED FOR FINAL ACCURACY EVALUATION**, and HTTP upload routes remain unexposed pending Phase 0 auth/CORS review.)*  
+**Branch:** `feature/newspaper-ingestion-ocr` (at `0d576ab`, zero commits/pushes)\
+**Subsystem Location:** [backend/src/eureka/newspaper/](file:///c:/Users/ACER%20ASPIRE%205/OneDrive/Desktop/ProjectEureka/backend/src/eureka/newspaper)\
+**Phase Status:** **COMPLETE** *(Engine-neutral acquisition contracts, security-hardened PDF/ZIP validators, `DirectUploadAdapter`, idempotent `NewspaperAcquisitionService`, orphan cleanup, and all four verification levels — L1 unit/security, L2 PG16 `5433` + storage integration, L3 E2E PDF & ZIP acquisition workflows, and L4 regression/isolation/licensing checks — passed cleanly with `305 passed, 1 skipped, 0 failed` across the full 28-file backend test suite. Phase 1 real-world OCR accuracy benchmark remains independently **COMPLETE PARTIAL INVESTIGATION — BLOCKED FOR FINAL ACCURACY EVALUATION**, and HTTP upload routes remain unexposed pending Phase 0 auth/CORS review.)*\
 **Date:** 2026-12-13
 
 ---

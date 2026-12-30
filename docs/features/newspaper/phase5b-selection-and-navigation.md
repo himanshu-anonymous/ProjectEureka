@@ -1,11 +1,11 @@
 # Project EUREKA — Phase 5B: Live Newspaper Selection, Edition Browsing & Dynamic Page Navigation
 
-**Status:** `IMPLEMENTATION COMPLETE — PARTIAL VERIFICATION` *(all unit, mocked integration, live TCP HTTP + `selection.ts` driver, `tsc`, `eslint`, and production `next build` checks pass; interactive click-through browser UI automation and unified production login remain unverified)*  
-**Branch:** `feature/newspaper-ingestion-ocr`  
-**HEAD:** `0d576ab0a798ee76f2dfcdec71c1c239f3fb9efb`  
-**Feature Flag Defaults:** `NEWSPAPER_PIPELINE_ENABLED=false` (backend), `NEWSPAPER_INTEGRATION_ENABLED=false` (proxy), `NEXT_PUBLIC_NEWSPAPER_ENABLED=false` (client bundle)  
-**Migration `007_newspaper_foundation.py` SHA-256:** `e2ff28a80d5adf613a459e0085de73e52c2b2dfa8f857cc90c80d2b8dfc51829` (unchanged)  
-**Date:** 2026-12-20  
+**Status:** `IMPLEMENTATION COMPLETE — PARTIAL VERIFICATION` *(all unit, mocked integration, live TCP HTTP + `selection.ts` driver, `tsc`, `eslint`, and production `next build` checks pass; interactive click-through browser UI automation and unified production login remain unverified)*\
+**Branch:** `feature/newspaper-ingestion-ocr`\
+**HEAD:** `0d576ab0a798ee76f2dfcdec71c1c239f3fb9efb`\
+**Feature Flag Defaults:** `NEWSPAPER_PIPELINE_ENABLED=false` (backend), `NEWSPAPER_INTEGRATION_ENABLED=false` (proxy), `NEXT_PUBLIC_NEWSPAPER_ENABLED=false` (client bundle)\
+**Migration `007_newspaper_foundation.py` SHA-256:** `e2ff28a80d5adf613a459e0085de73e52c2b2dfa8f857cc90c80d2b8dfc51829` (unchanged)\
+**Date:** 2026-12-20\
 
 ---
 

@@ -1,10 +1,10 @@
 # Project EUREKA — Phase 4D.3.1: Backend Correctness, Feature Alignment & Verification Closure
 
-**Status:** `COMPLETE WITHIN APPROVED SCOPE`  
-**Branch:** `feature/newspaper-ingestion-ocr`  
-**HEAD:** `0d576ab0a798ee76f2dfcdec71c1c239f3fb9efb`  
-**Migration `007_newspaper_foundation.py` SHA-256:** `e2ff28a80d5adf613a459e0085de73e52c2b2dfa8f857cc90c80d2b8dfc51829` (preserved byte-exact)  
-**Date:** 2026-12-20  
+**Status:** `COMPLETE WITHIN APPROVED SCOPE`\
+**Branch:** `feature/newspaper-ingestion-ocr`\
+**HEAD:** `0d576ab0a798ee76f2dfcdec71c1c239f3fb9efb`\
+**Migration `007_newspaper_foundation.py` SHA-256:** `e2ff28a80d5adf613a459e0085de73e52c2b2dfa8f857cc90c80d2b8dfc51829` (preserved byte-exact)\
+**Date:** 2026-12-20\
 
 ---
 
