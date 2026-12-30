@@ -12,7 +12,7 @@ def pilot(monkeypatch, tmp_path):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     import newspaper_kaggle as pilot
-    monkeypatch.setattr(pilot, "OUTPUT", tmp_path)
+    pilot.output_directory().mkdir(parents=True)
     return pilot
 
 
@@ -28,9 +28,9 @@ def package(pilot, fault, *, edition=False):
     if edition:
         manifest["page_count"] = len(expected)
     raw = json.dumps(manifest).encode()
-    with ZipFile(pilot.OUTPUT / "eureka45_input.zip", "w") as src:
+    with ZipFile(pilot.output_directory() / "eureka45_input.zip", "w") as src:
         src.writestr("eureka45.json", raw)
-    path = pilot.OUTPUT / "result.zip"
+    path = pilot.output_directory() / "result.zip"
     with ZipFile(path, "w") as out:
         out.writestr("eureka45.json", raw)
         rows = []
@@ -71,7 +71,7 @@ def test_complete_batch(pilot):
 def test_new_edition_result_mapping(pilot):
     archive, sha = package(pilot, None, edition=True)
     keys = {("loksatta", 1), ("loksatta", 4)}
-    results = pilot.read_batch(archive, sha, input_archive=pilot.OUTPUT / "eureka45_input.zip",
+    results = pilot.read_batch(archive, sha, input_archive=pilot.output_directory() / "eureka45_input.zip",
                                expected_pages=keys)
     assert results.keys() == keys
     assert results[("loksatta", 4)][0]["subset_page"] == 2

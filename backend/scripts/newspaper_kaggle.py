@@ -9,9 +9,8 @@ import unicodedata
 import uuid
 from zipfile import ZipFile, ZIP_DEFLATED
 
-from newspaper_local import configure, ROOT, ISSUES
+from newspaper_local import configure, ISSUES, pilot_root
 
-ARCHIVE = ROOT.parent / "EUREKA_DATASET_CATALOG/phase4d2_gpu_verify"
 RESULT_SHA = "a2f2879a875dfbb2c8ca126bb9a5d96ac24a8a76ca5822be2699bc421d2b61bc"
 BUNDLE_SHA = "448fd979911b325902abb072cb7bd0ef343191d1546359a4940bda4607d6a2c6"
 DAY = date(2026, 12, 13)
@@ -20,7 +19,10 @@ EXPECTED = {("lokmat", n) for n in range(1, 13)} | {("loksatta", 10), ("maharash
 NATIVE = ("maharashtratimes", 2)
 REMAINING = {(code, n) for code, (_, _, size) in ISSUES.items()
              for n in range(1, size + 1)} - EXPECTED - {NATIVE}
-OUTPUT = ROOT / "kaggle45"
+
+
+def output_directory():
+    return pilot_root() / "kaggle45"
 
 
 def require(ok, message):
@@ -34,7 +36,8 @@ def digest(data):
 
 def checked_zip(name, expected):
     from io import BytesIO
-    data = (ARCHIVE / name).read_bytes()
+    archive = pilot_root().parent / "EUREKA_DATASET_CATALOG/phase4d2_gpu_verify"
+    data = (archive / name).read_bytes()
     require(digest(data) == expected, f"Unexpected archive checksum for {name}")
     return ZipFile(BytesIO(data))
 
@@ -73,7 +76,7 @@ def read_batch(path, expected_sha, *, input_archive=None, expected_pages=None):
     require(path.stat().st_size <= 128 * 1024**2, "Unexpected result file size")
     data = path.read_bytes()
     require(digest(data) == expected_sha, "Result hash differs from the Kaggle log")
-    with ZipFile(input_archive or OUTPUT / "eureka45_input.zip") as src:
+    with ZipFile(input_archive or output_directory() / "eureka45_input.zip") as src:
         raw = src.read("eureka45.json")
     batch = json.loads(raw)
     if expected_pages is None:
@@ -134,13 +137,14 @@ def inventory(db):
     from sqlalchemy import select, text
     from eureka.newspaper.models import NewspaperEdition, NewspaperPublication, NewspaperPage
     require(db.scalar(text("select current_database()")) == "eureka_newspaper_5e", "Wrong database")
+    assets = (pilot_root() / "assets").resolve()
     pages = {}
     for code, (_, _, size) in ISSUES.items():
         edition = db.scalars(select(NewspaperEdition).join(NewspaperPublication)
                              .where(NewspaperPublication.code == code, NewspaperEdition.publish_date == DAY,
                                     NewspaperEdition.edition_code == REGION)).one()
-        source = (ROOT / "assets" / edition.original_asset_key).resolve()
-        require(source.is_relative_to((ROOT / "assets").resolve())
+        source = (assets / edition.original_asset_key).resolve()
+        require(source.is_relative_to(assets)
                 and digest(source.read_bytes()) == edition.original_sha256, "Source mismatch")
         rows = db.scalars(select(NewspaperPage).where(NewspaperPage.edition_id == edition.id)
                           .order_by(NewspaperPage.page_number).with_for_update(nowait=True)).all()
@@ -235,11 +239,13 @@ subprocess.run([sys.executable, '-I', str(root / 'run_gpu.py'), expected], check
                 metadata=dict(kernelspec=dict(display_name="Python 3", language="python", name="python3")))
 
 
-def build_package(sources, *, selections=None, output=OUTPUT, publish_date=DAY, edition_code=REGION):
+def build_package(sources, *, selections=None, output=None, publish_date=DAY, edition_code=REGION):
     from contextlib import closing
     from io import BytesIO
     import pypdfium2 as pdfium
 
+    if output is None:
+        output = output_directory()
     files = gpu_bundle_files()
     issues = []
     if selections is None:
@@ -326,11 +332,14 @@ def write_package(files, issues, schema, output, publish_date, edition_code):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["check", "import", "package", "check45", "import45"])
-    parser.add_argument("--archive", type=Path, default=OUTPUT / "eureka45_results.zip")
+    parser.add_argument("--archive", type=Path)
     parser.add_argument("--sha256", help="Result hash printed by the private Kaggle job")
     args = parser.parse_args()
     action = args.action
-    batch = read_batch(args.archive.resolve(), args.sha256) if action.endswith("45") else None
+    batch = None
+    if action.endswith("45"):
+        archive = args.archive or output_directory() / "eureka45_results.zip"
+        batch = read_batch(archive.resolve(), args.sha256)
     configure()
     from eureka.core.database import sync_db_context
     results = read_results()

@@ -7,7 +7,6 @@ import time
 import zipfile
 
 BACKEND = Path(__file__).resolve().parents[1]
-ROOT = Path(os.environ["LOCALAPPDATA"]) / "EurekaNewspaper5E"
 URL = "http://127.0.0.1:8535"
 ISSUES = {
     "lokmat": ("Lokmat", "Lokmat_Mumbai 13-12.pdf", 12),
@@ -16,17 +15,26 @@ ISSUES = {
 }
 
 
+def pilot_root():
+    """Resolve the private Windows pilot directory only for local operations."""
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if not local_app_data:
+        raise RuntimeError("The local newspaper pilot requires LOCALAPPDATA.")
+    return Path(local_app_data) / "EurekaNewspaper5E"
+
+
 def configure():
-    password = (ROOT / "db.key").read_text().strip()
+    root = pilot_root()
+    password = (root / "db.key").read_text().strip()
     assert len(password) == 64 and password.isalnum()
     os.environ.update(
         DATABASE_URL=f"postgresql://postgres:{password}@127.0.0.1:55435/eureka_newspaper_5e",
-        NEWSPAPER_STORAGE_ROOT=str(ROOT / "assets"),
+        NEWSPAPER_STORAGE_ROOT=str(root / "assets"),
         NEWSPAPER_PIPELINE_ENABLED="true", NEWSPAPER_SFTP_ENABLED="false",
         NEWSPAPER_RENDER_DPI="150", ENVIRONMENT="development",
         JWT_SECRET_KEY=hashlib.sha256(("api"+password).encode()).hexdigest(),
     )
-    sys.path[:0] = [str(BACKEND / "src"), str(ROOT / "py311")]
+    sys.path[:0] = [str(BACKEND / "src"), str(root / "py311")]
     os.chdir(BACKEND)
 
 
@@ -199,7 +207,7 @@ def main(action):
     elif action == "sftp":
         pull_loksatta()
     elif action == "sftp-test":
-        pull_loksatta(ROOT / "phase6-test" / "loksatta-phase6-test.pdf")
+        pull_loksatta(pilot_root() / "phase6-test" / "loksatta-phase6-test.pdf")
     elif action in ISSUES:
         name, filename, data = issue(action)
         with client() as api:

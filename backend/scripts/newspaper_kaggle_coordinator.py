@@ -10,10 +10,9 @@ import time
 import uuid
 from zipfile import ZipFile
 
-from newspaper_local import ROOT
+from newspaper_local import pilot_root
 from newspaper_kaggle import build_package, build_image_package, digest, import_verified, read_batch, require
 
-SPOOL = ROOT / "remote-ocr"
 MAX_BATCH_PAGES = 45
 POLL_SECONDS = 20
 RETRY_SECONDS = 300
@@ -32,7 +31,7 @@ class KaggleCLI:
         self.executable = shutil.which("kaggle")
         require(self.executable, "Install the official Kaggle CLI")
         self.env = dict(os.environ)
-        self.env["KAGGLE_CONFIG_DIR"] = str(ROOT / "kaggle-auth")
+        self.env["KAGGLE_CONFIG_DIR"] = str(pilot_root() / "kaggle-auth")
         self.env["PYTHONIOENCODING"] = "utf-8"
         self.env["PYTHONUTF8"] = "1"
 
@@ -114,7 +113,8 @@ def pending_edition(excluded_editions=()):
 def prepare_batch(spec, owner):
     from eureka.newspaper.storage import LocalNewspaperStorage
     key = digest(json.dumps(spec, sort_keys=True).encode())[:28]
-    folder = SPOOL / key
+    root = pilot_root()
+    folder = root / "remote-ocr" / key
     folder.mkdir(parents=True, exist_ok=True)
     state_path = folder / "state.json"
     if state_path.exists():
@@ -123,10 +123,11 @@ def prepare_batch(spec, owner):
     notebook = folder / "notebook"
     dataset.mkdir(exist_ok=True)
     notebook.mkdir(exist_ok=True)
-    storage = LocalNewspaperStorage(ROOT / "assets")
+    assets = (root / "assets").resolve()
+    storage = LocalNewspaperStorage(assets)
     original = storage.read_bytes(spec["source_key"], expected_sha256=spec["source_sha256"])
-    source = (ROOT / "assets" / spec["source_key"]).resolve()
-    require(source.is_relative_to((ROOT / "assets").resolve()), "Invalid source path")
+    source = (assets / spec["source_key"]).resolve()
+    require(source.is_relative_to(assets), "Invalid source path")
     require(digest(original) == digest(source.read_bytes()), "Source changed during packaging")
     numbers = [p["physical_page"] for p in spec["pages"]]
     code = spec["publication"]
@@ -297,9 +298,10 @@ def advance(cli, folder, state):
 
 
 def tick(cli, max_active=1):
-    SPOOL.mkdir(parents=True, exist_ok=True)
+    spool = pilot_root() / "remote-ocr"
+    spool.mkdir(parents=True, exist_ok=True)
     active = []
-    for path in sorted(SPOOL.glob("*/state.json")):
+    for path in sorted(spool.glob("*/state.json")):
         state = json.loads(path.read_bytes())
         if state["stage"] in {"imported", "failed"}:
             continue
