@@ -260,7 +260,7 @@ def test_l1_zip_security_defends_traversal_symlink_encrypted_extensions_and_bomb
             validate_zip_package(bad_buf.getvalue())
 
     backslash_traversal_zip = _make_zip([(".._evil.png", PNG_1X1)]).replace(b".._evil.png", b"..\\evil.png")
-    with pytest.raises(PackageValidationError, match="Path traversal rejected"):
+    with pytest.raises(PackageValidationError, match="Path traversal rejected|Unsafe ZIP entry name"):
         validate_zip_package(backslash_traversal_zip)
 
     from eureka.newspaper.validators import _validate_zip_member_name

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import errno
 import io
-import os
+import secrets
 import threading
 import uuid
 import zipfile
@@ -75,11 +75,7 @@ from eureka.newspaper.storage import (
 from eureka.newspaper.tasks import validate_worker_startup_configuration
 from eureka.newspaper.validators import PackageValidationError, validate_zip_package
 
-PG_PORT = os.environ.get("EUREKA_TEST_PG_PORT", "5433")
-PG_URL = os.environ.get(
-    "EUREKA_TEST_DB_URL",
-    f"postgresql+psycopg2://eureka_user:eureka_p4d3_pass@127.0.0.1:{PG_PORT}/eureka_migration_disposable",
-)
+from test_newspaper_phase4d2_reliability import pg16_engine
 MINIMAL_PNG = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
     b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
@@ -259,7 +255,7 @@ def test_l1_authorization_matrix_and_synthetic_principals():
     ],
 )
 def test_l1_worker_configuration_matrix(kwargs, expected_canon, expected_err_code):
-    cfg = Settings(**kwargs)
+    cfg = Settings(JWT_SECRET_KEY=secrets.token_hex(32), **kwargs)
     if expected_err_code is not None:
         with pytest.raises(NonRetryableOCRError) as exc_info:
             validate_worker_startup_configuration(cfg)
@@ -417,9 +413,8 @@ def test_l1_storage_safeguards_enospc_magic_and_capacity(tmp_path: Path):
 # Workstream G — Targeted Failure, Recovery & Live PG16/Redis Smoke
 # ---------------------------------------------------------------------------
 
-def test_l2_pg16_crash_after_render_retry_and_stale_worker(tmp_path: Path):
-    engine = create_engine(PG_URL, pool_pre_ping=True, connect_args={"connect_timeout": 5, "options": "-c lock_timeout=10000"})
-    SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+def test_l2_pg16_crash_after_render_retry_and_stale_worker(pg16_engine, tmp_path: Path):
+    SessionLocal = sessionmaker(bind=pg16_engine, expire_on_commit=False)
     storage = LocalNewspaperStorage(tmp_path / "pg_store")
     cfg = Settings(
         NEWSPAPER_PIPELINE_ENABLED=True,
@@ -551,10 +546,9 @@ def test_l2_pg16_crash_after_render_retry_and_stale_worker(tmp_path: Path):
             clean.execute(text("DELETE FROM newspaper_editions WHERE publication_id IN (SELECT id FROM newspaper_publications WHERE code = :c)"), {"c": tag})
             clean.execute(text("DELETE FROM newspaper_publications WHERE code = :c"), {"c": tag})
             clean.commit()
-        engine.dispose()
 
 
-def test_l3_live_redis_celery_non_eager_mock_roundtrip(tmp_path: Path):
+def test_l3_live_redis_celery_non_eager_mock_roundtrip(pg16_engine, tmp_path: Path):
     """Verify isolated Redis (6389) + non-eager Newspaper outbox publish & mock-engine execution."""
     import redis
 
@@ -565,8 +559,7 @@ def test_l3_live_redis_celery_non_eager_mock_roundtrip(tmp_path: Path):
         pytest.skip("Isolated Redis on port 6389 not available")
 
     r.flushdb()
-    engine = create_engine(PG_URL, pool_pre_ping=True, connect_args={"connect_timeout": 5})
-    SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+    SessionLocal = sessionmaker(bind=pg16_engine, expire_on_commit=False)
     storage = LocalNewspaperStorage(tmp_path / "l3_store")
     cfg = Settings(
         NEWSPAPER_PIPELINE_ENABLED=True,
@@ -628,4 +621,3 @@ def test_l3_live_redis_celery_non_eager_mock_roundtrip(tmp_path: Path):
             clean.execute(text("DELETE FROM newspaper_editions WHERE publication_id IN (SELECT id FROM newspaper_publications WHERE code = :c)"), {"c": tag})
             clean.execute(text("DELETE FROM newspaper_publications WHERE code = :c"), {"c": tag})
             clean.commit()
-        engine.dispose()

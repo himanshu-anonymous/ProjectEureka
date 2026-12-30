@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import json
 import os
+import secrets
 import time
 import uuid
 from datetime import date, datetime, timezone
@@ -70,7 +71,7 @@ from eureka.newspaper.repositories import (
 from eureka.newspaper.storage import build_original_asset_key, build_page_image_key
 
 RAW_TEST_URL = os.getenv("EUREKA_TEST_DB_URL")
-TEST_SIGNING_KEY = "a1b2c3d4e5f67890123456789abcdef0a1b2c3d4e5f67890123456789abcdef0"
+TEST_SIGNING_KEY = secrets.token_hex(32)
 
 
 @pytest.fixture(autouse=True)

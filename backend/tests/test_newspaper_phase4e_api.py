@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import event, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
@@ -46,10 +46,7 @@ from eureka.newspaper.models import NewspaperEdition, NewspaperPage, NewspaperPu
 from eureka.newspaper.storage import LocalNewspaperStorage, build_page_image_key, compute_sha256_bytes
 from eureka.newspaper.validators import PackageValidationError, validate_zip_package
 
-PG_URL = os.environ.get(
-    "EUREKA_TEST_DB_URL",
-    "postgresql+psycopg2://eureka_user:eureka_p4e_pass@127.0.0.1:5433/eureka_migration_disposable",
-)
+from test_newspaper_phase4d2_reliability import pg16_engine
 IST_TZ = ZoneInfo("Asia/Kolkata")
 
 
@@ -190,15 +187,14 @@ def test_l1_feature_disabled_main_app_excludes_newspaper_routes():
 # L2/L3 — Workflows 1–6 over Real Registered FastAPI HTTP + PG16 `5433`
 # ---------------------------------------------------------------------------
 
-def test_l2_l3_http_full_workflows_auth_search_image_upload_retry(tmp_path: Path):
-    engine = create_engine(PG_URL, pool_pre_ping=True, connect_args={"connect_timeout": 5})
+def test_l2_l3_http_full_workflows_auth_search_image_upload_retry(pg16_engine, tmp_path: Path):
     executed_sql: list[str] = []
 
-    @event.listens_for(engine, "before_cursor_execute")
+    @event.listens_for(pg16_engine, "before_cursor_execute")
     def _record_sql(_conn, _cursor, statement, _params, _ctx, _many):
         executed_sql.append(statement)
 
-    SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+    SessionLocal = sessionmaker(bind=pg16_engine, expire_on_commit=False)
     store_root = tmp_path / "http_store"
     store = LocalNewspaperStorage(store_root)
     cfg = Settings(
@@ -436,6 +432,7 @@ def test_l2_l3_http_full_workflows_auth_search_image_upload_retry(tmp_path: Path
             assert r_to2.status_code == 503 and r_to2.json()["error_code"] == "SEARCH_TIMEOUT"
         assert client.get("/api/v1/newspaper/publications", headers=adm_hdr).status_code == 200
     finally:
+        event.remove(pg16_engine, "before_cursor_execute", _record_sql)
         with SessionLocal() as s:
             for eid in created_ed_ids:
                 s.execute(text("DELETE FROM newspaper_editions WHERE id = :id"), {"id": eid})
@@ -443,4 +440,3 @@ def test_l2_l3_http_full_workflows_auth_search_image_upload_retry(tmp_path: Path
                 if pc not in preexisting_pubs:
                     s.execute(text("DELETE FROM newspaper_publications WHERE code = :c"), {"c": pc})
             s.commit()
-        engine.dispose()

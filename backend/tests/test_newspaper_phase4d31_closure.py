@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import os
 import struct
+import time
 import uuid
 import zipfile
 from datetime import date, timedelta
@@ -60,10 +61,7 @@ from eureka.newspaper.storage import (
 )
 from eureka.newspaper.validators import PackageValidationError, validate_zip_package
 
-PG_URL = os.environ.get(
-    "EUREKA_TEST_DB_URL",
-    "postgresql+psycopg2://eureka_user:eureka_p4d31_pass@127.0.0.1:5433/eureka_migration_disposable",
-)
+from test_newspaper_phase4d2_reliability import pg16_engine
 
 MINIMAL_PNG_1X1 = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
@@ -299,7 +297,11 @@ def test_l2_all_user_scenarios_end_to_end(tmp_path):
         sftp_pdf = _make_pdf_bytes(2, tag=b"sftp-parity")
         sftp_dir = tmp_path / "sftp_drop"
         sftp_dir.mkdir(parents=True, exist_ok=True)
-        (sftp_dir / "loksatta__pune-city__2026-12-14.pdf").write_bytes(sftp_pdf)
+        delivery = sftp_dir / "loksatta__pune-city__2026-12-14.pdf"
+        delivery.write_bytes(sftp_pdf)
+        # A completed delivery must predate the poll even on coarse filesystem clocks.
+        delivered_at = time.time() - 60
+        os.utime(delivery, (delivered_at, delivered_at))
         from eureka.newspaper.sftp_adapter import compute_host_key_sha256_fingerprint
         hk = b"eureka-simulated-sftp-host-key-ed25519-v1"
         sftp_cfg = SFTPConnectionConfig(
@@ -347,9 +349,8 @@ def test_l2_all_user_scenarios_end_to_end(tmp_path):
 # Workstream F — Exact 15+30 Two-Stage Search Pagination & District Scope (PG16)
 # ---------------------------------------------------------------------------
 
-def test_l2_pg16_exact_first_pagination_15_exact_30_fuzzy_and_district_scope():
-    engine = create_engine(PG_URL, pool_pre_ping=True, connect_args={"connect_timeout": 5})
-    SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+def test_l2_pg16_exact_first_pagination_15_exact_30_fuzzy_and_district_scope(pg16_engine):
+    SessionLocal = sessionmaker(bind=pg16_engine, expire_on_commit=False)
     tag = f"p4d31pg-{uuid.uuid4().hex[:8]}"
     cfg = Settings(NEWSPAPER_PIPELINE_ENABLED=True, NEWSPAPER_STORAGE_ROOT="unused")
     svc = NewspaperReadService(settings=cfg)
@@ -450,4 +451,3 @@ def test_l2_pg16_exact_first_pagination_15_exact_30_fuzzy_and_district_scope():
             clean.execute(text("DELETE FROM newspaper_editions WHERE publication_id IN (SELECT id FROM newspaper_publications WHERE code = :c)"), {"c": tag})
             clean.execute(text("DELETE FROM newspaper_publications WHERE code = :c"), {"c": tag})
             clean.commit()
-        engine.dispose()
