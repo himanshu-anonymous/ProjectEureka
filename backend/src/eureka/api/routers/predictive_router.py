@@ -26,7 +26,7 @@ from eureka.core.reference_data import (
     REVENUE_DIVISIONS,
 )
 from eureka.models.enums import UserRole
-from eureka.models.orm import CanonicalEvent, FactCheckTicket, PillarScoreSnapshot
+from eureka.models.orm import DEMO_ORIGIN, CanonicalEvent, FactCheckTicket, PillarScoreSnapshot
 from eureka.processor.onnx_runtime import infer_stgnn_onnx_task
 from eureka.processor.stgnn_dataset import build_static_district_edge_index
 
@@ -56,7 +56,7 @@ def get_db() -> Generator[Optional[Session], None, None]:
         ctx = sync_db_context()
         session = ctx.__enter__()
     except Exception as exc:
-        logger.warning("STGNN endpoint could not open DB session; proceeding with zero-state telemetry: %s", exc)
+        logger.warning("STGNN endpoint could not open DB session; forecast will be unavailable: %s", exc)
         yield None
         return
 
@@ -164,6 +164,7 @@ def build_latest_stgnn_inputs(
             .where(
                 FactCheckTicket.event_timestamp >= cutoff,
                 FactCheckTicket.event_timestamp <= query_end,
+                FactCheckTicket.origin.is_distinct_from(DEMO_ORIGIN),
             )
         ).all()
         for code, ts, is_rumor, refuted_at in tickets:
@@ -249,8 +250,24 @@ def get_stgnn_forecast(
     """Run live 36-district STGNN ONNX inference on ml_inference and scope output by RBAC."""
     scoped_codes = _resolve_scoped_districts(user, district_code)
     scoped_set = set(scoped_codes)
+    # A neighbour outside the officer's whole area is not named, even when one district was asked for.
+    area = set(_resolve_scoped_districts(user, None))
 
     features, edge_index, edge_weight = build_latest_stgnn_inputs(db)
+    if db is None or not features.any():
+        return {
+            "status": "unavailable",
+            "forecast_timestamp": datetime.now(timezone.utc).isoformat(),
+            "forecast_horizon_hours": 6,
+            "total_districts_monitored": 0,
+            "provenance": "unavailable",
+            "source_status": "unavailable",
+            "message": "No forecast: the database is unavailable." if db is None else "No forecast: there is no recent data to forecast from.",
+            "attention_weights": [],
+            "dgipr_5_zone_summary": {},
+            "top_critical_districts": [],
+            "district_risk_matrix": [],
+        }
 
     settings = get_settings()
     timeout_s = float(getattr(settings, "STGNN_INFERENCE_TIMEOUT_SECONDS", 15.0) or 15.0)
@@ -298,7 +315,7 @@ def get_stgnn_forecast(
             "forecasted_volume_6h": max(0.0, round(float(row.get("forecasted_volume_6h", 0.0)), 1)),
             "forecasted_rumors_6h": max(0.0, round(float(row.get("forecasted_rumors_6h", 0.0)), 1)),
             "spread_velocity": _spread_velocity(score),
-            "predicted_contagion_districts": _NEIGHBOR_ADJACENCY.get(code, [])[:3],
+            "predicted_contagion_districts": [n for n in _NEIGHBOR_ADJACENCY.get(code, []) if n in area][:3],
         }
         scoped_matrix.append(item)
 

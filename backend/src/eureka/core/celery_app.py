@@ -2,6 +2,7 @@
 
 import os
 from celery import Celery
+from celery.schedules import crontab
 from kombu import Exchange, Queue
 
 from eureka.core.config import get_settings
@@ -43,6 +44,9 @@ celery_app = Celery(
         "eureka.ingestion.fact_checks",
         "eureka.ingestion.whisper_stt",
         "eureka.alerts.rules_engine",
+        "eureka.alerts.delivery",
+        "eureka.departments.tasks",
+        "eureka.briefs.tasks",
     ],
 )
 
@@ -92,6 +96,9 @@ celery_app.conf.task_routes = {
     "eureka.scoring.scoring_tasks.*": {"queue": "processor", "routing_key": "processor"},
     "eureka.tasks.scoring_tasks.*": {"queue": "processor", "routing_key": "processor"},
     "eureka.alerts.rules_engine.*": {"queue": "processor", "routing_key": "processor"},
+    "eureka.alerts.delivery.*": {"queue": "default", "routing_key": "default"},
+    "eureka.departments.tasks.*": {"queue": "default", "routing_key": "default"},
+    "eureka.briefs.tasks.*": {"queue": "default", "routing_key": "default"},
     "eureka.conclusion.outbox_worker.*": {"queue": "outbox", "routing_key": "outbox"},
     "eureka.tasks.outbox_tasks.*": {"queue": "outbox", "routing_key": "outbox"},
     "eureka.workers.extraction_tasks.*": {"queue": "processor", "routing_key": "processor"},
@@ -161,4 +168,20 @@ if settings.FACT_CHECK_POLL_INTERVAL_SECONDS:
         "task": "eureka.ingestion.fact_checks.poll_fact_checks_task",
         "schedule": float(settings.FACT_CHECK_POLL_INTERVAL_SECONDS),
         "options": {"queue": "quad_ingestion", "expires": settings.FACT_CHECK_POLL_INTERVAL_SECONDS},
+    }
+
+if settings.DEPARTMENT_TAGS_ENABLED:
+    celery_app.conf.beat_schedule["tag-story-departments"] = {
+        "task": "eureka.departments.tasks.tag_new_stories_task", "schedule": 300.0, "options": {"queue": "default", "expires": 300},
+    }
+
+if settings.ALERT_EMAIL_ENABLED:
+    celery_app.conf.beat_schedule["email-new-alerts"] = {
+        "task": "eureka.alerts.delivery.send_alert_emails_task", "schedule": 60.0, "options": {"queue": "default", "expires": 60},
+    }
+
+if settings.DEPARTMENT_BRIEFS_ENABLED:
+    # 07:00 Indian time
+    celery_app.conf.beat_schedule["draft-department-briefs"] = {
+        "task": "eureka.briefs.tasks.draft_due_briefs_task", "schedule": crontab(hour=1, minute=30), "options": {"queue": "default", "expires": 3600},
     }

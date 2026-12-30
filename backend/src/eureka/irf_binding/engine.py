@@ -14,13 +14,16 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from eureka.core.config import get_settings
 from eureka.core.exceptions import DataValidationError
 from eureka.core.reference_data import (
+    DEPARTMENT_CODES_EN,
     DISTRICTS,
     DISTRICT_ALIASES,
     VALID_DISTRICT_CODES,
     validate_district_code,
 )
+from eureka.departments.tagger import tag_story
 from eureka.ingestion.district_tagger import extract_district_codes_from_text
 from eureka.models.entities import (
     BindingDecision,
@@ -175,7 +178,7 @@ class TextNormalizer:
             except Exception:
                 pass
 
-        # Extract canonical district and department entities
+        # Extract canonical district entities
         entities: Dict[str, Any] = {}
         canonical_code, canonical_name = resolve_canonical_district(
             raw_metadata=raw_metadata,
@@ -185,11 +188,6 @@ class TextNormalizer:
         if canonical_code:
             entities["district_code"] = canonical_code
             entities["district"] = canonical_name
-
-        for dept in ["Health", "Home", "Revenue", "Agriculture", "Relief", "Disaster Management"]:
-            if dept.lower() in clean.lower():
-                entities["department"] = dept
-                break
 
         # Indic multilingual normalization & translation enrichment
         try:
@@ -204,8 +202,6 @@ class TextNormalizer:
                     if norm_code:
                         entities["district_code"] = norm_code
                         entities["district"] = _CANONICAL_NAME_BY_CODE[norm_code]
-                if indic_norm.get("extracted_department"):
-                    entities["department"] = indic_norm.get("extracted_department")
         except Exception:
             pass
 
@@ -331,6 +327,8 @@ class SemIfOpenJevBindingEngine:
                 reasoning="No preceding candidate events; instantiated new CanonicalEvent",
             )
 
+            tags = tag_story(normalized_record.title, normalized_record.cleaned_text) if get_settings().DEPARTMENT_TAGS_ENABLED else []
+            department_code = tags[0][0] if tags else None
             canonical = CanonicalEvent(
                 id=uuid.uuid4(),
                 title=normalized_record.title,
@@ -338,8 +336,8 @@ class SemIfOpenJevBindingEngine:
                 primary_language=normalized_record.detected_language,
                 district_code=resolved_district_code,
                 district_name=resolved_district_name,
-                department_code=(normalized_record.entities or {}).get("department", "GENERAL"),
-                department_name=(normalized_record.entities or {}).get("department", "General Administration"),
+                department_code=department_code,
+                department_name=DEPARTMENT_CODES_EN.get(department_code),
                 status=CanonicalEventStatus.PENDING_REVIEW,
                 verification_status=VerificationStatus.UNVERIFIED,
                 first_detected_at=normalized_record.normalized_timestamp,

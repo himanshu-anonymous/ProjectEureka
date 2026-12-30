@@ -35,7 +35,7 @@ from eureka.core.division_scope import (
 from eureka.core.exceptions import DataValidationError
 from eureka.core.reference_data import BORDERS, DISTRICTS, DISTRICT_ALIASES, VALID_DISTRICT_CODES, validate_district_code
 from eureka.models.enums import UserRole
-from eureka.models.orm import CanonicalEvent, FactCheckTicket
+from eureka.models.orm import DEMO_ORIGIN, CanonicalEvent, FactCheckTicket
 
 
 
@@ -600,6 +600,7 @@ def tool_active_rumors(principal: CopilotPrincipal, args: ActiveRumorsArgs) -> D
                 .where(
                     CanonicalEvent.district_code.in_(allowed_codes),
                     FactCheckTicket.is_rumor.is_(True),
+                    FactCheckTicket.origin.is_distinct_from(DEMO_ORIGIN),
                     FactCheckTicket.refuted_at.is_(None),
                     FactCheckTicket.status.in_(("OPEN", "IN_PROGRESS", "open", "in_progress", "pending_review")),
                 )

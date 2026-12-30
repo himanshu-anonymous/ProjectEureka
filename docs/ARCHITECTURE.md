@@ -34,8 +34,8 @@ Each part on a sheet carries a coloured dot:
 | 04 | [News collection](#04-news-collection) | Live |
 | 05 | [Official releases](#05-official-releases) | Live |
 | 06 | [District and tone tags](#06-district-and-tone-tags) | Live |
-| 07 | [District score](#07-district-score) | Ready, not used yet |
-| 08 | [Alerts and rumours](#08-alerts-and-rumours) | Sample data |
+| 07 | [District score](#07-district-score) | Live, partial and statewide only |
+| 08 | [Alerts and rumours](#08-alerts-and-rumours) | Live. Kept alerts are ready, not used yet |
 | 09 | [Nirdeshak copilot](#09-nirdeshak-copilot) | Live |
 | 10 | [Evidence search](#10-evidence-search) | Live |
 | 11 | [Verification desk](#11-verification-desk) | Ready, not used yet |
@@ -45,6 +45,7 @@ Each part on a sheet carries a coloured dot:
 | 15 | [Main dashboard](#15-main-dashboard) | Live |
 | 16 | [Sign-in and access](#16-sign-in-and-access) | Live |
 | 17 | [Backup and release](#17-backup-and-release) | Live |
+| 18 | [Department insight](#18-department-insight) | Ready, not used yet |
 
 **Reference**
 
@@ -296,15 +297,19 @@ Finds sudden bad news and rumours that are close to their 90-minute limit.
 
 | Rule | High | Critical |
 |---|---|---|
-| Share of negative stories in 24 hours, with at least 2 stories | 60% | 75% |
+| Share of negative stories in 24 hours, with at least 5 stories | 60% | 75% |
 | A rumour is still open | after 70 minutes | after 90 minutes |
 
-- A story counts as negative when its label is negative or its score is −0.35 or lower.
-- The rules run every 5 minutes and only read. They never touch the large `media_events` table.
+- Only collected news counts, and a story is negative by the same rule as on the screens: a negative tag with a strength of at least 0.5.
+- The rules run every 5 minutes. They never touch the large `media_events` table.
+- With `ALERT_STORE_ENABLED`, each problem is kept once in `stored_alerts` until it ends, and shown on the Notifications page to officers of that area.
+  A rumour alert closes when the rumour is answered. A negative-news alert closes after it has been absent for 30 minutes. An officer's reads are in `alert_reads`.
+- With `ALERT_EMAIL_ENABLED`, critical alerts are also sent by email, one message per recipient and run. Recipients are listed by the administrator and get only their
+  own districts. A message whose fate is unknown is never sent twice.
 - Rumour tickets go from `OPEN` to `IN_PROGRESS`, then to `REFUTED` or `DISMISSED`. Each step is written to `human_review_actions`.
 - Hermes (`hermes/`) can draft a reply for a district collector. It may draft, translate and copy to the graph. It may not sign off: a person must do that.
 - The 327 tickets from 8 December are sample data: 14 claims, all created within 20 seconds by a seed script. They are marked `origin = demo`.
-  Scores and alerts leave them out. Copilot rumour answers and the crisis pages still show them.
+  Scores, alerts and copilot answers leave them out. The crisis pages show them only when there is no real rumour, with a Sample label.
 
 **Where real rumours come from** (`api/routers/rumour_router.py`). Officers report them on the page `/rumours`, in English or Marathi.
 
@@ -530,7 +535,7 @@ There are two separate paths:
 | `GET /api/v1/predictive/stgnn` | Runs the model in `ml_worker`, up to 15 seconds | Not usable, see below |
 
 The model was trained on 40 daily snapshots of prepared data. That is far too little and not real history, so its results must not be shown as a prediction.
-The second path has two known faults: it says "live" even when all inputs are empty, and it can name neighbouring districts outside the officer's area.
+The second path says that no forecast is available when the database or its inputs are missing, and names no districts outside the officer's area.
 
 **To make it work:** several weeks of real scores for all districts, training, a test on later weeks, and approval.
 The steps are in `docs/evaluation-and-forecast-protocol.md`.
@@ -702,6 +707,24 @@ newer database. If a later change alters existing data, the saved database copy 
 
 ---
 
+### 18 Department insight
+
+Which department the press writes about, a brief for each one, and the tone before and after an announcement. All of it is switched off until it is approved.
+
+**Department tags** (`departments/`). Fixed word lists in English, Marathi and Hindi find the 21 departments and known schemes in each story. General words need
+a second signal. A story can have several departments, or none, which is stored as `UNKNOWN` and never replaced by a default.
+
+> **Not accurate enough yet.** On 123 headlines kept aside from tuning, 81% of the given tags were right (target 85%) and 50% of the departments were found (target 60%).
+> A language model made the labels and called 35 of them doubtful, so an officer has to check them first. Until then the tags stay off, and the briefs with them.
+
+**Briefs** (`briefs/`). Drafted at 07:00 for the day before, and on Mondays for the week before. Sentences are templates filled with counts, without a language model, and each
+number opens its stories. There is no brief when over 20% of the stories are untagged. Only a state administrator reads, approves or rejects one. Only an approved brief can be copied or printed.
+
+**Before and after** (`insights/tracking.py`). Compares the same number of whole days before and after an announcement, without the day itself. "Better" or "worse" needs a change of
+10 points, 5 toned stories on each side and a Fisher exact test below 0.05. The page never says that the announcement caused the change. Announcements are listed for 120 days.
+
+Officers below state level see verified news only, so these pages stay almost empty for them until stories are verified.
+
 ## Reference
 
 ### Data model
@@ -834,7 +857,9 @@ two workers never take the same one. It then merges them into Neo4j, so sending 
 | 008 | Trusted passkeys only |
 | 009 | Stored search column on `canonical_events` |
 | 010 | Verification cases, proofs and officers |
-| 011 | Headline checks. The live database is here |
+| 011 | Headline checks |
+| 012 | Sample mark on rumour tickets, scores without a rumour part. The live database is here |
+| 013 | Department tags, kept alerts, briefs and tracked announcements. Only adds tables |
 
 ### Scheduled jobs and queues
 
@@ -970,7 +995,11 @@ All start with `/api/v1/verification`.
 | `GET /api/v1/auth/webauthn/credentials`, `DELETE /api/v1/auth/webauthn/credentials/{credential_id}` | Own passkeys |
 | `POST /api/v1/auth/token` | Development only, off in production |
 | `GET /health`, `GET /api/v1/health` | No sign-in |
-| `GET /api/v1/ops/pipelines` | State: how fresh each step is |
+| `GET /api/v1/ops/pipelines` | State: how fresh each step and each news feed is |
+| `GET /api/v1/alerts/inbox`, `POST /api/v1/alerts/inbox/{id}/read`, `/read-all` | Own area |
+| `GET /api/v1/departments`, `/{code}` | Own area |
+| `GET`, `POST /api/v1/tracking`, `DELETE /api/v1/tracking/{id}` | Own area |
+| `/api/v1/briefs` and everything below it | State |
 | `GET /api/v1/graph/spatio-temporal` | State |
 | `GET /api/v1/ipcs/status` | State, DIO |
 
@@ -990,7 +1019,10 @@ Settings are read from the server's `.env` file, which is never in Git. Definiti
 | `OUTBOX_BATCH_SIZE`, `OUTBOX_MAX_RETRIES` | 100, 5 | Sending to the graph |
 | `EVIDENCE_INDEX_INTERVAL_SECONDS` | 900 | Refresh of the search index |
 | `ML_CONFIDENCE_THRESHOLD` | 0.55 | Below this, tone goes to human review |
-| `ALERT_NEGATIVE_RATIO_THRESHOLD` | 0.60 | Share of negative news for an alert |
+| `ALERT_NEGATIVE_RATIO_THRESHOLD`, `ALERT_MIN_STORIES` | 0.60, 5 | Share of negative news for an alert, and the fewest stories |
+| `ALERT_STORE_ENABLED` | false | Keeps alerts for the Notifications page |
+| `ALERT_EMAIL_ENABLED`, `ALERT_EMAIL_RECIPIENTS_JSON`, `SMTP_*` | false, empty | Email for critical alerts |
+| `DEPARTMENT_TAGS_ENABLED`, `DEPARTMENT_BRIEFS_ENABLED` | false, false | Department tags and briefs |
 | `COPILOT_ENABLED`, `COPILOT_KILL_SWITCH` | false, false | Turns the copilot on, or stops it at once |
 | `COPILOT_RATE_LIMIT_USER_PER_MIN`, `COPILOT_RATE_LIMIT_GLOBAL_PER_MIN` | 10, 60 | Question limits |
 | `COPILOT_RERANKER_MIN_SCORE` | 0.30 | Lowest score for evidence |
@@ -1077,10 +1109,11 @@ uv run python backend/evals/run_live_questionnaire_eval.py --testclient --json-o
 
 **Data**
 
-- Scores have not been updated since 9 December 2026. The version with partial scores is not released yet.
+- Scores are partial until real rumours are reported, and low until stories are verified.
 - There are no real rumour tickets yet. The reporting page is built (sheet 08) and needs officers who use it and collectors who answer within 90 minutes.
 - The scheduled job scores the whole state only. No job saves a score for each district.
-- Copilot rumour answers and the crisis pages still show the 39 open sample tickets.
+- The crisis pages show the 39 open sample tickets, labelled, until a real rumour is reported.
+- Department tags miss their accuracy target (sheet 18).
 - The forecast has no valid history to learn from, so it stays off.
 - Social media posts, other TV channels, officer names and hoardings outside Mira Bhayandar have no data source. They are labelled Sample.
 - District grievance figures are from June 2025. The state portal does not allow programs to read newer district figures.
@@ -1097,6 +1130,5 @@ uv run python backend/evals/run_live_questionnaire_eval.py --testclient --json-o
 
 - The website is open to the internet through Tailscale Funnel. The API stays on the private Tailscale network. A permanent public address is not decided.
 - There is one server and no standby.
-- The forecast route has the two faults described on sheet 12. It must be repaired before it is used.
 - Some score columns have misleading names (sheet 07).
 - Two copies of the web app exist, and only `frontend/MCC` is current.

@@ -158,13 +158,13 @@ def test_01_clean_upgrade_to_head(alembic_cfg, pg_engine):
     with pg_engine.connect() as conn:
         ver_res = conn.execute(text("SELECT version_num FROM alembic_version;")).fetchall()
         assert len(ver_res) == 1
-        assert ver_res[0][0] == "012_fact_check_feed"
+        assert ver_res[0][0] == "013_press_insight"
 
 
 def test_02_all_40_orm_tables_exist(pg_engine):
-    """Verify that all 45 ORM tables (43 OrmBase + 2 DbBase) exist in PostgreSQL."""
+    """Verify that all 51 ORM tables (49 OrmBase + 2 DbBase) exist in PostgreSQL."""
     expected_tables = set(Base.metadata.tables.keys()) | set(DbBase.metadata.tables.keys())
-    assert len(expected_tables) == 45, f"Expected 45 ORM tables, got {len(expected_tables)}"
+    assert len(expected_tables) == 51, f"Expected 51 ORM tables, got {len(expected_tables)}"
 
     with pg_engine.connect() as conn:
         inspector = sa.inspect(conn)
@@ -260,7 +260,7 @@ def test_t01_stamped_005_mixed_provenance_upgrade_006(alembic_cfg, pg_engine):
 
     with pg_engine.connect() as conn:
         ver = conn.execute(text("SELECT version_num FROM alembic_version;")).scalar()
-        assert ver == "012_fact_check_feed"
+        assert ver == "013_press_insight"
 
         # Check that pre-existing record survived
         cnt = conn.execute(text("SELECT count(*) FROM divisions WHERE division_code = 'DIV-T01';")).scalar()
@@ -570,7 +570,7 @@ def test_t18b_init_databases_idempotent(pg_engine):
 
     with pg_engine.connect() as conn:
         ver = conn.execute(text("SELECT version_num FROM alembic_version;")).scalar()
-        assert ver == "012_fact_check_feed"
+        assert ver == "013_press_insight"
 
         # Check seeded sources
         src_count = conn.execute(text("SELECT count(*) FROM source_registry;")).scalar()

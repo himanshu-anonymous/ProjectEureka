@@ -323,6 +323,14 @@ export const Header: React.FC = () => {
                 ? (language === 'mr' ? 'अधिकारी प्रोफाइल' : 'Officer Profile')
                 : pathname.startsWith('/notifications')
                 ? (language === 'mr' ? 'शासकीय सूचना' : 'Notifications')
+                : pathname.startsWith('/rumours')
+                ? (language === 'mr' ? 'अफवा कळवा' : 'Report a Rumour')
+                : pathname.startsWith('/departments')
+                ? (language === 'mr' ? 'विभागनिहाय बातम्या' : 'Departments')
+                : pathname.startsWith('/briefs')
+                ? (language === 'mr' ? 'विभागीय माध्यम सारांश' : 'Department Briefs')
+                : pathname.startsWith('/tracking')
+                ? (language === 'mr' ? 'घोषणेपूर्वी आणि नंतर' : 'Before and After')
                 : (language === 'mr' ? 'राज्य ऑपरेशन्स' : 'State Operations')}
             </span>
           </Link>

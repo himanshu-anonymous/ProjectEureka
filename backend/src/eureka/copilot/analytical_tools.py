@@ -25,7 +25,8 @@ from eureka.core.database import sync_db_context
 from eureka.core.neo4j_driver import Neo4jGraphService
 from eureka.core.reference_data import BORDERS, DISTRICTS, VALID_DISTRICT_CODES
 from eureka.hermes.feedback_loop import _polarity_value, compute_rebuttal_feedback_loop
-from eureka.models.orm import CanonicalEvent, FactCheckTicket
+from eureka.models.enums import CanonicalEventStatus, UserRole, VerificationStatus
+from eureka.models.orm import DEMO_ORIGIN, CanonicalEvent, FactCheckTicket
 from eureka.processor.onnx_runtime import infer_stgnn_onnx_task
 from eureka.processor.stgnn_dataset import MAHARASHTRA_DISTRICTS
 
@@ -313,6 +314,13 @@ def _baseline_district_metrics_map() -> Dict[str, Dict[str, Any]]:
         return {}
 
 
+def _may_name(event: CanonicalEvent, principal: "CopilotPrincipal") -> bool:
+    """Only state administrators see the headline of a story nobody has verified."""
+    return principal.role == UserRole.DG_STATE_ADMIN or (
+        event.verification_status == VerificationStatus.VERIFIED and event.status == CanonicalEventStatus.APPROVED
+    )
+
+
 def _safe_eval_alerts(session: Any, codes: Sequence[str], lookback_hours: int) -> Dict[str, List[Dict[str, Any]]]:
     t_mod = _t()
     alerts_by_code: Dict[str, List[Dict[str, Any]]] = {c: [] for c in codes}
@@ -321,7 +329,6 @@ def _safe_eval_alerts(session: Any, codes: Sequence[str], lookback_hours: int) -
             session,
             district_codes=list(codes),
             lookback_hours=min(max(lookback_hours, 1), 168),
-            min_events=1,
         )
         for alert in eval_res.get("alerts", []):
             c = t_mod.normalize_district_code(str(alert.get("district_code") or ""))
@@ -747,7 +754,7 @@ def temporal_anomaly_drilldown(
             "negative_count": b["negative_count"],
             "negative_ratio": neg_ratio,
             "mean_sentiment": mean_pol,
-            "top_headline": str(b["events"][0].title) if b["events"] else "",
+            "top_headline": next((str(e.title) for e in b["events"] if _may_name(e, principal)), ""),
         })
 
     ratios = [d["negative_ratio"] for d in daily_series]
@@ -788,7 +795,7 @@ def temporal_anomaly_drilldown(
             "sentiment_score": _polarity_value(ev),
             "detected_at": (_event_timestamp(ev) or datetime.now(timezone.utc)).isoformat(),
         }
-        for ev in negative_events[:8]
+        for ev in [e for e in negative_events if _may_name(e, principal)][:8]
     ]
 
     target_name = _DISTRICT_META.get(target_code, {}).get("name_en", target_code)
@@ -1065,6 +1072,7 @@ def scheme_grievance_matrix(
                     CanonicalEvent.district_code.in_(target_codes),
                     FactCheckTicket.is_rumor.is_(True),
                     FactCheckTicket.refuted_at.is_(None),
+                    FactCheckTicket.origin.is_distinct_from(DEMO_ORIGIN),
                 )
             ).all()
             for tkt, ev in tkt_rows:
@@ -1098,7 +1106,7 @@ def scheme_grievance_matrix(
                 "mean_sentiment": mean_pol,
                 "open_rumor_tickets": open_rumors_by_code[c],
                 "hybrid_hit_count": len(d_hits),
-                "top_snippet": d_hits[0].get("snippet") if d_hits else (evs[0].title if evs else ""),
+                "top_snippet": d_hits[0].get("snippet") if d_hits else next((e.title for e in evs if _may_name(e, principal)), ""),
             })
 
     matrix_rows.sort(key=lambda r: (r["matching_events"] + r["hybrid_hit_count"], r["negative_events"]), reverse=True)
