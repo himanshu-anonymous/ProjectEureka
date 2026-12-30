@@ -52,8 +52,8 @@
 <text x="73" y="220" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">1</text>
 <circle cx="317" cy="208" r="5.5" fill="#6BF2A8"/>
 <text x="93" y="220" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">News feeds</text>
-<text x="64" y="242" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">PIB Mumbai, Hindustan Times, ABP</text>
-<text x="64" y="258" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Majha, eSakal</text>
+<text x="64" y="242" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">One government feed and three news</text>
+<text x="64" y="258" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">outlets</text>
 <rect x="50" y="340" width="282" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
 <path d="M55 356V345H66M316 399H327V388" fill="none" stroke="#9CC3EA"/>
 <circle cx="73" cy="365" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
