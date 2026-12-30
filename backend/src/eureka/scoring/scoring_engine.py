@@ -30,14 +30,19 @@ from sqlalchemy.orm import Session
 
 from eureka.core.exceptions import DataValidationError
 from eureka.core.reference_data import (
+    DISTRICTS,
     EXPECTED_DISTRICT_COUNT,
     validate_district_code,
     validate_district_collection,
     validate_district_id,
     validate_district_payload,
 )
+from eureka.models.enums import VerificationStatus
 from eureka.models.orm import (
+    DEMO_ORIGIN,
+    NOT_NEWS,
     CanonicalEvent,
+    EventSourceLink,
     FactCheckTicket,
     NormalizedRecord,
     PillarScoreSnapshot,
@@ -406,6 +411,12 @@ class CompositeScoringEngine:
             districts = list(csv.DictReader(f))
 
         validate_district_collection(districts, require_complete_state=True)
+        canonical_codes_by_name = {
+            district_name.strip().casefold(): code
+            for code, _division, district_name, _name_mr, former_name in DISTRICTS
+            for district_name in (district_name, former_name)
+            if district_name
+        }
 
         prs_by_district: Dict[str, List[Dict[str, str]]] = defaultdict(list)
         with open(resolved_dir / "press_releases.csv", mode="r", encoding="utf-8-sig") as f:
@@ -435,6 +446,11 @@ class CompositeScoringEngine:
             if not name_en or not division:
                 raise DataValidationError(
                     f"Missing district name or division for district_id={did}."
+                )
+            district_code = canonical_codes_by_name.get(name_en.strip().casefold())
+            if district_code is None:
+                raise DataValidationError(
+                    f"District '{name_en}' (ID {did}) is not present in canonical reference data."
                 )
 
             p_list = prs_by_district.get(did_key, [])
@@ -517,7 +533,7 @@ class CompositeScoringEngine:
 
             results.append({
                 "district_id": did,
-                "district_code": f"MH-{did:02d}",
+                "district_code": district_code,
                 "district": name_en,
                 "division": division,
                 "releases": n_rel,
@@ -560,8 +576,9 @@ class CompositeScoringEngine:
     ) -> PillarScoreSnapshot:
         """Query PostgreSQL window metrics and persist a validated three-pillar PillarScoreSnapshot.
 
+        Without rumour tickets the score is partial: P1 stays empty and P2 and P3 keep their own weights.
         Raises DataValidationError if session is invalid, dialect is unauthorized SQLite,
-        district_code violates the 36-district baseline, or any pillar has missing metrics.
+        district_code violates the 36-district baseline, or P2 or P3 has missing metrics.
         """
         if session is None:
             raise DataValidationError("Active database session is required for window scoring.")
@@ -583,10 +600,12 @@ class CompositeScoringEngine:
         rumor_tot_stmt = select(func.count(FactCheckTicket.id)).where(
             FactCheckTicket.event_timestamp >= window_start,
             FactCheckTicket.is_rumor.is_(True),
+            FactCheckTicket.origin.is_distinct_from(DEMO_ORIGIN),
         )
         rumor_ref_stmt = select(func.count(FactCheckTicket.id)).where(
             FactCheckTicket.event_timestamp >= window_start,
             FactCheckTicket.is_rumor.is_(True),
+            FactCheckTicket.origin.is_distinct_from(DEMO_ORIGIN),
             FactCheckTicket.refuted_within_sla_90m.is_(True),
         )
         if validated_code:
@@ -599,67 +618,57 @@ class CompositeScoringEngine:
 
         total_rumors = session.execute(rumor_tot_stmt).scalar()
         refuted_90m = session.execute(rumor_ref_stmt).scalar()
-        p1 = cls.calculate_response_velocity_sla(refuted_90m, total_rumors)
+        p1 = cls.calculate_response_velocity_sla(refuted_90m, total_rumors) if total_rumors else None
 
-        # P2: Evidence Grounding & Provenance (normalized records / verified canonical events ratio)
-        ev_tot_stmt = select(func.count(CanonicalEvent.id)).where(
-            CanonicalEvent.last_updated_at >= window_start
-        )
-        ev_ver_stmt = select(func.count(CanonicalEvent.id)).where(
-            CanonicalEvent.last_updated_at >= window_start,
-            CanonicalEvent.verification_status == "verified",
-        )
+        # Imported releases, fact-check articles and rumour reports are not observations of officer performance.
+        is_imported = select(EventSourceLink.id).where(
+            EventSourceLink.canonical_event_id == CanonicalEvent.id,
+            EventSourceLink.bound_by.in_(NOT_NEWS),
+        ).exists()
+        sentiment = func.lower(CanonicalEvent.sentiment_label)
+        counts = select(
+            func.count(CanonicalEvent.id),
+            func.count().filter(CanonicalEvent.verification_status == VerificationStatus.VERIFIED.value),
+            func.count().filter(sentiment == "positive"),
+            func.count().filter(sentiment == "negative"),
+            func.count(CanonicalEvent.sentiment_label),
+        ).where(CanonicalEvent.last_updated_at >= window_start, ~is_imported)
         if validated_code:
-            ev_tot_stmt = ev_tot_stmt.where(CanonicalEvent.district_code == validated_code)
-            ev_ver_stmt = ev_ver_stmt.where(CanonicalEvent.district_code == validated_code)
+            counts = counts.where(CanonicalEvent.district_code == validated_code)
 
-        total_events = session.execute(ev_tot_stmt).scalar()
-        verified_events = session.execute(ev_ver_stmt).scalar()
+        total_events, verified_events, pos_count, neg_count, tot_classified = session.execute(counts).one()
         p2 = cls.calculate_evidence_grounding(verified_events, total_events)
-
-        # P3: Public Sentiment & Risk Mitigation (classified CanonicalEvents NSI normalized to [0.0, 1.0])
-        pos_stmt = select(func.count(CanonicalEvent.id)).where(
-            CanonicalEvent.last_updated_at >= window_start,
-            CanonicalEvent.sentiment_label == "Positive",
-        )
-        neg_stmt = select(func.count(CanonicalEvent.id)).where(
-            CanonicalEvent.last_updated_at >= window_start,
-            CanonicalEvent.sentiment_label == "Negative",
-        )
-        tot_stmt = select(func.count(CanonicalEvent.id)).where(
-            CanonicalEvent.last_updated_at >= window_start,
-            CanonicalEvent.sentiment_label.is_not(None),
-        )
-        if validated_code:
-            pos_stmt = pos_stmt.where(CanonicalEvent.district_code == validated_code)
-            neg_stmt = neg_stmt.where(CanonicalEvent.district_code == validated_code)
-            tot_stmt = tot_stmt.where(CanonicalEvent.district_code == validated_code)
-
-        pos_count = session.execute(pos_stmt).scalar()
-        neg_count = session.execute(neg_stmt).scalar()
-        tot_classified = session.execute(tot_stmt).scalar()
         p3, nsi = cls.calculate_sentiment_risk(pos_count, neg_count, tot_classified)
 
-        composite = cls.compute_composite_score(
-            p1, p2, p3, district_code=validated_code
-        )
+        if p1 is None:
+            total = round(
+                (WEIGHT_P2_EVIDENCE_GROUNDING * p2 + WEIGHT_P3_PUBLIC_SENTIMENT_RISK * p3)
+                / (WEIGHT_P2_EVIDENCE_GROUNDING + WEIGHT_P3_PUBLIC_SENTIMENT_RISK),
+                6,
+            )
+            formula = "S = (0.35*P2 + 0.30*P3) / 0.65"
+        else:
+            total = cls.compute_composite_score(p1, p2, p3, district_code=validated_code).total_composite_score
+            formula = "S = 0.35*P1 + 0.35*P2 + 0.30*P3"
 
         # Persist into PillarScoreSnapshot schema (tat_score legacy column zeroed)
         snapshot = PillarScoreSnapshot(
             id=uuid.uuid4(),
             window_start=window_start,
             window_end=now,
-            volume_score=composite.p1_response_velocity_sla,
+            volume_score=p1,
             tat_score=0.0,
-            sentiment_score=composite.p2_evidence_grounding,
-            crisis_sla_score=composite.p3_sentiment_risk,
-            total_composite_score=composite.total_composite_score,
+            sentiment_score=p2,
+            crisis_sla_score=p3,
+            total_composite_score=total,
             calculation_metadata={
-                "formula": "S = 0.35*P1 + 0.35*P2 + 0.30*P3",
+                "formula": formula,
+                "score_status": "partial" if p1 is None else "complete",
+                "missing_pillars": ["p1_response_velocity_sla"] if p1 is None else [],
                 "district_code": validated_code,
-                "p1_response_velocity_sla": composite.p1_response_velocity_sla,
-                "p2_evidence_grounding_provenance": composite.p2_evidence_grounding,
-                "p3_public_sentiment_risk": composite.p3_sentiment_risk,
+                "p1_response_velocity_sla": p1,
+                "p2_evidence_grounding_provenance": p2,
+                "p3_public_sentiment_risk": p3,
                 "total_rumors": total_rumors,
                 "refuted_within_90m": refuted_90m,
                 "total_events": total_events,
@@ -674,11 +683,11 @@ class CompositeScoringEngine:
         session.commit()
 
         logger.info(
-            "Computed Three-Pillar Composite Snapshot %s: %.4f (P1: %.4f, P2: %.4f, P3: %.4f)",
+            "Computed Three-Pillar Composite Snapshot %s: %.4f (P1: %s, P2: %.4f, P3: %.4f)",
             snapshot.id,
-            composite.total_composite_score,
-            composite.p1_response_velocity_sla,
-            composite.p2_evidence_grounding,
-            composite.p3_sentiment_risk,
+            total,
+            "no data" if p1 is None else f"{p1:.4f}",
+            p2,
+            p3,
         )
         return snapshot

@@ -14,6 +14,7 @@ import {
   ShieldCheckIcon,
 } from '@heroicons/react/20/solid';
 import { getDistrictName, getDivisionName } from '@/lib/dataLocalization';
+import { displayValue, noDataLabel } from '@/lib/displayValue';
 import { MetricHoverDetail } from '@/components/shared/MetricHoverDetail';
 import { DistrictViewScope } from './DistrictSearchBar';
 
@@ -73,7 +74,7 @@ export const DistrictTable: React.FC<DistrictTableProps> = ({
         return sortOrder === 'asc' ? aVal - bVal : bVal - aVal;
       }
 
-      return 0;
+      return Number(aVal === null || aVal === undefined) - Number(bVal === null || bVal === undefined);
     });
     return sorted;
   }, [districts, sortColumn, sortOrder]);
@@ -245,13 +246,15 @@ export const DistrictTable: React.FC<DistrictTableProps> = ({
 
               // Semantic color scoring for CPI
               let cpiColorClass = 'text-slate-900';
-              if (d.cpi >= 80) cpiColorClass = 'text-[#20A765] font-bold';
+              if (d.cpi === null) cpiColorClass = 'text-slate-500';
+              else if (d.cpi >= 80) cpiColorClass = 'text-[#20A765] font-bold';
               else if (d.cpi >= 70) cpiColorClass = 'text-[#F2994A] font-bold';
               else cpiColorClass = 'text-[#E94B4B] font-bold';
 
               // Visual dividers when viewing user-requested Top 5 & Low 5
-              const showTopHeader = viewScope === 'topBottom5' && index === 0;
-              const showBottomHeader = viewScope === 'topBottom5' && index === 5;
+              const isTopAndBottom = viewScope === 'topBottom5' && totalItems === 10 && d.rank !== null;
+              const showTopHeader = isTopAndBottom && index === 0;
+              const showBottomHeader = isTopAndBottom && index === 5;
 
               return (
                 <React.Fragment key={d.id}>
@@ -298,7 +301,7 @@ export const DistrictTable: React.FC<DistrictTableProps> = ({
                   >
                     {/* Rank */}
                     <td className="py-3 px-2 font-mono text-center text-slate-500 font-semibold">
-                      <MetricHoverDetail
+                      {d.rank === null ? '–' : <MetricHoverDetail
                         customMethodology={{
                           title: `Rank #${d.rank} (${d.name})`,
                           titleMr: `क्रमांक #${d.rank} (${d.nameMr || d.name})`,
@@ -314,7 +317,7 @@ export const DistrictTable: React.FC<DistrictTableProps> = ({
                         position="right"
                       >
                         <span className="underline decoration-dotted decoration-slate-300">#{d.rank}</span>
-                      </MetricHoverDetail>
+                      </MetricHoverDetail>}
                     </td>
 
                     {/* District & Division */}
@@ -337,69 +340,37 @@ export const DistrictTable: React.FC<DistrictTableProps> = ({
 
                     {/* KRA In-Charge: DIO / KRA Highlight (Primary) & Collector (Secondary) */}
                     <td className="py-2.5 px-3">
-                      <MetricHoverDetail
-                        customMethodology={{
-                          title: `KRA In-Charge: ${d.dioOfficer || 'District Information Officer'}`,
-                          titleMr: `KRA प्रमुख: ${d.dioOfficerMr || d.dioOfficer || 'जिल्हा माहिती अधिकारी'}`,
-                          termDefinition: 'Key Result Area (KRA) officer holding operational accountability for public communications, media outreach, and grievance turnaround.',
-                          termDefinitionMr: 'जिल्ह्यातील शासकीय प्रसिद्धी, समाजमाध्यम संनियंत्रण, वस्तुस्थितीदर्शक खंडन व नागरी संवाद प्रमुख.',
-                          formula: 'KRA Scorecard = Crisis SLA (30%) + Grievance TAT (30%) + Public Media (20%) + Field Compliance (20%)',
-                          weights: 'Crisis Response: 30% | Citizen TAT: 30% | Public Media: 20% | Field Compliance: 20%',
-                          calculationExplanation: `DIO ${d.dioOfficer} operates as KRA In-Charge in coordination with District Collector ${d.collectorName}. Responsibilities include crisis resolution (<4h SLA), prompt rumor debunking, and public media releases.`,
-                          calculationExplanationMr: `माहिती अधिकारी ${d.dioOfficerMr || d.dioOfficer} जिल्हाधिकारी यांच्या समन्वयाने KRA नोडल अधिकारी म्हणून काम पाहतात.`,
-                          targetBenchmark: 'KRA Target: 100% Compliance | Mandated Grievance TAT < 48 Hours',
-                          dataSources: [
-                            'General Administration Department (GAD), Mantralaya',
-                            'DGIPR Administrative Directory & DIO Network',
-                            'District Collectorate Official Roster',
-                          ],
-                        }}
-                        currentValue="KRA Active"
-                        position="left"
-                      >
-                        <div className="flex flex-col gap-1.5 min-w-[280px] cursor-help">
-                          {/* Prominently Highlighted KRA Officer Badge */}
-                          <div
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 text-amber-950 border-2 border-amber-400 font-extrabold text-xs shadow-xs hover:bg-amber-100 transition-colors whitespace-nowrap"
-                          >
-                            <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
-                            <span className="font-black text-slate-900 whitespace-nowrap">
-                              {d.dioOfficer ? (language === 'mr' ? (d.dioOfficerMr || d.dioOfficer) : d.dioOfficer) : 'DIO Desk In-Charge'}
-                            </span>
-                            <span className="text-[10px] font-bold text-amber-800 bg-amber-200/70 px-1.5 py-0.2 rounded shrink-0">
-                              KRA
-                            </span>
-                          </div>
-                          {/* Secondary Reference: District Collector (IAS) & KRA Status */}
-                          <div className="flex items-center justify-between text-xs text-slate-600 px-0.5 gap-2">
-                            <span className="font-medium text-slate-500 text-[11px] whitespace-nowrap">
-                              {language === 'mr' 
-                                ? `जिल्हाधिकारी: ${d.collectorNameMr || d.collectorName}` 
-                                : `Collector: ${d.collectorName || 'District Collector, IAS'}`}
-                            </span>
-                            <span className="text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 text-[10px] shrink-0 whitespace-nowrap">
-                              KRA Met
-                            </span>
-                          </div>
+                      {d.dioOfficer ? (
+                        <div className="flex flex-col gap-1 text-xs">
+                          <span className="font-bold text-slate-900">
+                            {language === 'mr' ? (d.dioOfficerMr || d.dioOfficer) : d.dioOfficer}
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            {language === 'mr'
+                              ? `जिल्हाधिकारी: ${d.collectorNameMr || d.collectorName || noDataLabel(language)}`
+                              : `Collector: ${d.collectorName || noDataLabel(language)}`}
+                          </span>
                         </div>
-                      </MetricHoverDetail>
+                      ) : (
+                        <span className="text-xs text-slate-500">{noDataLabel(language)}</span>
+                      )}
                     </td>
 
                     {/* Releases */}
                     <td className="py-3 px-3 text-right font-mono font-medium">
                       <MetricHoverDetail
                         methodologyKey="totalReleases"
-                        currentValue={d.releases}
+                        currentValue={displayValue(d.releases, language)}
                         position="left"
                       >
                         <div className="flex flex-col items-end gap-1 cursor-help">
                           <span className="underline decoration-dotted decoration-slate-300">
-                            {d.releases}
+                            {displayValue(d.releases, language)}
                           </span>
                           <div className="w-14 h-1 bg-slate-100 rounded-full overflow-hidden">
                             <div
                               className="h-full bg-blue-500 rounded-full"
-                              style={{ width: `${Math.min(100, Math.round((d.releases / 500) * 100))}%` }}
+                              style={{ width: `${Math.min(100, Math.round(((d.releases ?? 0) / 500) * 100))}%` }}
                             />
                           </div>
                         </div>
@@ -408,61 +379,33 @@ export const DistrictTable: React.FC<DistrictTableProps> = ({
 
                     {/* Avg TAT / Citizen Grievance Resolution */}
                     <td className="py-3 px-3 text-right font-mono">
-                      <MetricHoverDetail
-                        customMethodology={{
-                          title: 'Citizen Grievance Resolution Rate',
-                          titleMr: 'नागरी तक्रार निवारण दर',
-                          termDefinition: 'Statutory citizen grievance and inquiry resolution compliance within Aaple Sarkar Citizen Charter timeframe (48 hours).',
-                          termDefinitionMr: 'आपले सरकार नागरी हक्क सनद विहित वेळेत (४८ तास) तक्रारींचे १००% निवारण प्रमाण.',
-                          formula: 'Resolution Rate % = max(93.5, 100 - (Avg TAT minutes / 25))%',
-                          calculationExplanation: `District Average Turnaround Time is ${d.avgTAT ?? 40} minutes. Derived into a compliance resolution percentage benchmarked against 45-minute golden standard.`,
-                          calculationExplanationMr: `या जिल्ह्याचा सरासरी निवारण वेळ ${d.avgTAT} मिनिटे आहे. ४५ मिनिटांच्या विहित मानकानुसार गुणोत्तर काढले जाते.`,
-                          targetBenchmark: 'Target: ≥ 95% Citizen Charter Compliance',
-                          dataSources: ['Aaple Sarkar Public Grievance Portal', 'Collectorate Grievance Redressal Cell'],
-                        }}
-                        currentValue={`${(Math.min(99.8, Math.max(93.5, 100 - ((d.avgTAT ?? 40) / 25)))).toFixed(1)}%`}
-                        position="left"
-                      >
-                        <div className="flex flex-col items-end gap-1 cursor-help">
-                          <span
-                            className={`underline decoration-dotted decoration-slate-300 ${(d.avgTAT ?? 40) <= 45 ? 'text-emerald-700 font-semibold' : 'text-slate-700'}`}
-                          >
-                            {(Math.min(99.8, Math.max(93.5, 100 - ((d.avgTAT ?? 40) / 25)))).toFixed(1)}%
-                          </span>
-                          <div className="w-14 h-1 bg-slate-100 rounded-full overflow-hidden">
-                            <div
-                              className={`h-full rounded-full ${(d.avgTAT ?? 40) <= 45 ? 'bg-emerald-500' : 'bg-amber-500'}`}
-                              style={{ width: `${Math.min(99.8, Math.max(93.5, 100 - ((d.avgTAT ?? 40) / 25)))}%` }}
-                            />
-                          </div>
-                        </div>
-                      </MetricHoverDetail>
+                      {displayValue(d.avgTAT, language, language === 'mr' ? ' मि.' : ' min')}
                     </td>
 
                     {/* Sentiment */}
                     <td className="py-3 px-3 text-right font-mono">
                       <MetricHoverDetail
                         methodologyKey="sentimentIndex"
-                        currentValue={`${d.sentiment}%`}
+                        currentValue={displayValue(d.sentiment, language, '%')}
                         position="left"
                       >
                         <div className="flex flex-col items-end gap-1 cursor-help">
                           <span className="inline-flex items-center justify-end gap-1.5">
                             <span
                               className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                d.sentiment >= 70
+                                (d.sentiment ?? 0) >= 70
                                   ? 'bg-emerald-500'
-                                  : d.sentiment >= 60
+                                  : (d.sentiment ?? 0) >= 60
                                   ? 'bg-amber-500'
                                   : 'bg-slate-400'
                               }`}
                             />
-                            <span className="underline decoration-dotted decoration-slate-300">{d.sentiment}%</span>
+                            <span className="underline decoration-dotted decoration-slate-300">{displayValue(d.sentiment, language, '%')}</span>
                           </span>
                           <div className="w-14 h-1 bg-slate-100 rounded-full overflow-hidden">
                             <div
-                              className={`h-full rounded-full ${d.sentiment >= 70 ? 'bg-[#20A765]' : d.sentiment >= 60 ? 'bg-[#F2994A]' : 'bg-slate-400'}`}
-                              style={{ width: `${d.sentiment}%` }}
+                              className={`h-full rounded-full ${(d.sentiment ?? 0) >= 70 ? 'bg-[#20A765]' : (d.sentiment ?? 0) >= 60 ? 'bg-[#F2994A]' : 'bg-slate-400'}`}
+                              style={{ width: `${d.sentiment ?? 0}%` }}
                             />
                           </div>
                         </div>
@@ -473,17 +416,17 @@ export const DistrictTable: React.FC<DistrictTableProps> = ({
                     <td className="py-3 px-3 text-right font-mono">
                       <MetricHoverDetail
                         methodologyKey="crisisSlaResolutionRate"
-                        currentValue={`${d.crisisSLA}%`}
+                        currentValue={displayValue(d.crisisSLA, language, '%')}
                         position="left"
                       >
                         <div className="flex flex-col items-end gap-1 cursor-help">
-                          <span className={`underline decoration-dotted decoration-slate-300 ${d.crisisSLA >= 85 ? 'text-[#20A765] font-semibold' : 'text-[#F2994A] font-semibold'}`}>
-                            {d.crisisSLA}%
+                          <span className={`underline decoration-dotted decoration-slate-300 ${(d.crisisSLA ?? 0) >= 85 ? 'text-[#20A765] font-semibold' : 'text-[#F2994A] font-semibold'}`}>
+                            {displayValue(d.crisisSLA, language, '%')}
                           </span>
                           <div className="w-14 h-1 bg-slate-100 rounded-full overflow-hidden">
                             <div
-                              className={`h-full rounded-full ${d.crisisSLA >= 95 ? 'bg-[#20A765]' : 'bg-[#F2994A]'}`}
-                              style={{ width: `${d.crisisSLA}%` }}
+                              className={`h-full rounded-full ${(d.crisisSLA ?? 0) >= 95 ? 'bg-[#20A765]' : 'bg-[#F2994A]'}`}
+                              style={{ width: `${d.crisisSLA ?? 0}%` }}
                             />
                           </div>
                         </div>
@@ -494,15 +437,15 @@ export const DistrictTable: React.FC<DistrictTableProps> = ({
                     <td className={`py-3 px-3 text-right font-mono text-xs sm:text-sm ${cpiColorClass}`}>
                       <MetricHoverDetail
                         methodologyKey="cpiIndex"
-                        currentValue={d.cpi}
+                        currentValue={displayValue(d.cpi, language)}
                         position="left"
                       >
                         <div className="flex flex-col items-end gap-1 cursor-help">
-                          <span className="underline decoration-dotted decoration-slate-300 font-bold">{d.cpi}</span>
+                          <span className="underline decoration-dotted decoration-slate-300 font-bold">{displayValue(d.cpi, language)}</span>
                           <div className="w-16 h-1.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
                             <div
-                              className={`h-full rounded-full ${d.cpi >= 80 ? 'bg-[#20A765]' : d.cpi >= 70 ? 'bg-[#F2994A]' : 'bg-[#E94B4B]'}`}
-                              style={{ width: `${Math.min(100, d.cpi)}%` }}
+                              className={`h-full rounded-full ${(d.cpi ?? 0) >= 80 ? 'bg-[#20A765]' : (d.cpi ?? 0) >= 70 ? 'bg-[#F2994A]' : 'bg-[#E94B4B]'}`}
+                              style={{ width: `${Math.min(100, d.cpi ?? 0)}%` }}
                             />
                           </div>
                         </div>

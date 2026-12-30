@@ -23,9 +23,10 @@ def test_intent_router_recognizes_all_canonical_intents():
     # 2. Compare
     match_cmp = match_fast_path("compare Nashik and Ahilyanagar", principal)
     assert match_cmp is not None
-    assert match_cmp[0] == "compare_districts"
+    assert match_cmp[0] == "extreme_compare_districts"
     assert "MH-21" in match_cmp[1]["district_codes"]
     assert "MH-25" in match_cmp[1]["district_codes"]
+    assert match_cmp[1]["window_days"] == 30
 
     # 3. Active Rumors
     match_rumor = match_fast_path("show active rumors for Pune", principal)

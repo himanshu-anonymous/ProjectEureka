@@ -1,9 +1,18 @@
 import { SignJWT, jwtVerify, type JWTPayload } from 'jose';
 import type { AuthUser } from '@/types/dashboard';
 
-// Government Secret Key fallback (configurable via environment variable)
-const JWT_SECRET = process.env.JWT_SECRET || 'maha-command-center-secure-gov-token-key-2026-dgipr';
-const encodedSecret = new TextEncoder().encode(JWT_SECRET);
+/**
+ * Encodes a signing secret. The development default is public, so production refuses it.
+ */
+export function encodeSecret(secret: string | undefined, name: string, developmentDefault: string): Uint8Array {
+  if (process.env.NODE_ENV === 'production' && (!secret || secret === developmentDefault)) {
+    throw new Error(`${name} must be set to a private value in production.`);
+  }
+  return new TextEncoder().encode(secret || developmentDefault);
+}
+
+const sessionSecret = () =>
+  encodeSecret(process.env.JWT_SECRET, 'JWT_SECRET', 'maha-command-center-secure-gov-token-key-2026-dgipr');
 
 export const JWT_ISSUER = 'maha-command-center';
 export const JWT_AUDIENCE = 'maha-gov-officers';
@@ -38,7 +47,7 @@ export async function signAuthToken(
     jwt.setExpirationTime(expiration);
   }
 
-  return await jwt.sign(encodedSecret);
+  return await jwt.sign(sessionSecret());
 }
 
 /**
@@ -53,7 +62,7 @@ export async function verifyAuthToken(
       return { valid: false, error: 'Token is missing or empty' };
     }
 
-    const { payload } = await jwtVerify(token, encodedSecret, {
+    const { payload } = await jwtVerify(token, sessionSecret(), {
       issuer: JWT_ISSUER,
       audience: JWT_AUDIENCE,
     });

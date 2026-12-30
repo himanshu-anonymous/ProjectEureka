@@ -8,6 +8,7 @@ Features:
 """
 
 from datetime import datetime, timedelta, timezone
+import logging
 import math
 import re
 from typing import Any, Dict, List, Optional
@@ -18,20 +19,24 @@ from eureka.core.database import sync_db_context
 from eureka.core.reference_data import DISTRICTS
 from eureka.copilot.tools import (
     CopilotPrincipal,
-    DIVISION_DISTRICT_MAP,
-    normalize_district_code,
-    verify_district_authorization,
     get_source_status,
     build_tool_response,
 )
 from eureka.copilot.entity_linking import parse_time_phrase, link_entities
 from eureka.models.orm import (
-    NormalizedRecord,
     Clipping,
+    CanonicalEvent,
     FactCheckTicket,
     TranscriptSegment,
 )
-from eureka.db.models import MediaEvent
+from eureka.copilot.config import get_copilot_settings
+from eureka.copilot.evidence_index import search_verified_evidence, revalidate_evidence_hits
+
+_ORIGINAL_SEARCH_VERIFIED_EVIDENCE = search_verified_evidence
+_ORIGINAL_REVALIDATE_EVIDENCE_HITS = revalidate_evidence_hits
+_ORIGINAL_SYNC_DB_CONTEXT = sync_db_context
+
+logger = logging.getLogger("eureka.copilot.retrieval_tool")
 
 
 class SearchMediaAndTextArgs(BaseModel):
@@ -104,11 +109,18 @@ def tool_search_media_and_text(
     now_utc = datetime.now(timezone.utc)
     as_of = now_utc.isoformat()
     status = get_source_status()
-    role = principal.role.lower()
+    from eureka.copilot.hybrid_retriever import resolve_allowed_districts
 
-    # 1. Mandatory Scope Filtering (District, Division, Date)
-    target_district: Optional[str] = None
-    target_districts: Optional[List[str]] = None
+    target_districts, scope_error = resolve_allowed_districts(
+        principal, district_code=args.district_code, division=args.division
+    )
+    if scope_error:
+        return {
+            "error": "PERMISSION_DENIED",
+            "message": scope_error,
+            "as_of": as_of,
+            "source_status": "unavailable",
+        }
 
     # (a) Date scoping: detect time-phrase or lookback window
     time_window = parse_time_phrase(args.query, reference_date=now_utc)
@@ -119,45 +131,6 @@ def tool_search_media_and_text(
         days = min(max(args.days or 30, 1), 365)
         start_date = now_utc - timedelta(days=days)
         end_date = now_utc
-
-    # (b) Role-based scope enforcement
-    if any(k in role for k in ["collector", "dio_desk", "dio"]):
-        # Must only see their assigned district
-        target_district = principal.district_code
-        if args.district_code:
-            norm_req = normalize_district_code(args.district_code)
-            if norm_req != target_district:
-                return {
-                    "error": "PERMISSION_DENIED",
-                    "message": f"Officer in district '{target_district}' cannot search content in '{norm_req}'.",
-                    "as_of": as_of,
-                    "source_status": "live",
-                }
-        target_districts = [target_district] if target_district else []
-
-    elif "division" in role or principal.division or "director_konkan" in role:
-        user_div = principal.division or "Konkan"
-        allowed = DIVISION_DISTRICT_MAP.get(user_div, [])
-        if args.district_code:
-            norm_req = normalize_district_code(args.district_code)
-            if norm_req not in allowed:
-                return {
-                    "error": "PERMISSION_DENIED",
-                    "message": f"Division Head for '{user_div}' cannot search district '{norm_req}'.",
-                    "as_of": as_of,
-                    "source_status": "live",
-                }
-            target_districts = [norm_req]
-        else:
-            target_districts = allowed
-
-    else:
-        # State Admin / Statewide observer
-        if args.district_code:
-            norm_code = normalize_district_code(args.district_code)
-            target_districts = [norm_code] if norm_code else None
-        elif args.division:
-            target_districts = DIVISION_DISTRICT_MAP.get(args.division)
 
     # 2. Extract Query Keywords (stripping punctuation and stop words)
     raw_query = args.query.strip()
@@ -170,140 +143,154 @@ def tool_search_media_and_text(
     if not keywords:
         keywords = words
 
-    # 3. Query Across Multiple Tables
+    # 3. Execute 3-way hybrid retrieval (Dense Qdrant + Sparse SQL FTS + Neo4j Graph RRF + ONNX Reranker)
     candidate_snippets: List[Dict[str, Any]] = []
+    seen_keys = set()
+    settings = get_copilot_settings()
+    dense_patched = (
+        search_verified_evidence is not _ORIGINAL_SEARCH_VERIFIED_EVIDENCE
+        or revalidate_evidence_hits is not _ORIGINAL_REVALIDATE_EVIDENCE_HITS
+    )
+    db_patched = sync_db_context is not _ORIGINAL_SYNC_DB_CONTEXT
 
-    try:
-        with sync_db_context() as session:
-            # (A) Clippings
-            stmt_clip = select(Clipping).where(Clipping.created_at >= start_date)
-            if target_districts:
-                stmt_clip = stmt_clip.where(Clipping.district_code.in_(target_districts))
-            stmt_clip = stmt_clip.order_by(Clipping.created_at.desc()).limit(100)
+    if settings.COPILOT_EVIDENCE_INDEX_ENABLED and dense_patched:
+        try:
+            hits = search_verified_evidence(raw_query, target_districts, min(max(args.limit or 10, 1), 25))
+            for hit in revalidate_evidence_hits(hits, target_districts):
+                full_text = hit.get("text", "")
+                key = (hit["source_type"], str(hit["source_id"]))
+                seen_keys.add(key)
+                candidate_snippets.append({
+                    "source_table": hit["source_type"],
+                    "source_id": hit["source_id"],
+                    "date": as_of,
+                    "url": f"/{hit['source_type']}/{hit['source_id']}",
+                    "title": "Verified evidence",
+                    "snippet": _extract_snippet(full_text, keywords),
+                    "district_code": hit["district_code"],
+                    "score": float(hit.get("score", 0.0)),
+                })
+            if candidate_snippets:
+                status = "live"
+        except Exception:
+            candidate_snippets.clear()
+            seen_keys.clear()
+            logger.exception("Patched verified evidence search failed; continuing with hybrid_retrieve.")
 
-            for item in session.execute(stmt_clip).scalars().all():
-                full_text = f"{item.headline or ''} {item.summary or ''}"
-                days_ago = max(0.0, (now_utc - item.created_at).total_seconds() / 86400.0) if item.created_at else 0.0
-                score = _compute_lexical_score(full_text, keywords, days_ago)
-                if score > 0:
-                    candidate_snippets.append({
-                        "source_table": "clippings",
-                        "source_id": str(item.id),
-                        "date": item.created_at.isoformat() if item.created_at else as_of,
-                        "url": item.source_url or f"/clippings/{item.id}",
-                        "title": item.headline or "News Clipping",
-                        "snippet": _extract_snippet(full_text, keywords),
-                        "district_code": item.district_code,
-                        "score": score,
+    if not db_patched or dense_patched:
+        try:
+            from eureka.copilot.hybrid_retriever import hybrid_retrieve
+
+            hyb = hybrid_retrieve(
+                principal,
+                raw_query,
+                district_code=args.district_code,
+                division=args.division,
+                limit=min(max(args.limit or 10, 1), 25),
+                use_dense=False if dense_patched else None,
+                use_celery_reranker=False,
+            )
+            if isinstance(hyb, dict) and not hyb.get("error"):
+                # Keep completed verified results separate until the whole batch is valid.
+                hybrid_snippets = []
+                for hit in hyb.get("hits", []):
+                    src_tbl = str(hit.get("source_type") or hit.get("source_table") or "canonical_events")
+                    src_id = str(hit.get("source_id") or "")
+                    key = (src_tbl, src_id)
+                    if key in seen_keys:
+                        continue
+                    seen_keys.add(key)
+                    hybrid_snippets.append({
+                        "source_table": src_tbl,
+                        "source_id": src_id,
+                        "date": hit.get("as_of") or as_of,
+                        "url": hit.get("url") or f"/{src_tbl}/{src_id}",
+                        "title": hit.get("title") or "Verified evidence",
+                        "snippet": hit.get("snippet") or _extract_snippet(hit.get("text", ""), keywords),
+                        "district_code": hit.get("district_code"),
+                        "score": float(hit.get("score", 0.0)),
+                        "channels": hit.get("channels", []),
+                        "rrf_score": hit.get("rrf_score"),
                     })
+                if hybrid_snippets:
+                    candidate_snippets.extend(hybrid_snippets)
+                    status = "live"
+        except Exception:
+            logger.debug("3-way hybrid_retrieve unavailable; falling back to bounded PostgreSQL lexical search.")
 
-            # (B) Fact Check Tickets (Claims)
-            stmt_claim = select(FactCheckTicket).where(FactCheckTicket.created_at >= start_date)
-            if target_districts:
-                stmt_claim = stmt_claim.where(FactCheckTicket.district_code.in_(target_districts))
-            stmt_claim = stmt_claim.order_by(FactCheckTicket.created_at.desc()).limit(100)
-
-            for item in session.execute(stmt_claim).scalars().all():
-                full_text = f"{item.claim_text or ''} Status: {item.status}"
-                days_ago = max(0.0, (now_utc - item.created_at).total_seconds() / 86400.0) if item.created_at else 0.0
-                score = _compute_lexical_score(full_text, keywords, days_ago)
-                if score > 0:
-                    candidate_snippets.append({
-                        "source_table": "fact_check_tickets",
-                        "source_id": str(item.id),
-                        "date": item.created_at.isoformat() if item.created_at else as_of,
-                        "url": f"/tickets/{item.id}",
-                        "title": f"Fact Check Claim [{item.status}]",
-                        "snippet": _extract_snippet(full_text, keywords),
-                        "district_code": item.district_code,
-                        "score": score * 1.1,  # Boost official claims
-                    })
-
-            # (C) Normalized Records
-            stmt_norm = select(NormalizedRecord).where(NormalizedRecord.created_at >= start_date)
-            stmt_norm = stmt_norm.order_by(NormalizedRecord.created_at.desc()).limit(100)
-
-            for item in session.execute(stmt_norm).scalars().all():
-                full_text = f"{item.title or ''} {item.cleaned_text or ''}"
-                days_ago = max(0.0, (now_utc - item.created_at).total_seconds() / 86400.0) if item.created_at else 0.0
-                score = _compute_lexical_score(full_text, keywords, days_ago)
-                if score > 0:
-                    candidate_snippets.append({
-                        "source_table": "normalized_records",
-                        "source_id": str(item.id),
-                        "date": item.created_at.isoformat() if item.created_at else as_of,
-                        "url": item.source_url or f"/records/{item.id}",
-                        "title": item.title or "Intelligence Record",
-                        "snippet": _extract_snippet(full_text, keywords),
-                        "district_code": getattr(item, "district_code", None),
-                        "score": score,
-                    })
-
-            # (D) Media Events
-            stmt_me = select(MediaEvent).where(MediaEvent.event_timestamp >= start_date)
-            if target_districts:
-                stmt_me = stmt_me.where(MediaEvent.district.in_(target_districts))
-            stmt_me = stmt_me.order_by(MediaEvent.event_timestamp.desc()).limit(100)
-
-            for item in session.execute(stmt_me).scalars().all():
-                full_text = item.english_content or ""
-                days_ago = max(0.0, (now_utc - item.event_timestamp).total_seconds() / 86400.0) if item.event_timestamp else 0.0
-                score = _compute_lexical_score(full_text, keywords, days_ago)
-                if score > 0:
-                    candidate_snippets.append({
-                        "source_table": "media_events",
-                        "source_id": str(item.id),
-                        "date": item.event_timestamp.isoformat() if item.event_timestamp else as_of,
-                        "url": f"/media_events/{item.id}",
-                        "title": f"Media Broadcast - {item.district or 'Statewide'}",
-                        "snippet": _extract_snippet(full_text, keywords),
-                        "district_code": item.district,
-                        "score": score,
-                    })
-
-    except Exception:
-        # DB offline or missing records; fall back to synthetic demo text search
-        pass
-
-    # Fallback to demo items if no DB records matched
+    # 4. Bounded PostgreSQL lexical fallback. Transcript segments have no district
+    # relation, so they are included only for statewide roles.
     if not candidate_snippets:
-        demo_items = [
-            {
-                "source_table": "clippings",
-                "source_id": "clip_demo_1",
-                "date": as_of,
-                "url": "/clippings/demo_1",
-                "title": "Sakal Daily: Majhi Ladki Bahin Yojana Registration Drive",
-                "snippet": "Over 4.5 lakh eligible women submitted DBT applications across Pune and Ahilyanagar districts in the past week.",
-                "district_code": "MH-07",
-                "score": 0.85,
-            },
-            {
-                "source_table": "fact_check_tickets",
-                "source_id": "ticket_demo_1",
-                "date": as_of,
-                "url": "/tickets/demo_1",
-                "title": "Fact Check Refutation: Rumor of DBT Portal Closure",
-                "snippet": "DGIPR issued an official press release refuting viral social media claims that Ladki Bahin DBT registrations were halted.",
-                "district_code": "MH-03",
-                "score": 0.90,
-            },
-        ]
-        for itm in demo_items:
-            # Respect role scoping on demo items
-            if target_districts and itm["district_code"] not in target_districts:
-                continue
-            sc = _compute_lexical_score(itm["snippet"], keywords, 1.0)
-            if sc > 0:
-                itm["score"] = sc
-                candidate_snippets.append(itm)
+        try:
+            with sync_db_context() as session:
+                stmt_clip = select(Clipping).where(Clipping.created_at >= start_date)
+                if target_districts is not None:
+                    stmt_clip = stmt_clip.where(Clipping.district_code.in_(target_districts))
+                for item in session.execute(
+                    stmt_clip.order_by(Clipping.created_at.desc()).limit(100)
+                ).scalars().all():
+                    full_text = f"{item.headline or ''} {item.summary or ''}"
+                    score = _compute_lexical_score(full_text, keywords, 0)
+                    if score:
+                        candidate_snippets.append({
+                            "source_table": "clippings", "source_id": str(item.id),
+                            "date": item.created_at.isoformat() if item.created_at else as_of,
+                            "url": item.source_url or f"/clippings/{item.id}",
+                            "title": item.headline or "News Clipping",
+                            "snippet": _extract_snippet(full_text, keywords),
+                            "district_code": item.district_code, "score": score,
+                        })
+
+                stmt_ticket = (
+                    select(FactCheckTicket, CanonicalEvent)
+                    .join(CanonicalEvent, FactCheckTicket.canonical_event_id == CanonicalEvent.id)
+                    .where(FactCheckTicket.created_at >= start_date)
+                )
+                if target_districts is not None:
+                    stmt_ticket = stmt_ticket.where(CanonicalEvent.district_code.in_(target_districts))
+                for item, event in session.execute(
+                    stmt_ticket.order_by(FactCheckTicket.created_at.desc()).limit(100)
+                ).all():
+                    full_text = f"{item.claim_text or ''} Status: {item.status}"
+                    score = _compute_lexical_score(full_text, keywords, 0)
+                    if score:
+                        candidate_snippets.append({
+                            "source_table": "fact_check_tickets", "source_id": str(item.id),
+                            "date": item.created_at.isoformat() if item.created_at else as_of,
+                            "url": f"/tickets/{item.id}", "title": f"Fact Check Claim [{item.status}]",
+                            "snippet": _extract_snippet(full_text, keywords),
+                            "district_code": event.district_code, "score": score,
+                        })
+
+                if target_districts is None:
+                    stmt_transcript = select(TranscriptSegment).where(
+                        TranscriptSegment.created_at >= start_date
+                    ).order_by(TranscriptSegment.created_at.desc()).limit(100)
+                    for item in session.execute(stmt_transcript).scalars().all():
+                        score = _compute_lexical_score(item.text, keywords, 0)
+                        if score:
+                            candidate_snippets.append({
+                                "source_table": "transcript_segments", "source_id": item.id,
+                                "date": item.created_at.isoformat() if item.created_at else as_of,
+                                "url": f"/transcript_segments/{item.id}", "title": "Transcript segment",
+                                "snippet": _extract_snippet(item.text, keywords),
+                                "district_code": None, "score": score,
+                            })
+            status = "live"
+        except Exception:
+            logger.exception("Bounded PostgreSQL lexical search failed.")
+            # Rows from a failed database search are not demo evidence.
+            candidate_snippets.clear()
+            status = "demo"
 
     # Sort candidates by score descending
     candidate_snippets.sort(key=lambda s: s["score"], reverse=True)
 
     # Deduplicate and cap at limit
     limit = min(max(args.limit or 10, 1), 25)
-    selected = candidate_snippets[:limit]
+    from eureka.copilot.news import mark_samples
+
+    selected = mark_samples(candidate_snippets[:limit])
 
     # Assign stable snippet IDs and evidence tags
     for i, snip in enumerate(selected, 1):

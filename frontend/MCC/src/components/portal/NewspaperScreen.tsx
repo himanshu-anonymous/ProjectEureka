@@ -3,6 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import { PrintClippingIntakeModal } from '@/components/ingestion/PrintClippingIntakeModal';
 import { isNewspaperClientEnabled } from '@/lib/newspaper/config';
 import { NewspaperLiveBrowser } from './newspaper/NewspaperLiveBrowser';
 
@@ -591,6 +592,7 @@ const LegacyNewspaperScreen: React.FC = () => {
   const [zoomLevel, setZoomLevel] = useState<number>(100);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [viewMode, setViewMode] = useState<'broadsheet' | 'clippings'>('broadsheet');
+  const [intakeModalOpen, setIntakeModalOpen] = useState<boolean>(false);
 
   const currentPub = useMemo(() => {
     return NEWSPAPER_PUBLICATIONS.find((p) => p.id === selectedPubId) ?? NEWSPAPER_PUBLICATIONS[0];
@@ -652,10 +654,10 @@ const LegacyNewspaperScreen: React.FC = () => {
   };
 
   const handleCopyOCR = (article: NewspaperArticle) => {
-    const text = `[DGIPR VERIFIED ARCHIVE - ${currentPub.name.toUpperCase()}]\nHEADLINE: ${article.headlineMr}\n(${article.headlineEn})\n\nBYLINE: ${article.byline} [${article.districtMr}]\nCATEGORY: ${article.categoryMr}\n\nMARATHI TRANSCRIPT:\n${article.ocrTextMr}\n\nENGLISH BRIEF:\n${article.ocrTextEn}\n\nRef: #DGIPR-PRESS-${currentPub.id.toUpperCase()}-2026`;
+    const text = `[SAMPLE, NOT AN OFFICIAL RECORD - ${currentPub.name.toUpperCase()}]\nHEADLINE: ${article.headlineMr}\n(${article.headlineEn})\n\nBYLINE: ${article.byline} [${article.districtMr}]\nCATEGORY: ${article.categoryMr}\n\nMARATHI TRANSCRIPT:\n${article.ocrTextMr}\n\nENGLISH BRIEF:\n${article.ocrTextEn}\n\nRef: #DGIPR-PRESS-${currentPub.id.toUpperCase()}-2026`;
     navigator.clipboard?.writeText(text);
     setToast({
-      message: language === 'mr' ? 'ओसीआर (OCR) मजकूर क्लिपबोर्डवर कॉपी झाला.' : 'Verified OCR transcript copied to clipboard.',
+      message: language === 'mr' ? 'ओसीआर (OCR) मजकूर क्लिपबोर्डवर कॉपी झाला.' : 'Sample transcript copied to clipboard.',
       type: 'success',
     });
   };
@@ -1155,7 +1157,7 @@ const LegacyNewspaperScreen: React.FC = () => {
           <button
             onClick={handleRandomizePublication}
             className="h-9 px-3.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 shadow-xs cursor-pointer active:scale-95"
-            title="Open a different authentic newspaper"
+            title="Open a different sample newspaper"
           >
             <MaterialIcon name="refresh" size="xs" />
             <span>{language === 'mr' ? 'दुसरे वृत्तपत्र उघडा' : 'Open Different Edition'}</span>
@@ -1201,6 +1203,16 @@ const LegacyNewspaperScreen: React.FC = () => {
           >
             <MaterialIcon name="description" size="xs" />
             <span className="hidden sm:inline">{language === 'mr' ? 'मुद्रित करा' : 'Print'}</span>
+          </button>
+
+          {/* Upload Print Clipping OCR Button */}
+          <button
+            type="button"
+            onClick={() => setIntakeModalOpen(true)}
+            className="h-9 px-3 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
+          >
+            <MaterialIcon name="image" size="xs" />
+            <span>{language === 'mr' ? 'कात्रण OCR नोंदणी' : 'Ingest Print Clipping'}</span>
           </button>
         </div>
       </div>
@@ -1478,7 +1490,7 @@ const LegacyNewspaperScreen: React.FC = () => {
                     <span>
                       {language === 'mr'
                         ? 'अस्सल वृत्तपत्र कात्रण व ओसीआर (OCR) पहा'
-                        : 'Inspect Authentic Press Cutout & Verified OCR'}
+                        : 'Inspect Sample Cutout & Text'}
                     </span>
                   </button>
                 </div>
@@ -1537,7 +1549,7 @@ const LegacyNewspaperScreen: React.FC = () => {
             <div className="mt-8 pt-3 border-t-2 border-slate-800 flex flex-wrap items-center justify-between text-[10px] font-mono text-slate-500 font-sans">
               <span>{currentPub.nameMr} • {currentPub.editionNameMr} • पृष्ठ {currentPage.pageNumber}</span>
               <span>मुद्रक व प्रकाशक: महाराष्ट्र राज्य वृत्तपत्र केंद्र • RNI #{currentPub.rniNumber}</span>
-              <span>DGIPR VERIFIED BROAD SHEET • 24 OCT 2026</span>
+              <span>SAMPLE BROADSHEET</span>
             </div>
           </div>
         </div>
@@ -1552,7 +1564,7 @@ const LegacyNewspaperScreen: React.FC = () => {
               <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
                 {language === 'mr'
                   ? `दैनिक वृत्त कात्रणे दालन (${filteredArticles.length} कात्रणे उपलब्ध)`
-                  : `Daily Press Clippings Ledger (${filteredArticles.length} Verified Clips)`}
+                  : `Daily Press Clippings Ledger (${filteredArticles.length} Sample Clips)`}
               </h3>
             </div>
 
@@ -1649,7 +1661,7 @@ const LegacyNewspaperScreen: React.FC = () => {
 
               <div className="flex items-center gap-2">
                 <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono text-xs font-bold border border-emerald-300">
-                  OCR Verified (99.4%)
+                  {language === 'mr' ? 'नमुना मजकूर' : 'Sample text'}
                 </span>
                 <button
                   onClick={() => setSelectedArticle(null)}
@@ -1736,6 +1748,11 @@ const LegacyNewspaperScreen: React.FC = () => {
           </div>
         </div>
       )}
+
+      <PrintClippingIntakeModal
+        isOpen={intakeModalOpen}
+        onClose={() => setIntakeModalOpen(false)}
+      />
     </div>
   );
 };

@@ -14,6 +14,10 @@ def client():
     return TestClient(app)
 
 
+def _bearer(role, **claims):
+    return {"Authorization": f"Bearer {create_access_token(username='test', role=role, **claims)}"}
+
+
 def test_health_endpoint(client):
     response = client.get("/api/v1/health")
     assert response.status_code == 200
@@ -34,8 +38,12 @@ def test_ipcs_endpoint_returns_not_configured(client):
     assert response.json() == {"status": "not_configured"}
 
 
-def test_auth_token_generation_and_rbac(client):
-    # 1. Generate dev token for DIO Desk
+def test_auth_token_generation_and_rbac(client, monkeypatch):
+    from eureka.api import main as api_main
+
+    monkeypatch.setattr(api_main.settings, "ENVIRONMENT", "test")
+    monkeypatch.setattr(api_main.settings, "ENABLE_DEV_TOKEN_ENDPOINT", True)
+    # 1. Generate dev token for DIO Desk when explicit dev-minting is enabled
     resp = client.post(
         "/api/v1/auth/token",
         json={"username": "dio_user", "role": "DIO Desk", "district_code": "MH-12"},
@@ -43,6 +51,15 @@ def test_auth_token_generation_and_rbac(client):
     assert resp.status_code == 200
     token = resp.json()["access_token"]
     assert token is not None
+
+    # 1b. Disabled by default when flags are False
+    monkeypatch.setattr(api_main.settings, "ENABLE_DEV_TOKEN_ENDPOINT", False)
+    monkeypatch.setattr(api_main.settings, "ALLOW_DEV_TOKEN_MINT", False)
+    assert client.post("/api/v1/auth/token", json={"username": "dio_user", "role": "DIO Desk"}).status_code == 404
+
+    # 1c. Enabled explicitly via ALLOW_DEV_TOKEN_MINT in non-prod
+    monkeypatch.setattr(api_main.settings, "ALLOW_DEV_TOKEN_MINT", True)
+    assert client.post("/api/v1/auth/token", json={"username": "dio_user", "role": "DIO Desk"}).status_code == 200
 
     # 2. DIO Desk accesses IPCS (allowed for DG_STATE_ADMIN, DIO_DESK)
     allowed_resp = client.get(
@@ -54,6 +71,71 @@ def test_auth_token_generation_and_rbac(client):
     # 3. Unauthenticated access rejected with 403/401
     unauth_resp = client.get("/api/v1/ipcs/status")
     assert unauth_resp.status_code in (401, 403)
+
+
+def test_dev_token_endpoint_disabled_in_production(client, monkeypatch):
+    from eureka.api import main as api_main
+
+    monkeypatch.setattr(api_main.settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(api_main.settings, "ENABLE_DEV_TOKEN_ENDPOINT", True)
+    monkeypatch.setattr(api_main.settings, "ALLOW_DEV_TOKEN_MINT", True)
+    response = client.post(
+        "/api/v1/auth/token",
+        json={"username": "attacker", "role": "DG State Admin"},
+    )
+    assert response.status_code == 404
+
+    monkeypatch.setattr(api_main.settings, "ENVIRONMENT", "development")
+    monkeypatch.setattr(api_main.settings, "APP_ENV", "production")
+    assert client.post("/api/v1/auth/token", json={"username": "attacker", "role": "DG State Admin"}).status_code == 404
+
+
+def test_scoring_routes_enforce_district_scope(client):
+    collector = create_access_token(
+        username="scoped_collector",
+        role=UserRole.DISTRICT_COLLECTOR,
+        district_code="MH-04",
+    )
+    headers = {"Authorization": f"Bearer {collector}"}
+    leaderboard = client.get("/api/v1/scoring/leaderboard", headers=headers)
+    assert leaderboard.status_code == 200
+    assert leaderboard.json()["total_districts"] == 1
+    assert leaderboard.json()["leaderboard"][0]["district_code"] == "MH-04"
+
+    # Legacy district ID 4 is Palghar, not Thane (MH-04).
+    assert client.get("/api/v1/scoring/district/4", headers=headers).status_code == 403
+    assert client.get("/api/v1/scoring/latest", headers=headers).status_code == 403
+
+    unscoped = create_access_token(username="unscoped", role=UserRole.DIO_DESK)
+    unscoped_headers = {"Authorization": f"Bearer {unscoped}"}
+    assert client.get("/api/v1/scoring/leaderboard", headers=unscoped_headers).status_code == 403
+
+
+def test_hermes_dm_queue_auth_and_sql_district_scope(client):
+    from contextlib import contextmanager
+    from unittest.mock import MagicMock, patch
+
+    session = MagicMock()
+    session.execute.return_value.scalars.return_value.all.return_value = []
+
+    @contextmanager
+    def fake_db_context():
+        yield session
+
+    collector = create_access_token(
+        username="queue_collector",
+        role=UserRole.DISTRICT_COLLECTOR,
+        district_code="MH-03",
+    )
+    headers = {"Authorization": f"Bearer {collector}"}
+    with patch("eureka.api.routers.hermes_router.sync_db_context", fake_db_context):
+        assert client.get("/api/v1/hermes/dm-queue/MH-03").status_code in (401, 403)
+        assert client.get("/api/v1/hermes/dm-queue/MH-23", headers=headers).status_code == 403
+        assert client.get("/api/v1/hermes/dm-queue/MH-03", headers=headers).status_code == 200
+
+    statement = session.execute.call_args.args[0]
+    assert "canonical_events.district_code" in str(statement)
+    assert "MH-03" in str(statement.compile().params.values())
 
 
 def test_stgnn_data_preparation_query_structure():
@@ -126,15 +208,24 @@ def test_spatio_temporal_graph_endpoint_rbac(client, monkeypatch):
     assert resp.status_code == 200
     assert resp.json()["window_hours"] == 48
 
-    # 2. DISTRICT_COLLECTOR has access
+    # 2. DISTRICT_COLLECTOR is restricted from statewide graph
     collector_token = create_access_token(
-        username="collector_pune", role=UserRole.DISTRICT_COLLECTOR, district_code="MH-12"
+        username="collector_pune", role=UserRole.DISTRICT_COLLECTOR, district_code="MH-07"
     )
     collector_resp = client.get(
         "/api/v1/graph/spatio-temporal",
         headers={"Authorization": f"Bearer {collector_token}"},
     )
-    assert collector_resp.status_code == 200
+    assert collector_resp.status_code == 403
+
+    unscoped_collector = create_access_token(
+        username="collector_without_scope", role=UserRole.DISTRICT_COLLECTOR
+    )
+    unscoped_resp = client.get(
+        "/api/v1/graph/spatio-temporal",
+        headers={"Authorization": f"Bearer {unscoped_collector}"},
+    )
+    assert unscoped_resp.status_code == 403
 
     # 3. Unauthenticated access rejected
     unauth = client.get("/api/v1/graph/spatio-temporal")
@@ -142,14 +233,15 @@ def test_spatio_temporal_graph_endpoint_rbac(client, monkeypatch):
 
 
 def test_district_performance_report_endpoint(client):
-    from eureka.api.reports_router import resolve_db_path
+    from eureka.core.database import sync_db_context
+    from eureka.db.models import MediaEvent
     from eureka.db.seeder import seed_database
 
-    db_path = resolve_db_path()
-    if not os.path.exists(db_path):
-        seed_database(limit_rows=1000, chunk_size=1000)
+    with sync_db_context() as session:
+        if session.query(MediaEvent).count() == 0:
+            seed_database(limit_rows=1000, chunk_size=1000)
 
-    response = client.get("/api/v1/reports/district-performance")
+    response = client.get("/api/v1/reports/district-performance", headers=_bearer(UserRole.DG_STATE_ADMIN))
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "success"
@@ -172,7 +264,10 @@ def test_jobs_trigger_ingestion_endpoint(client, monkeypatch):
     mock_delay = MagicMock(return_value=MagicMock(id="mock-celery-task-id"))
     monkeypatch.setattr(ingestion_tasks.process_ingestion_chunk, "delay", mock_delay)
 
-    response = client.post("/api/v1/jobs/trigger-ingestion?chunk_size=10000&max_chunks=1")
+    response = client.post(
+        "/api/v1/jobs/trigger-ingestion?chunk_size=10000&max_chunks=1",
+        headers=_bearer(UserRole.DG_STATE_ADMIN),
+    )
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "accepted"

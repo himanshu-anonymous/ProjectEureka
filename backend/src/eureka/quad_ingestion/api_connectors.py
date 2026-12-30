@@ -10,12 +10,15 @@ import logging
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+from urllib.parse import urljoin
 import httpx
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
 
 from eureka.models.entities import RawEvent, SourceRegistry
 from eureka.models.enums import SourceLane
+from eureka.quad_ingestion.url_safety import validate_public_http_url
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +26,13 @@ logger = logging.getLogger(__name__)
 def compute_payload_hash(content: str) -> str:
     """Compute deterministic SHA-256 hash of raw content for provenance and deduplication."""
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+
+def is_known_payload(session: Session, source_id: uuid.UUID, payload_hash: str) -> bool:
+    """Check the unique (source_id, payload_hash) key before inserting a raw event."""
+    return session.execute(
+        select(RawEvent.id).where(RawEvent.source_id == source_id, RawEvent.payload_hash == payload_hash)
+    ).first() is not None
 
 
 class BaseApiConnector:
@@ -48,10 +58,21 @@ class BaseApiConnector:
         if headers:
             request_headers.update(headers)
 
-        with httpx.Client(timeout=self.timeout_sec, follow_redirects=True) as client:
-            response = client.get(url, headers=request_headers, params=params)
-            response.raise_for_status()
-            return response.json()
+        with httpx.Client(timeout=self.timeout_sec, follow_redirects=False) as client:
+            current_url = url
+            for _ in range(6):
+                current_url = validate_public_http_url(current_url)
+                response = client.get(current_url, headers=request_headers, params=params)
+                if response.is_redirect:
+                    location = response.headers.get("location")
+                    if not location:
+                        raise ValueError("Redirect response omitted its destination.")
+                    current_url = urljoin(current_url, location)
+                    params = None
+                    continue
+                response.raise_for_status()
+                return response.json()
+            raise ValueError("API URL exceeded the redirect limit.")
 
     def persist_raw_event(
         self,
@@ -60,9 +81,11 @@ class BaseApiConnector:
         source: SourceRegistry,
         raw_content: str,
         raw_metadata: Dict[str, Any],
-    ) -> RawEvent:
-        """Write raw payload directly to raw_events table preserving provenance."""
+    ) -> Optional[RawEvent]:
+        """Write raw payload to raw_events preserving provenance, or return None if already stored."""
         payload_hash = compute_payload_hash(raw_content)
+        if is_known_payload(session, source.id, payload_hash):
+            return None
 
         raw_event = RawEvent(
             id=uuid.uuid4(),
@@ -112,7 +135,8 @@ class GovApiConnector(BaseApiConnector):
                 "ingested_via": "GovApiConnector",
             }
             raw_event = self.persist_raw_event(session, ingestion_run_id, source, raw_str, metadata)
-            raw_events.append(raw_event)
+            if raw_event:
+                raw_events.append(raw_event)
 
         logger.info("Lane 1: Ingested %d raw events from '%s'", len(raw_events), source.name)
         return raw_events
@@ -152,7 +176,8 @@ class PortalApiConnector(BaseApiConnector):
                 "ingested_via": "PortalApiConnector",
             }
             raw_event = self.persist_raw_event(session, ingestion_run_id, source, raw_str, metadata)
-            raw_events.append(raw_event)
+            if raw_event:
+                raw_events.append(raw_event)
 
         logger.info("Lane 2: Ingested %d raw events from '%s'", len(raw_events), source.name)
         return raw_events

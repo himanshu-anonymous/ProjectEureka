@@ -2,6 +2,7 @@
 # Use the core, app, worker and newspaper-gpu profiles.
 x-newspaper-db: &newspaper-db
   ENVIRONMENT: production
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set the production API signing secret}
   POSTGRES_HOST: postgres
   POSTGRES_PORT: "5432"
   POSTGRES_DB: ${POSTGRES_DB:-eureka_master}
@@ -93,7 +94,6 @@ services:
     command: ["uvicorn", "eureka.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
     environment:
       <<: [*newspaper-db, *newspaper-flags]
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set the production API signing secret}
       NEO4J_PASSWORD: ${NEO4J_PASSWORD:?Set the project Neo4j password}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
     volumes:

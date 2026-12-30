@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { useTranslation } from '@/lib/translations';
 import { LockClosedIcon, ChevronDownIcon, ArrowDownTrayIcon } from '@heroicons/react/20/solid';
@@ -23,7 +24,6 @@ export const DashboardToolbar: React.FC<DashboardToolbarProps> = ({ presetDistri
     searchDistrict,
     setSearchDistrict,
     setSelectedDistrictId,
-    setToast,
     isBigScreen,
     toggleBigScreen,
     setCopilotOpen,
@@ -40,15 +40,6 @@ export const DashboardToolbar: React.FC<DashboardToolbarProps> = ({ presetDistri
     : isDivisionScoped
     ? (language === 'mr' ? 'विभागीय मंजुरी' : 'Divisional Clearance')
     : (language === 'mr' ? 'राज्यस्तरीय मंजुरी' : 'Statewide Clearance');
-
-  const handleExport = () => {
-    setToast({
-      type: 'success',
-      message: language === 'mr'
-        ? 'माहिती अहवाल यशस्वीरित्या निर्यात केला.'
-        : 'Telemetry operations report exported successfully (CSV/PDF).',
-    });
-  };
 
   // Highlight district across all dashboard panels
   const highlightDistrict = (districtId: string) => {
@@ -167,15 +158,10 @@ export const DashboardToolbar: React.FC<DashboardToolbarProps> = ({ presetDistri
         </div>
 
         {/* 3. Primary Export / Action Button */}
-        <button
-          type="button"
-          onClick={handleExport}
-          className="h-5 sm:h-5.5 px-2 rounded bg-slate-900 hover:bg-slate-800 text-white text-[9.5px] font-medium flex items-center gap-1 transition-colors cursor-pointer shadow-2xs active:scale-[0.98]"
-          title={language === 'mr' ? 'माहिती अहवाल निर्यात करा' : 'Export Telemetry Report'}
-        >
+        <NotConnectedButton className="h-5 sm:h-5.5 px-2 rounded bg-slate-900 hover:bg-slate-800 text-white text-[9.5px] font-medium flex items-center gap-1 transition-colors shadow-2xs active:scale-[0.98]">
           <ArrowDownTrayIcon className="w-3 h-3 text-white shrink-0" />
           <span>{language === 'mr' ? 'अहवाल निर्यात' : 'Export Telemetry Report'}</span>
-        </button>
+        </NotConnectedButton>
 
         {/* 4. War Room Big Screen Fullscreen Toggle */}
         <button

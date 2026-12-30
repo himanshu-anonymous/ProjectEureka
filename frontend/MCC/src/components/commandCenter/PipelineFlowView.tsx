@@ -1,13 +1,14 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { MaterialIcon, MaterialIconName } from '@/components/shared/MaterialIcon';
+import { EmptyFeed } from '@/components/shared/EmptyFeed';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
+import { isDemoDataEnabled } from '@/lib/demoMode';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import {
   generate100Logs,
-  generateNextLiveLog,
   generate100Audits,
-  generateNextLiveAudit,
   LogItem,
   AuditItem,
 } from '@/data/telemetryLogsAndAuditData';
@@ -37,45 +38,16 @@ export const PipelineFlowView: React.FC = () => {
   const [logSearch, setLogSearch] = useState<string>('');
   const [auditActor, setAuditActor] = useState<string>('All Officers');
 
-  // 100 Logs and 100 Audits Dynamic State with Live Feeding
-  const [logs, setLogs] = useState<LogItem[]>(generate100Logs);
-  const [audits, setAudits] = useState<AuditItem[]>(generate100Audits);
-  const [liveLogsActive, setLiveLogsActive] = useState<boolean>(true);
-  const [liveAuditsActive, setLiveAuditsActive] = useState<boolean>(true);
-  const [lastNewLogId, setLastNewLogId] = useState<string | null>(null);
-  const [lastNewAuditId, setLastNewAuditId] = useState<string | null>(null);
-
-  // Live Feeding Loop for Logs (2.4s interval)
-  useEffect(() => {
-    if (!liveLogsActive) return;
-    let counter = 101;
-    const interval = setInterval(() => {
-      const newLog = generateNextLiveLog(counter++);
-      setLastNewLogId(newLog.id);
-      setLogs((prev) => [newLog, ...prev]);
-    }, 2400);
-    return () => clearInterval(interval);
-  }, [liveLogsActive]);
-
-  // Live Feeding Loop for Audit (3.8s interval)
-  useEffect(() => {
-    if (!liveAuditsActive) return;
-    let counter = 101;
-    const interval = setInterval(() => {
-      const newAudit = generateNextLiveAudit(counter++);
-      setLastNewAuditId(newAudit.id);
-      setAudits((prev) => [newAudit, ...prev]);
-    }, 3800);
-    return () => clearInterval(interval);
-  }, [liveAuditsActive]);
+  const [logs] = useState<LogItem[]>(() => (isDemoDataEnabled() ? generate100Logs() : []));
+  const [audits] = useState<AuditItem[]>(() => (isDemoDataEnabled() ? generate100Audits() : []));
 
   const sections: SectionMeta[] = [
-    { id: 'telemetry', number: 1, titleEn: 'Telemetry (Animated Flow)', titleMr: 'दूरमिती प्रवाह (ॲनिमेटेड)', icon: 'podcasts', badge: '5 Gateways Live' },
-    { id: 'pipelining', number: 2, titleEn: 'Pipelining (Animated Flow)', titleMr: 'पाइपलाइन प्रवाह (ॲनिमेटेड)', icon: 'layers', badge: '6 Stages Live' },
-    { id: 'monitoring', number: 3, titleEn: 'Monitoring', titleMr: 'देखरेख व मॉनिटरिंग', icon: 'bar_chart', badge: '99.98% SLA' },
+    { id: 'telemetry', number: 1, titleEn: 'Telemetry (Animated Flow)', titleMr: 'दूरमिती प्रवाह (ॲनिमेटेड)', icon: 'podcasts', badge: '5 Gateways' },
+    { id: 'pipelining', number: 2, titleEn: 'Pipelining (Animated Flow)', titleMr: 'पाइपलाइन प्रवाह (ॲनिमेटेड)', icon: 'layers', badge: '6 Stages' },
+    { id: 'monitoring', number: 3, titleEn: 'Monitoring', titleMr: 'देखरेख व मॉनिटरिंग', icon: 'bar_chart', badge: 'Sample' },
     { id: 'database', number: 4, titleEn: 'Database', titleMr: 'डेटाबेस व्यवस्थापन', icon: 'dns', badge: 'TimescaleDB' },
-    { id: 'logs', number: 5, titleEn: 'Logs', titleMr: 'प्रणाली नोंदी', icon: 'description', badge: 'Live Stream' },
-    { id: 'audit', number: 6, titleEn: 'Audit', titleMr: 'सुरक्षा व पडताळणी ऑडिट', icon: 'verified_user', badge: 'Tamper-Proof' },
+    { id: 'logs', number: 5, titleEn: 'Logs', titleMr: 'प्रणाली नोंदी', icon: 'description', badge: 'Sample' },
+    { id: 'audit', number: 6, titleEn: 'Audit', titleMr: 'सुरक्षा व पडताळणी ऑडिट', icon: 'verified_user', badge: 'Sample' },
   ];
 
   return (
@@ -340,34 +312,17 @@ export const PipelineFlowView: React.FC = () => {
                 <h3 className="text-sm font-bold text-gov-primary">
                   {language === 'mr' ? 'ॲप्लिकेशन प्रणाली लॉग प्रवाह' : 'Application Logs Stream'}
                 </h3>
-                <button
-                  onClick={() => setLiveLogsActive(!liveLogsActive)}
-                  className={`px-2 py-0.5 rounded text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer border transition-colors ${
-                    liveLogsActive
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                      : 'bg-slate-100 text-slate-600 border-slate-300'
-                  }`}
-                >
-                  {liveLogsActive ? (
-                    <span className="relative flex h-2 w-2 shrink-0 will-change-transform transform-gpu">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                    </span>
-                  ) : (
-                    <span className="w-2 h-2 rounded-full bg-slate-400 shrink-0" />
-                  )}
-                  <span>Live Feed: {liveLogsActive ? 'FEEDING (2.4s)' : 'PAUSED'}</span>
-                </button>
+                {logs.length > 0 && <SampleDataBadge />}
               </div>
               <p className="text-xs text-content-secondary mt-0.5">
-                Real-time server log stream ({logs.length} records in memory, live auto-feeding)
+                {language === 'mr' ? `${logs.length} नोंदी` : `${logs.length} records`}
               </p>
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
               <input
                 type="text"
-                placeholder="Search 100+ logs..."
+                placeholder="Search logs..."
                 value={logSearch}
                 onChange={(e) => setLogSearch(e.target.value)}
                 className="px-2.5 py-1 bg-surface border border-slate-300 rounded text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-gov-blue/20"
@@ -379,6 +334,7 @@ export const PipelineFlowView: React.FC = () => {
           </div>
 
           <div className="bg-slate-950 text-slate-200 rounded-lg p-4 font-mono text-xs max-h-[440px] overflow-y-auto space-y-1.5 border border-slate-800 scroll-smooth">
+            {logs.length === 0 && <EmptyFeed source="unavailable" />}
             {logs
               .filter((l) => {
                 const matchesLevel = logLevel === 'ALL' || l.level === logLevel;
@@ -389,7 +345,6 @@ export const PipelineFlowView: React.FC = () => {
                 return matchesLevel && matchesSearch;
               })
               .map((lg) => {
-                const isNew = lg.id === lastNewLogId;
                 const levelColor =
                   lg.level === 'ERROR'
                     ? 'text-rose-400 bg-rose-950/40 border-rose-800'
@@ -400,11 +355,7 @@ export const PipelineFlowView: React.FC = () => {
                 return (
                   <div
                     key={lg.id}
-                    className={`flex items-start gap-2.5 py-1 px-1.5 rounded transition-colors duration-300 border-b border-slate-900/80 ${
-                      isNew
-                        ? 'bg-emerald-950/70 border border-emerald-500 animate-in fade-in slide-in-from-top-2 duration-300'
-                        : 'hover:bg-slate-900/70'
-                    }`}
+                    className="flex items-start gap-2.5 py-1 px-1.5 rounded transition-colors duration-300 border-b border-slate-900/80 hover:bg-slate-900/70"
                   >
                     <span className="text-slate-500 shrink-0 text-[11px]">{lg.timestamp}</span>
                     <span className={`px-1.5 py-0.2 rounded border text-[10px] font-bold shrink-0 ${levelColor}`}>
@@ -431,32 +382,12 @@ export const PipelineFlowView: React.FC = () => {
                 <h3 className="text-sm font-bold text-gov-primary">
                   {language === 'mr' ? 'सुरक्षा व प्रशासकीय कृती ऑडिट इतिहास' : 'Security & Action Audit Trail'}
                 </h3>
-                <button
-                  onClick={() => setLiveAuditsActive(!liveAuditsActive)}
-                  className={`px-2 py-0.5 rounded text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer border transition-colors ${
-                    liveAuditsActive
-                      ? 'bg-amber-50 text-amber-800 border-amber-300'
-                      : 'bg-slate-100 text-slate-600 border-slate-300'
-                  }`}
-                >
-                  {liveAuditsActive ? (
-                    <span className="relative flex h-2 w-2 shrink-0 will-change-transform transform-gpu">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500" />
-                    </span>
-                  ) : (
-                    <span className="w-2 h-2 rounded-full bg-slate-400 shrink-0" />
-                  )}
-                  <span>Live Audit: {liveAuditsActive ? 'FEEDING (3.8s)' : 'PAUSED'}</span>
-                </button>
+                {audits.length > 0 && <SampleDataBadge />}
               </div>
               <p className="text-xs text-content-secondary mt-0.5">
                 Actor Filter: <span className="font-bold text-gov-primary">{auditActor}</span> ({audits.length} records in memory)
               </p>
             </div>
-            <span className="text-xs font-mono text-emerald-700 bg-emerald-50 px-2 py-1 rounded border border-emerald-300">
-              Integrity: Cryptographically Signed
-            </span>
           </div>
 
           <div className="overflow-x-auto border border-borderLine-standard rounded-lg max-h-[460px] overflow-y-auto">
@@ -484,16 +415,10 @@ export const PipelineFlowView: React.FC = () => {
                     return true;
                   })
                   .map((aud) => {
-                    const isNew = aud.id === lastNewAuditId;
-
                     return (
                       <tr
                         key={aud.id}
-                        className={`transition-colors duration-300 ${
-                          isNew
-                            ? 'bg-amber-100/80 animate-in fade-in slide-in-from-top-2 duration-300'
-                            : 'hover:bg-slate-50'
-                        }`}
+                        className="transition-colors duration-300 hover:bg-slate-50"
                       >
                         <td className="py-2.5 px-3 font-mono font-bold text-gov-primary">{aud.id}</td>
                         <td className="py-2.5 px-3 font-mono text-slate-500">{aud.timestamp}</td>
@@ -517,6 +442,7 @@ export const PipelineFlowView: React.FC = () => {
                   })}
               </tbody>
             </table>
+            {audits.length === 0 && <EmptyFeed source="unavailable" />}
           </div>
         </div>
       )}

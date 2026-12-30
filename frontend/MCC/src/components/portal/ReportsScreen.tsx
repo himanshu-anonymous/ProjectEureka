@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { KONKAN_DAILY_OPERATIONS_REPORT } from '@/lib/serverData';
 
@@ -66,9 +67,7 @@ const INITIAL_REPORTS: ReportItem[] = [
 
 export const ReportsScreen: React.FC = () => {
   const { language } = useDashboardStore();
-  const [reports, setReports] = useState<ReportItem[]>(INITIAL_REPORTS);
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [isGenerateModalOpen, setIsGenerateModalOpen] = useState(false);
+  const reports = INITIAL_REPORTS;
   const [activeReportTab, setActiveReportTab] = useState<'lineDepts' | 'vip' | 'social'>('lineDepts');
   const [deptSearch, setDeptSearch] = useState('');
   const [deptPage, setDeptPage] = useState(1);
@@ -95,8 +94,8 @@ export const ReportsScreen: React.FC = () => {
   const getDeptStatus = (releases: number) => {
     if (releases >= 4) {
       return {
-        labelEn: 'Live Published',
-        labelMr: 'थेट प्रकाशित',
+        labelEn: 'Published',
+        labelMr: 'प्रकाशित',
         dotClass: 'bg-emerald-500',
         textClass: 'text-emerald-700',
       };
@@ -115,43 +114,6 @@ export const ReportsScreen: React.FC = () => {
       dotClass: 'bg-amber-500',
       textClass: 'text-amber-700',
     };
-  };
-
-  // Custom report form state
-  const [reportType, setReportType] = useState('Daily Media Summary');
-  const [reportDivision, setReportDivision] = useState('All Maharashtra');
-  const [reportFormat, setReportFormat] = useState('PDF');
-  const [isGenerating, setIsGenerating] = useState(false);
-
-  const handleExport = (id: string) => {
-    setDownloadingId(id);
-    setTimeout(() => {
-      setDownloadingId(null);
-    }, 1200);
-  };
-
-  const handleGenerateDossier = (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsGenerating(true);
-
-    setTimeout(() => {
-      const idNum = Math.floor(105 + Math.random() * 800);
-      const newReport: ReportItem = {
-        id: `RPT-MAHA-${idNum}`,
-        titleEn: `${reportType} (${reportDivision})`,
-        titleMr: `${reportType === 'Daily Media Summary' ? 'दैनंदिन प्रसारमाध्यम सारांश' : reportType === 'District CPI Scorecard' ? 'जिल्हा सीपीआय गुणपत्रिका' : reportType === 'Crisis SLA Audit' ? 'आपत्कालीन एसएलए लेखापरीक्षण' : 'विभागीय मीडिया लेखापरीक्षण'} (${reportDivision})`,
-        typeEn: reportType.includes('Index') || reportType.includes('Scorecard') ? '100-Point Index' : 'Custom Dossier',
-        typeMr: reportType.includes('Index') || reportType.includes('Scorecard') ? '१००-गुण निर्देशांक' : 'सानुकूल डॉसियर',
-        periodEn: 'Generated Just Now',
-        periodMr: 'आत्ताच तयार केले',
-        format: reportFormat,
-        size: '5.2 MB',
-      };
-
-      setReports([newReport, ...reports]);
-      setIsGenerating(false);
-      setIsGenerateModalOpen(false);
-    }, 1500);
   };
 
   return (
@@ -174,14 +136,10 @@ export const ReportsScreen: React.FC = () => {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsGenerateModalOpen(true)}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-gov-primary text-white rounded-lg text-xs font-semibold hover:bg-gov-primary-dark transition-colors shadow-2xs self-start sm:self-auto cursor-pointer"
-        >
+        <NotConnectedButton className="flex items-center gap-1.5 px-3 py-1.5 bg-gov-primary text-white rounded-lg text-xs font-semibold hover:bg-gov-primary-dark transition-colors shadow-2xs self-start sm:self-auto">
           <MaterialIcon name="add" size="xs" className="text-amber-400" />
           <span>{language === 'mr' ? 'नवीन डॉसियर तयार करा' : 'Generate Dossier'}</span>
-        </button>
+        </NotConnectedButton>
       </div>
 
       {/* Official Daily Operations Card (Excel Ingested) */}
@@ -424,8 +382,6 @@ export const ReportsScreen: React.FC = () => {
 
         <div className="divide-y divide-slate-100 text-xs">
           {reports.map((rpt) => {
-            const isDownloading = downloadingId === rpt.id;
-
             return (
               <div
                 key={rpt.id}
@@ -452,175 +408,15 @@ export const ReportsScreen: React.FC = () => {
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleExport(rpt.id)}
-                  disabled={isDownloading}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 border rounded text-xs font-semibold transition-colors shadow-2xs self-start sm:self-center cursor-pointer ${
-                    isDownloading
-                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                      : 'border-slate-300 text-slate-700 hover:bg-slate-100'
-                  }`}
-                  aria-label={`Export ${language === 'mr' ? rpt.titleMr : rpt.titleEn}`}
-                >
-                  {isDownloading ? (
-                    <>
-                      <MaterialIcon name="check" size="xs" className="text-emerald-600" />
-                      <span>{language === 'mr' ? 'निर्यात पूर्ण' : 'Exported'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <MaterialIcon name="download" size="xs" className="text-slate-500" />
-                      <span>{language === 'mr' ? 'डॉसियर निर्यात' : 'Export Dossier'}</span>
-                    </>
-                  )}
-                </button>
+                <NotConnectedButton className="flex items-center gap-1.5 px-3 py-1.5 border rounded text-xs font-semibold shadow-2xs self-start sm:self-center border-slate-300 text-slate-700">
+                  <MaterialIcon name="download" size="xs" className="text-slate-500" />
+                  <span>{language === 'mr' ? 'डॉसियर निर्यात' : 'Export Dossier'}</span>
+                </NotConnectedButton>
               </div>
             );
           })}
         </div>
       </div>
-
-      {/* Generate Custom Dossier Modal */}
-      {isGenerateModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="report-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
-        >
-          <div className="bg-white rounded-lg border border-slate-300 max-w-md w-full p-5 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-              <div className="flex items-center gap-2">
-                <MaterialIcon name="bar_chart" size="sm" className="text-gov-primary" />
-                <h3 id="report-modal-title" className="text-sm font-bold text-gov-primary">
-                  {language === 'mr' ? 'मागणीनुसार गुप्तवार्ता डॉसियर तयार करा' : 'Generate On-Demand Intelligence Dossier'}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsGenerateModalOpen(false)}
-                className="p-1 rounded text-slate-400 hover:text-slate-600 cursor-pointer"
-                aria-label="Close dialog"
-              >
-                <MaterialIcon name="close" size="sm" />
-              </button>
-            </div>
-
-            <form onSubmit={handleGenerateDossier} className="space-y-3 text-xs">
-              <div className="space-y-1">
-                <label className="font-semibold text-slate-800">
-                  {language === 'mr' ? 'डॉसियर अहवाल प्रकार' : 'Dossier Report Type'}
-                </label>
-                <select
-                  value={reportType}
-                  onChange={(e) => setReportType(e.target.value)}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs bg-white text-slate-900 focus:outline-none focus:border-gov-blue"
-                >
-                  <option value="Daily Media Summary">
-                    {language === 'mr' ? 'दैनंदिन माध्यम गुप्तवार्ता आणि टोन सारांश' : 'Daily Media Intelligence & Tone Digest'}
-                  </option>
-                  <option value="District CPI Scorecard">
-                    {language === 'mr' ? 'साप्ताहिक ३६-जिल्हा सीपीआय संमिश्र गुणपत्रिका' : 'Weekly 36-District CPI Composite Scorecard'}
-                  </option>
-                  <option value="Crisis SLA Audit">
-                    {language === 'mr' ? 'आपत्कालीन प्रतिसाद ९०-मिनिट एसएलए लेखापरीक्षण' : 'Crisis Response 90-Min SLA Audit'}
-                  </option>
-                  <option value="Departmental Media Audit">
-                    {language === 'mr' ? 'विभागीय जनसंपर्क आणि एअरटाईम लेखापरीक्षण' : 'Departmental Public Relations & Airtime Audit'}
-                  </option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-semibold text-slate-800">
-                  {language === 'mr' ? 'प्रशासकीय विभाग व्याप्ती' : 'Administrative Division Scope'}
-                </label>
-                <select
-                  value={reportDivision}
-                  onChange={(e) => setReportDivision(e.target.value)}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs bg-white text-slate-900 focus:outline-none focus:border-gov-blue"
-                >
-                  <option value="All Maharashtra">
-                    {language === 'mr' ? 'संपूर्ण महाराष्ट्र (३६ जिल्हे)' : 'All Maharashtra (36 Districts)'}
-                  </option>
-                  <option value="Pune Division">
-                    {language === 'mr' ? 'पुणे विभाग (५ जिल्हे)' : 'Pune Division (5 Districts)'}
-                  </option>
-                  <option value="Konkan Division">
-                    {language === 'mr' ? 'कोकण विभाग (७ जिल्हे)' : 'Konkan Division (7 Districts)'}
-                  </option>
-                  <option value="Nashik Division">
-                    {language === 'mr' ? 'नाशिक विभाग (५ जिल्हे)' : 'Nashik Division (5 Districts)'}
-                  </option>
-                  <option value="Chhatrapati Sambhajinagar Division">
-                    {language === 'mr' ? 'छत्रपती संभाजीनगर (८ जिल्हे)' : 'Chhatrapati Sambhajinagar (8 Districts)'}
-                  </option>
-                  <option value="Amravati Division">
-                    {language === 'mr' ? 'अमरावती विभाग (५ जिल्हे)' : 'Amravati Division (5 Districts)'}
-                  </option>
-                  <option value="Nagpur Division">
-                    {language === 'mr' ? 'नागपूर विभाग (६ जिल्हे)' : 'Nagpur Division (6 Districts)'}
-                  </option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-semibold text-slate-800">
-                  {language === 'mr' ? 'निर्यात स्वरूप' : 'Export Format'}
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {['PDF', 'PDF & CSV', 'XLSX'].map((fmt) => (
-                    <button
-                      key={fmt}
-                      type="button"
-                      onClick={() => setReportFormat(fmt)}
-                      className={`py-1.5 px-2 rounded border text-center font-mono font-bold transition-colors cursor-pointer ${
-                        reportFormat === fmt
-                          ? 'bg-gov-primary text-white border-gov-primary shadow-2xs'
-                          : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
-                      }`}
-                    >
-                      {fmt}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setIsGenerateModalOpen(false)}
-                  className="px-3 py-1.5 border border-slate-300 rounded text-slate-700 hover:bg-slate-100 text-xs font-medium cursor-pointer"
-                >
-                  {language === 'mr' ? 'रद्द करा' : 'Cancel'}
-                </button>
-                <button
-                  type="submit"
-                  disabled={isGenerating}
-                  className={`flex items-center gap-1.5 px-4 py-1.5 rounded text-xs font-bold transition-colors shadow-2xs cursor-pointer ${
-                    isGenerating
-                      ? 'bg-gov-accent text-white'
-                      : 'bg-gov-primary hover:bg-gov-primary-dark text-white'
-                  }`}
-                >
-                  {isGenerating ? (
-                    <>
-                      <MaterialIcon name="progress_activity" size="xs" spin={true} />
-                      <span>{language === 'mr' ? 'डॉसियर संकलित करत आहे...' : 'Compiling Dossier...'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <MaterialIcon name="download" size="xs" />
-                      <span>{language === 'mr' ? 'तयार करा आणि संकलित करा' : 'Generate & Compile'}</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

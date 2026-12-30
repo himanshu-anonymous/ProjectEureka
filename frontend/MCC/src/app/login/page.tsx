@@ -14,15 +14,5 @@ export default async function LoginPage() {
     }
   }
 
-  const userCookie = cookieStore.get('maha_auth_user')?.value;
-  if (userCookie) {
-    try {
-      const parsed = JSON.parse(userCookie);
-      if (parsed?.username) {
-        redirect('/');
-      }
-    } catch {}
-  }
-
   return <LoginScreen />;
 }

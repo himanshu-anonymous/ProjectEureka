@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 
@@ -184,14 +185,10 @@ export const FACT_CHECK_RECORDS: FactCheckItem[] = [
 ];
 
 export const FactCheckScreen: React.FC = () => {
-  const { language, setToast } = useDashboardStore();
+  const { language } = useDashboardStore();
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [inspectingItem, setInspectingItem] = useState<FactCheckItem | null>(null);
-  const [showSubmitModal, setShowSubmitModal] = useState<boolean>(false);
-  const [userClaimInput, setUserClaimInput] = useState<string>('');
-  const [userUrlInput, setUserUrlInput] = useState<string>('');
-  const [userContact, setUserContact] = useState<string>('');
 
   const filteredItems = useMemo(() => {
     return FACT_CHECK_RECORDS.filter((item) => {
@@ -210,60 +207,6 @@ export const FactCheckScreen: React.FC = () => {
       return matchesCategory && matchesSearch;
     });
   }, [selectedCategory, searchQuery]);
-
-  const handleShareOnWhatsApp = (item: FactCheckItem) => {
-    const text =
-      language === 'mr'
-        ? `*डीआयपीआर तथ्य तपासणी (DIPR Fact Check)*\n\n*दावा:* ${item.titleMr}\n*सत्य:* ${item.factMr}\n\n*अधिकृत निकाल:* ${item.verdictMr} (${item.caseNumber})\n\nमहाराष्ट्र शासन माहिती व जनसंपर्क महासंचालनालय (DIPR) द्वारे प्रमाणित.`
-        : `*DIPR Fact-Check Alert (Govt of Maharashtra)*\n\n*Claim:* ${item.title}\n*Fact:* ${item.fact}\n\n*Official Verdict:* ${item.verdict} (${item.caseNumber})\n\nVerified by Directorate of Information & Public Relations (DIPR).`;
-
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text);
-      setToast({
-        message:
-          language === 'mr'
-            ? 'तथ्य तपासणी संदेश कॉपी झाला! आपण व्हॉट्सअॅप ग्रुपमध्ये थेट शेअर करू शकता.'
-            : 'Fact-Check debunk text copied! You can paste and share directly on WhatsApp.',
-        type: 'success',
-      });
-    }
-  };
-
-  const handleDownloadClarification = (item: FactCheckItem) => {
-    setToast({
-      message:
-        language === 'mr'
-          ? `डीआयपीआर अधिकृत खुलासा पत्रक (${item.caseNumber}.pdf) डाउनलोड झाले.`
-          : `Official DIPR Clarification Bulletin (${item.caseNumber}.pdf) downloaded.`,
-      type: 'info',
-    });
-  };
-
-  const handleSubmitUserClaim = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!userClaimInput.trim()) {
-      setToast({
-        message:
-          language === 'mr'
-            ? 'कृपया दाव्याचा मजकूर किंवा बातमी लिहा.'
-            : 'Please enter the viral claim or headline text.',
-        type: 'error',
-      });
-      return;
-    }
-    const trackingNo = `DIPR-FC-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-    setShowSubmitModal(false);
-    setUserClaimInput('');
-    setUserUrlInput('');
-    setUserContact('');
-    setToast({
-      message:
-        language === 'mr'
-          ? `आपला दावा यशस्वीरित्या नोंदवला गेला आहे! ट्रॅकिंग क्र: ${trackingNo}. डीआयपीआर सायबर कक्ष २४ तासांत पडताळणी करेल.`
-          : `Claim registered successfully! Case Reference: ${trackingNo}. DIPR Cyber Desk will verify within 24 hours.`,
-      type: 'success',
-    });
-  };
 
   return (
     <div className="p-4 sm:p-5 max-w-[1740px] w-full mx-auto space-y-4">
@@ -287,29 +230,15 @@ export const FactCheckScreen: React.FC = () => {
 
         {/* Global Action Tools */}
         <div className="flex items-center gap-2 flex-wrap">
-          <button
-            onClick={() =>
-              setToast({
-                message:
-                  language === 'mr'
-                    ? 'दैनिक तथ्य पडताळणी बुलेटिन (२४ ऑक्टोबर २०२६) डाऊनलोड झाले.'
-                    : 'Daily Fact-Check Compendium (24 Oct 2026) downloaded.',
-                type: 'info',
-              })
-            }
-            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer border border-slate-200"
-          >
+          <NotConnectedButton className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 border border-slate-200">
             <MaterialIcon name="download" size="xs" />
             <span>{language === 'mr' ? 'दैनिक बुलेटिन' : 'Daily Compendium'}</span>
-          </button>
+          </NotConnectedButton>
 
-          <button
-            onClick={() => setShowSubmitModal(true)}
-            className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
-          >
+          <NotConnectedButton className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-1.5">
             <MaterialIcon name="add" size="xs" />
             <span>{language === 'mr' ? 'पडताळणी अर्ज' : 'Submit Claim'}</span>
-          </button>
+          </NotConnectedButton>
         </div>
       </div>
 
@@ -567,21 +496,14 @@ export const FactCheckScreen: React.FC = () => {
                 </button>
 
                 <div className="flex items-center gap-1.5">
-                  <button
-                    onClick={() => handleDownloadClarification(item)}
-                    title={language === 'mr' ? 'अधिकृत पत्रक डाउनलोड' : 'Download Official Bulletin'}
-                    className="p-1.5 bg-white hover:bg-slate-100 text-slate-600 rounded-lg border border-slate-200 transition-colors cursor-pointer"
-                  >
+                  <NotConnectedButton className="p-1.5 bg-white hover:bg-slate-100 text-slate-600 rounded-lg border border-slate-200 transition-colors">
                     <MaterialIcon name="download" size="xs" />
-                  </button>
+                  </NotConnectedButton>
 
-                  <button
-                    onClick={() => handleShareOnWhatsApp(item)}
-                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer shadow-2xs"
-                  >
+                  <NotConnectedButton className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1 shadow-2xs">
                     <MaterialIcon name="share" size="xs" />
                     <span>{language === 'mr' ? 'WhatsApp' : 'Share'}</span>
-                  </button>
+                  </NotConnectedButton>
                 </div>
               </div>
             </div>
@@ -699,114 +621,24 @@ export const FactCheckScreen: React.FC = () => {
                     </div>
                     <div className="text-[11px] text-slate-500">
                       {language === 'mr'
-                        ? 'डिजिटल स्वाक्षरीने प्रमाणित सत्य पडताळणी अहवाल'
-                        : 'Cryptographically Verified Official Truth Clarification Record'}
+                        ? 'नमुना पडताळणी अहवाल'
+                        : 'Sample clarification record'}
                     </div>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => handleShareOnWhatsApp(inspectingItem)}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
-                  >
+                  <NotConnectedButton className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5">
                     <MaterialIcon name="share" size="xs" />
                     <span>{language === 'mr' ? 'WhatsApp वर शेअर करा' : 'Share on WhatsApp'}</span>
-                  </button>
-                  <button
-                    onClick={() => handleDownloadClarification(inspectingItem)}
-                    className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
-                  >
+                  </NotConnectedButton>
+                  <NotConnectedButton className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5">
                     <MaterialIcon name="download" size="xs" />
                     <span>{language === 'mr' ? 'प्रत डाउनलोड' : 'Download PDF'}</span>
-                  </button>
+                  </NotConnectedButton>
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* 7. CITIZEN TIP-LINE SUBMISSION MODAL */}
-      {showSubmitModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-300 shadow-2xl overflow-hidden my-8">
-            <div className="bg-gov-primary text-white p-5 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <MaterialIcon name="speaker_notes" size="sm" />
-                <h3 className="text-sm font-bold text-white">
-                  {language === 'mr' ? 'नागरिक व माध्यम तथ्य पडताळणी नोंदणी कक्ष' : 'Submit Claim for DIPR Fact-Check'}
-                </h3>
-              </div>
-              <button
-                onClick={() => setShowSubmitModal(false)}
-                className="p-1 rounded-lg text-white/80 hover:text-white cursor-pointer"
-              >
-                <MaterialIcon name="close" size="sm" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmitUserClaim} className="p-6 space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {language === 'mr' ? 'व्हायरल दावा किंवा बातमीचा मजकूर *' : 'Viral Claim or Headline Text *'}
-                </label>
-                <textarea
-                  required
-                  rows={3}
-                  value={userClaimInput}
-                  onChange={(e) => setUserClaimInput(e.target.value)}
-                  placeholder={
-                    language === 'mr'
-                      ? 'व्हॉट्सअॅपवर फिरणारा दावा, परिपत्रक किंवा बातमी येथे लिहा...'
-                      : 'Paste the viral claim, forwarded text or circular details...'
-                  }
-                  className="w-full text-xs p-3 border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-rose-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {language === 'mr' ? 'सोशल मीडिया लिंक (पर्यायी)' : 'Social Media Link (Optional)'}
-                </label>
-                <input
-                  type="text"
-                  value={userUrlInput}
-                  onChange={(e) => setUserUrlInput(e.target.value)}
-                  placeholder="https://x.com/... किंवा YouTube लिंक"
-                  className="w-full text-xs p-2.5 border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-rose-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {language === 'mr' ? 'आपला मोबाईल / ईमेल (अपडेट्ससाठी)' : 'Mobile or Email for Updates'}
-                </label>
-                <input
-                  type="text"
-                  value={userContact}
-                  onChange={(e) => setUserContact(e.target.value)}
-                  placeholder="उदा. 98200XXXXX किंवा email@domain.com"
-                  className="w-full text-xs p-2.5 border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:ring-2 focus:ring-rose-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setShowSubmitModal(false)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold cursor-pointer"
-                >
-                  {language === 'mr' ? 'रद्द करा' : 'Cancel'}
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
-                >
-                  {language === 'mr' ? 'पडताळणीसाठी पाठवा' : 'Submit for Verification'}
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}

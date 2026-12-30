@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { signAuthToken, verifyAuthToken } from '../src/lib/jwt.js';
+import { signAuthToken, verifyAuthToken } from '../src/lib/jwt.ts';
 
 const ROOT_DIR = process.cwd();
 
@@ -67,8 +67,8 @@ describe('Authenticated Session & /login Redirection Suite', () => {
       "Middleware must redirect to '/' when authenticated"
     );
     assert.ok(
-      content.includes("matcher: ['/login']"),
-      "Middleware config matcher must include '/login'"
+      new RegExp(`^${content.match(/matcher: \['(.+)'\]/)[1].replaceAll('\\\\', '\\')}$`).test('/login'),
+      'Middleware must run on /login'
     );
   });
 

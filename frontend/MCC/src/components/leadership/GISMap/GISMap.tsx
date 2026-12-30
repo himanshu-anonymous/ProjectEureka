@@ -1,6 +1,8 @@
 'use client';
 
 import React, { memo, useCallback, useEffect, useRef, useState, useMemo } from 'react';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
+import { displayValue, noDataLabel } from '@/lib/displayValue';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { useTranslation } from '@/lib/translations';
 import { getLocalizedStatus, getOfficerInfo } from '@/lib/dataLocalization';
@@ -1281,13 +1283,13 @@ export const GISMap: React.FC = () => {
                 <div>
                   <span className="text-slate-400 block text-[9px] uppercase font-bold">Citizen Resolution:</span>
                   <span className="text-emerald-400 font-mono font-semibold">
-                    {hoveredDistrict ? (Math.min(99.8, Math.max(93.5, 100 - ((DISTRICT_DETAILS_BY_ID[hoveredDistrict.id]?.quickStats ? 35 : 38) / 25)))).toFixed(1) : '98.4'}% (Met)
+                    {noDataLabel(language)}
                   </span>
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[9px] uppercase font-bold">Public Sentiment:</span>
                   <span className="text-emerald-400 font-mono font-semibold">
-                    {DISTRICT_DETAILS_BY_ID[hoveredDistrict.id]?.sentiment || 76}% Favorable
+                    {displayValue(DISTRICT_DETAILS_BY_ID[hoveredDistrict.id]?.sentiment, language, '%')}
                   </span>
                 </div>
                 <div>
@@ -1348,7 +1350,7 @@ export const GISMap: React.FC = () => {
                 <div className="truncate">
                   <span className="text-[10px] text-slate-500 block truncate">{language === 'mr' ? 'जिल्हाधिकारी:' : 'Collector & DM:'}</span>
                   <strong className="text-slate-900 truncate text-xs block font-bold" title={inspectedDetails?.dioOffice.collectorName}>
-                    {inspectedDetails?.dioOffice.collectorName || 'District Collector, IAS'}
+                    {inspectedDetails?.dioOffice.collectorName || noDataLabel(language)}
                   </strong>
                 </div>
               </div>
@@ -1358,7 +1360,7 @@ export const GISMap: React.FC = () => {
                   <span className="font-semibold text-slate-800 text-[11px] truncate block" title={officerName}>{officerName}</span>
                 </div>
                 <span className="text-[10px] font-mono font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 shrink-0">
-                  {inspectedDetails?.dioOffice.staffPresentToday || 8} on duty
+                  {displayValue(inspectedDetails?.dioOffice.staffPresentToday, language)} on duty
                 </span>
               </div>
             </div>
@@ -1372,20 +1374,12 @@ export const GISMap: React.FC = () => {
                 <div className="flex items-center justify-between gap-2 mt-1">
                   <div className="flex items-baseline gap-1 min-w-0 truncate">
                     <span className="text-2xl font-black font-mono text-slate-900 tracking-tight">
-                      {inspectedDetails?.cpi || storeDistrict?.cpi || 88.5}
+                      {displayValue(inspectedDetails?.cpi, language)}
                     </span>
                     <span className="text-xs font-normal text-slate-500">/ 100</span>
                   </div>
-                  <span className="text-[10px] font-mono font-bold bg-amber-500/10 text-amber-800 border border-amber-300 px-2 py-0.5 rounded shrink-0">
-                    Rank #{DISTRICT_NUMBERS[inspected.id]}
-                  </span>
+                  <SampleDataBadge />
                 </div>
-              </div>
-              <div className="border-t border-slate-200/80 pt-2 mt-2 flex items-center justify-between gap-1 text-[11px] text-slate-600">
-                <span className="truncate">
-                  {language === 'mr' ? 'दर्जा:' : 'Grade:'} <strong className="text-emerald-700 font-bold">A+ Compliant</strong>
-                </span>
-                <span className="text-slate-500 font-mono text-[10px] bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 shrink-0">Top Quintile</span>
               </div>
             </div>
 
@@ -1398,13 +1392,13 @@ export const GISMap: React.FC = () => {
                 <div className="grid grid-cols-2 gap-2 mt-1">
                   <div className="bg-white/90 p-1.5 rounded-lg border border-slate-200/80 overflow-hidden shadow-2xs">
                     <span className="text-lg font-bold font-mono text-slate-900 block leading-tight truncate">
-                      {inspectedDetails?.releases || storeDistrict?.releases || 142}
+                      {displayValue(inspectedDetails?.releases, language)}
                     </span>
                     <span className="text-[10px] text-slate-500 block truncate font-medium">{language === 'mr' ? 'सेवा प्रसिद्धी' : 'Notices'}</span>
                   </div>
                   <div className="bg-white/90 p-1.5 rounded-lg border border-slate-200/80 text-right overflow-hidden shadow-2xs">
                     <span className="text-lg font-bold font-mono text-emerald-600 block leading-tight truncate">
-                      {storeDistrict ? (Math.min(99.8, Math.max(93.5, 100 - (((storeDistrict.avgTAT ?? 40)) / 25)))).toFixed(1) : '98.4'}%
+                      {noDataLabel(language)}
                     </span>
                     <span className="text-[10px] text-slate-500 block truncate font-medium">{language === 'mr' ? 'निवारण' : 'Resolved'}</span>
                   </div>
@@ -1435,12 +1429,6 @@ export const GISMap: React.FC = () => {
                 </AccidentHoverDetail>
               )}
 
-              <div className="border-t border-slate-200/80 pt-2 mt-2 flex items-center justify-between gap-1 text-[11px] text-slate-600">
-                <span className="truncate">{language === 'mr' ? 'तक्रार निवारण दर्जा:' : 'Citizen Charter:'}</span>
-                <span className="font-bold text-emerald-700 font-mono text-[10px] bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 shrink-0">
-                  ≥ 95% ({language === 'mr' ? 'साध्य' : 'Met'})
-                </span>
-              </div>
             </div>
 
             {/* Box 4: Hoardings & Demographics */}
@@ -1458,14 +1446,14 @@ export const GISMap: React.FC = () => {
                   </div>
                   <div className="bg-white/90 p-1.5 rounded-lg border border-slate-200/80 text-right overflow-hidden shadow-2xs">
                     <span className="text-lg font-bold font-mono text-slate-700 block leading-tight truncate">
-                      {inspectedDetails?.quickStats.talukasCount || 8}
+                      {displayValue(inspectedDetails?.quickStats.talukasCount, language)}
                     </span>
                     <span className="text-[10px] text-slate-500 block truncate font-medium">Talukas</span>
                   </div>
                 </div>
               </div>
               <div className="border-t border-slate-200/80 pt-2 mt-2 flex items-center justify-between gap-1 text-[11px] text-slate-600">
-                <span className="truncate">Area: {inspectedDetails?.quickStats.areaKm2 || '8,420 km²'}</span>
+                <span className="truncate">Area: {inspectedDetails?.quickStats.areaKm2 || noDataLabel(language)}</span>
                 <span className="text-[10px] font-mono text-purple-700 font-semibold bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200 shrink-0" title="Hoardings updated regularly every night">
                   02:00 Sync
                 </span>
@@ -1480,25 +1468,25 @@ export const GISMap: React.FC = () => {
                 {language === 'mr' ? '४-स्तंभ गुणवत्ता निर्देशांक:' : '4-Pillar Quality Scorecard (25 pts each):'}
               </span>
               <span className="font-mono text-slate-500 text-[10px]">
-                Headquarters: {inspectedDetails?.quickStats.headquarters || inspected.name} • Literacy: {inspectedDetails?.quickStats.literacyRate || '84%'}
+                Headquarters: {inspectedDetails?.quickStats.headquarters || inspected.name} • Literacy: {inspectedDetails?.quickStats.literacyRate || noDataLabel(language)}
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
               <div className="bg-white p-1.5 rounded border border-slate-200 flex items-center justify-between">
                 <span className="text-slate-500 text-[10px]">1. Volume:</span>
-                <span className="font-bold font-mono text-slate-900">{storeDistrict?.volumeScore?.toFixed(1) || '24.2'} / 25</span>
+                <span className="font-bold font-mono text-slate-900">{displayValue(storeDistrict?.volumeScore, language)} / 25</span>
               </div>
               <div className="bg-white p-1.5 rounded border border-slate-200 flex items-center justify-between">
                 <span className="text-slate-500 text-[10px]">2. Citizen Resolution:</span>
-                <span className="font-bold font-mono text-slate-900">{storeDistrict?.tatScore?.toFixed(1) || '23.8'} / 25</span>
+                <span className="font-bold font-mono text-slate-900">{displayValue(storeDistrict?.tatScore, language)} / 25</span>
               </div>
               <div className="bg-white p-1.5 rounded border border-slate-200 flex items-center justify-between">
                 <span className="text-slate-500 text-[10px]">3. Sentiment:</span>
-                <span className="font-bold font-mono text-slate-900">{storeDistrict?.sentimentScore?.toFixed(1) || '21.5'} / 25</span>
+                <span className="font-bold font-mono text-slate-900">{displayValue(storeDistrict?.sentimentScore, language)} / 25</span>
               </div>
               <div className="bg-white p-1.5 rounded border border-slate-200 flex items-center justify-between">
                 <span className="text-slate-500 text-[10px]">4. Crisis SLA:</span>
-                <span className="font-bold font-mono text-slate-900">{storeDistrict?.crisisScore?.toFixed(1) || '25.0'} / 25</span>
+                <span className="font-bold font-mono text-slate-900">{displayValue(storeDistrict?.crisisScore, language)} / 25</span>
               </div>
             </div>
           </div>

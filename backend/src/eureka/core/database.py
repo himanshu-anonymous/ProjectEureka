@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager, contextmanager
 import logging
+import os
 from pathlib import Path
 from typing import AsyncGenerator, Generator
 from sqlalchemy import text, create_engine
@@ -78,7 +79,8 @@ def is_sqlite_fallback_allowed() -> bool:
     """
     curr_settings = get_settings()
     env_lower = (curr_settings.ENVIRONMENT or "").strip().lower()
-    if env_lower in ("production", "prod", "staging"):
+    app_env_lower = (getattr(curr_settings, "APP_ENV", "") or os.getenv("APP_ENV", "")).strip().lower()
+    if env_lower in ("production", "prod", "staging") or app_env_lower in ("production", "prod", "staging"):
         return False
     return bool(curr_settings.ALLOW_SQLITE_FALLBACK)
 
@@ -99,6 +101,7 @@ def _get_sqlite_fallback_path() -> Path | None:
 async def get_async_db() -> AsyncGenerator[AsyncSession, None]:
     """Dependency injection generator yielding an async database session."""
     session = None
+    fallback_engine = None
     try:
         session = AsyncSessionLocal()
         # Verify connection readiness
@@ -119,8 +122,8 @@ async def get_async_db() -> AsyncGenerator[AsyncSession, None]:
                 fb_path = _get_sqlite_fallback_path()
                 if fb_path:
                     logger.warning("Async PostgreSQL connection unavailable (%s); routing to verified local store %s", e, fb_path)
-                    fb_engine = create_async_engine(f"sqlite+aiosqlite:///{fb_path}")
-                    fb_maker = async_sessionmaker(bind=fb_engine, class_=AsyncSession, autocommit=False, autoflush=False)
+                    fallback_engine = create_async_engine(f"sqlite+aiosqlite:///{fb_path}")
+                    fb_maker = async_sessionmaker(bind=fallback_engine, class_=AsyncSession, autocommit=False, autoflush=False)
                     session = fb_maker()
                 else:
                     raise
@@ -137,13 +140,18 @@ async def get_async_db() -> AsyncGenerator[AsyncSession, None]:
         await session.rollback()
         raise
     finally:
-        await session.close()
+        try:
+            await session.close()
+        finally:
+            if fallback_engine is not None:
+                await fallback_engine.dispose()
 
 
 @asynccontextmanager
 async def async_db_context() -> AsyncGenerator[AsyncSession, None]:
     """Async context manager for background workers needing an async session."""
     session = None
+    fallback_engine = None
     try:
         session = AsyncSessionLocal()
         await session.execute(text("SELECT 1"))
@@ -163,8 +171,8 @@ async def async_db_context() -> AsyncGenerator[AsyncSession, None]:
                 fb_path = _get_sqlite_fallback_path()
                 if fb_path:
                     logger.warning("Async PostgreSQL context unavailable (%s); routing to verified local store %s", e, fb_path)
-                    fb_engine = create_async_engine(f"sqlite+aiosqlite:///{fb_path}")
-                    fb_maker = async_sessionmaker(bind=fb_engine, class_=AsyncSession, autocommit=False, autoflush=False)
+                    fallback_engine = create_async_engine(f"sqlite+aiosqlite:///{fb_path}")
+                    fb_maker = async_sessionmaker(bind=fallback_engine, class_=AsyncSession, autocommit=False, autoflush=False)
                     session = fb_maker()
                 else:
                     raise
@@ -180,13 +188,18 @@ async def async_db_context() -> AsyncGenerator[AsyncSession, None]:
         await session.rollback()
         raise
     finally:
-        await session.close()
+        try:
+            await session.close()
+        finally:
+            if fallback_engine is not None:
+                await fallback_engine.dispose()
 
 
 @contextmanager
 def sync_db_context() -> Generator[Session, None, None]:
     """Synchronous context manager for Celery workers and synchronous tasks."""
     session = None
+    fallback_engine = None
     try:
         session = SyncSessionLocal()
         session.execute(text("SELECT 1"))
@@ -206,8 +219,8 @@ def sync_db_context() -> Generator[Session, None, None]:
                 fb_path = _get_sqlite_fallback_path()
                 if fb_path:
                     logger.warning("Sync PostgreSQL context unavailable (%s); routing to verified local store %s", e, fb_path)
-                    fb_engine = create_engine(f"sqlite:///{fb_path}", connect_args={"check_same_thread": False})
-                    FbSession = sessionmaker(bind=fb_engine, autocommit=False, autoflush=False)
+                    fallback_engine = create_engine(f"sqlite:///{fb_path}", connect_args={"check_same_thread": False})
+                    FbSession = sessionmaker(bind=fallback_engine, autocommit=False, autoflush=False)
                     session = FbSession()
                 else:
                     raise
@@ -223,7 +236,11 @@ def sync_db_context() -> Generator[Session, None, None]:
         session.rollback()
         raise
     finally:
-        session.close()
+        try:
+            session.close()
+        finally:
+            if fallback_engine is not None:
+                fallback_engine.dispose()
 
 
 async def check_async_db_health() -> bool:

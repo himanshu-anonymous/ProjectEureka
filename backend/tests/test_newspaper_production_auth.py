@@ -18,6 +18,7 @@ from eureka.core.config import Settings
 @pytest.mark.parametrize("environment", ["production", "prod", "staging", "unknown"])
 def test_development_token_endpoint_is_unavailable_outside_development(monkeypatch, environment):
     monkeypatch.setattr(main.settings, "ENVIRONMENT", environment)
+    monkeypatch.setattr(main.settings, "ALLOW_DEV_TOKEN_MINT", True)
     response = TestClient(main.app).post("/api/v1/auth/token", json={
         "username": "unauthenticated", "role": "DG State Admin",
     })
@@ -25,13 +26,16 @@ def test_development_token_endpoint_is_unavailable_outside_development(monkeypat
     assert "access_token" not in response.json()
 
 
-def test_development_token_endpoint_remains_available(monkeypatch):
+@pytest.mark.parametrize("enabled", [False, True])
+def test_development_token_endpoint_requires_opt_in(monkeypatch, enabled):
     monkeypatch.setattr(main.settings, "ENVIRONMENT", "development")
+    monkeypatch.setattr(main.settings, "ALLOW_DEV_TOKEN_MINT", enabled)
+    monkeypatch.setattr(main.settings, "ENABLE_DEV_TOKEN_ENDPOINT", False)
     response = TestClient(main.app).post("/api/v1/auth/token", json={
         "username": "local-test-only", "role": "DG State Admin",
     })
-    assert response.status_code == 200
-    assert response.json()["access_token"]
+    assert response.status_code == (200 if enabled else 404)
+    assert bool(response.json().get("access_token")) == enabled
 
 
 @pytest.mark.parametrize("expiration", [None, datetime.now(timezone.utc) - timedelta(minutes=1)])
@@ -53,7 +57,7 @@ def test_production_newspaper_refuses_insecure_signing_key(key):
     result = subprocess.run([sys.executable, "-c", "import eureka.api.main"], env=env,
                             capture_output=True, text=True, timeout=60)
     assert result.returncode != 0
-    assert "Newspaper deployment requires a private JWT signing secret" in result.stderr
+    assert "JWT_SECRET_KEY must be a non-default secret" in result.stderr
 
 
 def test_production_cors_allows_only_configured_browser_origins():

@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { LeadershipMessagesSection } from './LeadershipMessagesSection';
 import { LiveStreamingLinkSection } from './LiveStreamingLinkSection';
 
@@ -11,7 +12,7 @@ export const CommandCenterRightSection: React.FC = () => {
         <h3 className="text-xs font-bold text-content-secondary uppercase tracking-wider">
           Executive Directives & State Broadcast Feed
         </h3>
-        <span className="text-[10px] font-mono text-content-muted">DG Messages & Live Feeds</span>
+        <SampleDataBadge />
       </div>
 
       {/* DG and Director messages */}

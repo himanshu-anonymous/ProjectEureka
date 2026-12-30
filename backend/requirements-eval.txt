@@ -1,0 +1,6 @@
+# Optional evaluation and offline training dependencies for Project EUREKA.
+# Kept separate from requirements.txt so production Docker images remain minimal.
+deepeval>=1.4.0
+datasets>=2.20.0
+scikit-learn>=1.5.0
+scipy>=1.13.0

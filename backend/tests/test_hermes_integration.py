@@ -93,14 +93,17 @@ def hermes_integration_db_records():
                 created_events.append(event_palghar.id)
                 created_tickets.append(palghar_ticket.id)
             else:
+                palghar_ticket.event_timestamp = datetime.now(timezone.utc) - timedelta(minutes=20)
                 palghar_ticket.status = FactCheckTicketStatus.OPEN
+                palghar_ticket.refuted_at = None
                 palghar_ticket.resolution_notes = None
 
             session.commit()
+            ticket_uuid = str(palghar_ticket.id)
     except Exception as exc:
         pytest.skip(f"Database connection unavailable: {exc}")
 
-    yield
+    yield ticket_uuid
 
     if created_tickets or created_events:
         with sync_db_context() as session:
@@ -267,7 +270,7 @@ def test_orchestrator_staging_draft_allowed(hermes_integration_db_records):
     res = orchestrator.run_task(
         prompt="Stage factual draft rebuttal for district crisis ticket.",
         context={
-            "ticket_id": "TKT-PALGHAR-001",
+            "ticket_id": hermes_integration_db_records,
             "district_code": "MH-04",
             "draft_text": "Drafted factual clarification regarding oxygen supply.",
         },
@@ -357,9 +360,9 @@ def test_fastapi_hermes_execute_staging_allowed(client, hermes_integration_db_re
         "/api/v1/hermes/execute",
         headers=headers,
         json={
-            "task": "Stage draft rebuttal for ticket TKT-PALGHAR-001",
+            "task": f"Stage draft rebuttal for ticket {hermes_integration_db_records}",
             "district_code": "MH-04",
-            "ticket_id": "TKT-PALGHAR-001",
+            "ticket_id": hermes_integration_db_records,
             "context": {"draft_text": "Draft clarification from Collectorate desk."},
         },
     )
@@ -367,6 +370,7 @@ def test_fastapi_hermes_execute_staging_allowed(client, hermes_integration_db_re
     data = res.json()
     assert data["status"] == "success"
     assert data["tool_called"] == "tool_stage_dm_rebuttal"
+    assert data["tool_result"]["ticket_status"] == "pending_review"
 
 
 # --- 4. Opt-in Live Daemon / CLI Test ---

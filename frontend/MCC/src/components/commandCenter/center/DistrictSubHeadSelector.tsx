@@ -2,11 +2,13 @@
 
 import React, { useMemo, useState } from 'react';
 import { useDashboardStore } from '@/stores/dashboardStore';
+import { displayValue } from '@/lib/displayValue';
+import { EmptyFeed } from '@/components/shared/EmptyFeed';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { getDistrictName, getDivisionName } from '@/lib/dataLocalization';
 
 export const DistrictSubHeadSelector: React.FC = () => {
-  const { districts, selectedDistrictId, setSelectedDistrictId, language } = useDashboardStore();
+  const { districts, districtsSource, selectedDistrictId, setSelectedDistrictId, language } = useDashboardStore();
   const [selectedDivisionTab, setSelectedDivisionTab] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
@@ -88,6 +90,7 @@ export const DistrictSubHeadSelector: React.FC = () => {
 
       {/* Compact Grid with max height */}
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5 max-h-48 overflow-y-auto pr-0.5">
+        {districts.length === 0 && <EmptyFeed source={districtsSource} />}
         {filteredDistricts.map((d) => {
           const isSelected =
             d.id === selectedDistrictId ||
@@ -115,7 +118,7 @@ export const DistrictSubHeadSelector: React.FC = () => {
                     isSelected ? 'text-amber-300 font-bold' : 'text-slate-400'
                   }`}
                 >
-                  #{d.rank}
+                  {d.rank !== null && `#${d.rank}`}
                 </span>
               </div>
               <div className="flex items-center justify-between text-[10px] mt-1">
@@ -124,10 +127,10 @@ export const DistrictSubHeadSelector: React.FC = () => {
                 </span>
                 <span
                   className={`font-mono font-bold text-[10px] ${
-                    isSelected ? 'text-white' : d.cpi >= 80 ? 'text-emerald-700' : d.cpi >= 70 ? 'text-amber-700' : 'text-rose-700'
+                    isSelected ? 'text-white' : d.cpi === null ? 'text-slate-500' : d.cpi >= 80 ? 'text-emerald-700' : d.cpi >= 70 ? 'text-amber-700' : 'text-rose-700'
                   }`}
                 >
-                  {d.cpi} {language === 'mr' ? 'सीपीआय' : 'CPI'}
+                  {displayValue(d.cpi, language)} {language === 'mr' ? 'सीपीआय' : 'CPI'}
                 </span>
               </div>
             </button>

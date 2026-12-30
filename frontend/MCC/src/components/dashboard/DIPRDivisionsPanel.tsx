@@ -25,7 +25,7 @@ export const DIPRDivisionsPanel: React.FC = () => {
   }, []);
 
   // Quick lookup for composite score & rank from live store
-  const districtScoreMap = new Map<string, { rank: number; cpi: number }>();
+  const districtScoreMap = new Map<string, { rank: number | null; cpi: number | null }>();
   districts.forEach((d) => {
     districtScoreMap.set(d.id.toLowerCase(), { rank: d.rank, cpi: d.cpi });
     if (d.name) districtScoreMap.set(d.name.toLowerCase(), { rank: d.rank, cpi: d.cpi });

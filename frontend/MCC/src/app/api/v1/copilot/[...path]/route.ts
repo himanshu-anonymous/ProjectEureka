@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getBackendEndpoint, lookupDistrictMeta } from '@/lib/backendClient';
+import { getFastApiJwtKey } from '@/lib/backendAuth';
+import { isDemoDataEnabled } from '@/lib/demoMode';
 import { verifyAuthToken } from '@/lib/jwt';
 import { MOCK_USERS } from '@/lib/serverData';
 import { INITIAL_DISTRICTS, INITIAL_INCIDENTS } from '@/data/dashboardData';
@@ -9,12 +11,9 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const FASTAPI_JWT_SECRET = process.env.FASTAPI_JWT_SECRET || 'dgipr_maha_command_center_secret_2026_key';
-const encodedFastApiSecret = new TextEncoder().encode(FASTAPI_JWT_SECRET);
-
 const BACKEND_ROLE_MAP: Record<string, string> = {
   dg_admin: 'DG State Admin',
-  director_konkan: 'DG State Admin',
+  director_konkan: 'Division Head',
   collector: 'District Collector',
   dio_desk: 'DIO Desk',
 };
@@ -27,10 +26,51 @@ export interface ResolvedOfficer {
   division?: string;
 }
 
+const DIVISION_NORMALIZE_MAP: Record<string, string> = {
+  konkan: 'Konkan',
+  'div-kon': 'DIV-KON',
+  director_konkan: 'Konkan',
+  mumbai: 'Mumbai',
+  'div-mum': 'DIV-MUM',
+  pune: 'Pune',
+  'div-pun': 'DIV-PUN',
+  kolhapur: 'Kolhapur',
+  'div-kol': 'DIV-KOL',
+  latur: 'Latur',
+  'div-lat': 'DIV-LAT',
+  'chhatrapati sambhajinagar': 'Chhatrapati Sambhajinagar',
+  'chhatrapati-sambhajinagar': 'Chhatrapati Sambhajinagar',
+  sambhajinagar: 'Chhatrapati Sambhajinagar',
+  aurangabad: 'Chhatrapati Sambhajinagar',
+  'div-csn': 'DIV-CSN',
+  nashik: 'Nashik',
+  'div-nsk': 'DIV-NSK',
+  amravati: 'Amravati',
+  'div-amt': 'DIV-AMT',
+  nagpur: 'Nagpur',
+  'div-ngp': 'DIV-NGP',
+};
+
+function normalizeDivisionClaim(rawDivision?: unknown, fallbackDistrict?: string): string | undefined {
+  const raw = typeof rawDivision === 'string' ? rawDivision.trim() : '';
+  const lowered = raw.toLowerCase();
+  if (raw && lowered !== 'all' && lowered !== 'all maharashtra' && lowered !== 'maharashtra') {
+    return DIVISION_NORMALIZE_MAP[lowered] || raw;
+  }
+  if (fallbackDistrict) {
+    const meta = lookupDistrictMeta(fallbackDistrict);
+    if (meta.division && meta.division !== 'Maharashtra') {
+      return meta.division;
+    }
+  }
+  return undefined;
+}
+
 async function fetchBackendTokenFromApi(officer: {
   username: string;
   role: string;
   district_code?: string;
+  division?: string;
 }): Promise<string | null> {
   try {
     const tokenRes = await fetch(getBackendEndpoint('api/v1/auth/token'), {
@@ -40,6 +80,7 @@ async function fetchBackendTokenFromApi(officer: {
         username: officer.username,
         role: officer.role,
         district_code: officer.district_code || null,
+        division: officer.division || null,
       }),
       signal: AbortSignal.timeout(3000),
     });
@@ -52,43 +93,49 @@ async function fetchBackendTokenFromApi(officer: {
   return null;
 }
 
-async function createDirectBackendToken(officer: { username: string; role: string; district_code?: string }): Promise<string> {
+async function createDirectBackendToken(officer: {
+  username: string;
+  role: string;
+  district_code?: string;
+  division?: string;
+}): Promise<string> {
   return await new SignJWT({
     sub: officer.username,
     role: officer.role,
     district_code: officer.district_code || null,
+    division: officer.division || null,
   })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('8h')
-    .sign(encodedFastApiSecret);
+    .sign(getFastApiJwtKey());
 }
 
 /**
  * Resolves a valid FastAPI backend JWT token and authenticated officer profile.
+ * Returns nulls for unauthenticated callers (never falls back to admin).
  */
-async function resolveOfficerAndToken(request: NextRequest): Promise<{ token: string | null; officer: ResolvedOfficer }> {
-  let officer: ResolvedOfficer = {
-    username: 'admin',
-    role: 'DG State Admin',
-    district_code: 'MH-01',
-    district: 'Mumbai City',
-    division: 'Konkan',
-  };
-
+async function resolveOfficerAndToken(
+  request: NextRequest
+): Promise<{ token: string | null; officer: ResolvedOfficer | null }> {
   const cookieBackendToken = request.cookies.get('maha_backend_token')?.value;
   if (cookieBackendToken) {
     try {
-      const { payload } = await jwtVerify(cookieBackendToken, encodedFastApiSecret);
+      const { payload } = await jwtVerify(cookieBackendToken, getFastApiJwtKey());
       if (payload && payload.sub && payload.role) {
-        officer = {
-          username: String(payload.sub),
-          role: String(payload.role),
-          district_code: payload.district_code ? String(payload.district_code) : undefined,
-          district: payload.district ? String(payload.district) : undefined,
-          division: payload.division ? String(payload.division) : undefined,
-        };
-        return { token: cookieBackendToken, officer };
+        const roleStr = String(payload.role);
+        const divisionStr = payload.division ? String(payload.division) : undefined;
+        // Re-mint stale Division Head cookies that lack a division claim.
+        if (roleStr !== 'Division Head' || divisionStr) {
+          const officer: ResolvedOfficer = {
+            username: String(payload.sub),
+            role: roleStr,
+            district_code: payload.district_code ? String(payload.district_code) : undefined,
+            district: payload.district ? String(payload.district) : undefined,
+            division: divisionStr,
+          };
+          return { token: cookieBackendToken, officer };
+        }
       }
     } catch {}
   }
@@ -97,41 +144,40 @@ async function resolveOfficerAndToken(request: NextRequest): Promise<{ token: st
   const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
   const tokenToVerify = bearerToken || request.cookies.get('maha_auth_token')?.value;
 
-function buildOfficerFromUser(u: Record<string, any>): ResolvedOfficer {
-  const role = BACKEND_ROLE_MAP[u.role] || (u.role as string) || 'DG State Admin';
-  const rawDistrict = typeof u.district === 'string' ? u.district.trim() : '';
-  let districtCode = 'MH-01';
-  if (/^MH-\d{2}$/i.test(rawDistrict)) {
-    districtCode = rawDistrict.toUpperCase();
-  } else if (rawDistrict && rawDistrict.toLowerCase() !== 'all') {
-    const meta = lookupDistrictMeta(rawDistrict);
-    if (meta.code !== 'MH-00') {
-      districtCode = meta.code;
-    }
-  }
-  return {
-    username: u.username || 'admin',
-    role,
-    district_code: districtCode,
-    district: rawDistrict || 'Mumbai City',
-    division: u.division || 'Konkan',
-  };
-}
-
-  if (tokenToVerify) {
-    const verified = await verifyAuthToken(tokenToVerify);
-    if (verified.valid && verified.payload?.user) {
-      officer = buildOfficerFromUser(verified.payload.user);
-    }
-  } else {
-    const userCookie = request.cookies.get('maha_auth_user')?.value;
-    if (userCookie) {
-      try {
-        officer = buildOfficerFromUser(JSON.parse(userCookie));
-      } catch {}
-    }
+  if (!tokenToVerify) {
+    return { token: null, officer: null };
   }
 
+  function buildOfficerFromUser(u: Record<string, any>): ResolvedOfficer {
+    const role = BACKEND_ROLE_MAP[u.role] || (u.role as string) || 'DIO Desk';
+    const rawDistrict = typeof u.district === 'string' ? u.district.trim() : '';
+    let districtCode = 'MH-01';
+    if (/^MH-\d{2}$/i.test(rawDistrict)) {
+      districtCode = rawDistrict.toUpperCase();
+    } else if (rawDistrict && rawDistrict.toLowerCase() !== 'all') {
+      const meta = lookupDistrictMeta(rawDistrict);
+      if (meta.code !== 'MH-00') {
+        districtCode = meta.code;
+      }
+    }
+    const normalizedDivision =
+      normalizeDivisionClaim(u.division, rawDistrict) ||
+      (role === 'Division Head' ? 'Konkan' : undefined);
+    return {
+      username: u.username || 'officer',
+      role,
+      district_code: districtCode,
+      district: rawDistrict || 'Mumbai City',
+      division: normalizedDivision,
+    };
+  }
+
+  const verified = await verifyAuthToken(tokenToVerify);
+  if (!verified.valid || !verified.payload?.user) {
+    return { token: null, officer: null };
+  }
+
+  const officer = buildOfficerFromUser(verified.payload.user);
   let token: string | null = null;
   try {
     token = await createDirectBackendToken(officer);
@@ -185,7 +231,7 @@ function finalizeSynthesizedResult(res: any, officer?: ResolvedOfficer) {
   const demoBannerComp = {
     component: 'Callout',
     type: 'warning',
-    message: 'Offline Demo Mode: Displaying verified local simulation data.',
+    message: 'Offline Demo Mode: Displaying unverified local simulation data.',
   };
 
   const existingComponents = res.viewSpec?.components || [];
@@ -196,7 +242,7 @@ function finalizeSynthesizedResult(res: any, officer?: ResolvedOfficer) {
 
   let text = res.text || '';
   if (!text.includes('Offline Demo Mode')) {
-    text = `<Callout type="warning" message="Offline Demo Mode: Displaying verified local simulation data." />\n\n${text}`;
+    text = `<Callout type="warning" message="Offline Demo Mode: Displaying unverified local simulation data." />\n\n${text}`;
   }
 
   const evidenceItems = res.evidence_pack?.items || [
@@ -221,7 +267,7 @@ function finalizeSynthesizedResult(res: any, officer?: ResolvedOfficer) {
     },
     claims: res.claims || [
       {
-        text: `Local simulation verified against cached district metrics [E1].`,
+        text: `Unverified offline/demo simulation derived from cached district metrics [E1].`,
         evidence: ['E1'],
         numbers: [],
       },
@@ -922,6 +968,50 @@ function synthesizeCopilotQuery(userQuery: string, officer?: ResolvedOfficer) {
   return finalizeSynthesizedResult(rawResult, officer);
 }
 
+const UNAVAILABLE_ANSWER =
+  'Nirdeshak cannot reach live data right now, so this question was not answered. Please try again later. / निर्देशक सध्या थेट माहितीपर्यंत पोहोचू शकत नाही, त्यामुळे या प्रश्नाचे उत्तर दिलेले नाही. कृपया नंतर पुन्हा प्रयत्न करा.';
+
+function serviceUnavailable(status: number) {
+  return NextResponse.json(
+    { status: 'unavailable', message: 'The request was not completed. Please try again later.' },
+    { status }
+  );
+}
+
+/** Streams a warning in place of an answer. It carries no figures, claims or evidence. */
+function noticeStream({ notice, title, engine, gap }: { notice: string; title: string; engine: string; gap: string }) {
+  const events = [
+    `event: status\ndata: ${JSON.stringify({ step: 'init', message: 'Checking backend Copilot status...', language: 'en' })}\n\n`,
+    `event: chunk\ndata: ${JSON.stringify({ text: `<Callout type="warning" message=${JSON.stringify(notice)} />` })}\n\n`,
+    `event: done\ndata: ${JSON.stringify({
+      run_id: null,
+      source_status: 'unavailable',
+      as_of: new Date().toISOString(),
+      fallback: true,
+      abstained: true,
+      confidence: 'Low',
+      engine,
+      model_id: 'unavailable',
+      view_spec: {
+        version: '1.0',
+        title,
+        components: [{ component: 'Callout', type: 'warning', message: notice }],
+      },
+      claims: [],
+      gaps: [gap],
+      follow_ups: [],
+      evidence_pack: { items: [] },
+      timings: { tools_executed: [] },
+    })}\n\n`,
+  ];
+  return new Response(events.join(''), {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+    },
+  });
+}
 
 async function proxyToFastApi(
   request: NextRequest,
@@ -954,6 +1044,12 @@ async function proxyToFastApi(
 
     const targetUrl = getBackendEndpoint(`api/v1/copilot/${subpath}`).toString();
     const { token: backendToken, officer } = await resolveOfficerAndToken(request);
+    if (!officer || !backendToken) {
+      return NextResponse.json(
+        { error: 'Authentication required to access DGIPR Copilot.' },
+        { status: 401 }
+      );
+    }
     currentOfficer = officer;
 
     const headers: Record<string, string> = {
@@ -991,11 +1087,8 @@ async function proxyToFastApi(
     }
 
     if (!finalBackendRes.ok) {
-      if (subpath === 'memory') {
-        return NextResponse.json({ preferences: [], status: 'live' }, { status: 200 });
-      }
-      if (subpath === 'feedback') {
-        return NextResponse.json({ status: 'recorded' }, { status: 200 });
+      if (subpath === 'memory' || subpath === 'feedback') {
+        return serviceUnavailable(finalBackendRes.status < 500 ? finalBackendRes.status : 502);
       }
       if (subpath === 'query') {
         if (finalBackendRes.status === 403) {
@@ -1004,56 +1097,21 @@ async function proxyToFastApi(
             const errJson = await finalBackendRes.json();
             if (errJson?.detail) detail = String(errJson.detail);
           } catch {}
-          const noticeText = `<Callout type="warning" message=${JSON.stringify(`Copilot Disabled on Backend (HTTP 403): ${detail}`)} />`;
-          const encoder = new TextEncoder();
-          const disabledStream = new ReadableStream({
-            start(controller) {
-              const events = [
-                `event: status\ndata: ${JSON.stringify({ step: 'init', message: 'Checking backend Copilot status...', language: 'en' })}\n\n`,
-                `event: chunk\ndata: ${JSON.stringify({ text: noticeText })}\n\n`,
-                `event: done\ndata: ${JSON.stringify({
-                  run_id: 'copilot-disabled-' + Date.now(),
-                  source_status: 'unavailable',
-                  as_of: new Date().toISOString(),
-                  fallback: true,
-                  abstained: true,
-                  confidence: 'Low',
-                  engine: 'DGIPR Copilot Disabled Notice (HTTP 403)',
-                  model_id: 'unavailable',
-                  view_spec: {
-                    version: '1.0',
-                    title: 'Nirdeshak Service Disabled on Backend',
-                    components: [
-                      {
-                        component: 'Callout',
-                        type: 'warning',
-                        message: `Copilot Disabled on Backend (HTTP 403): ${detail}`,
-                      },
-                    ],
-                  },
-                  claims: [],
-                  gaps: [detail],
-                  follow_ups: [],
-                  evidence_pack: { items: [] },
-                  timings: { total_ms: 1, tools_executed: [] },
-                })}\n\n`,
-              ];
-              for (const ev of events) controller.enqueue(encoder.encode(ev));
-              controller.close();
-            },
-          });
-          return new Response(disabledStream, {
-            status: 200,
-            headers: {
-              'Content-Type': 'text/event-stream; charset=utf-8',
-              'Cache-Control': 'no-cache, no-transform',
-              'Connection': 'keep-alive',
-              'X-Accel-Buffering': 'no',
-            },
+          return noticeStream({
+            notice: `Copilot Disabled on Backend (HTTP 403): ${detail}`,
+            title: 'Nirdeshak Service Disabled on Backend',
+            engine: 'DGIPR Copilot Disabled Notice (HTTP 403)',
+            gap: detail,
           });
         }
         throw new Error(`FastAPI copilot backend returned HTTP ${finalBackendRes.status}: ${finalBackendRes.statusText}`);
       }
+    }
+
+    // The backend answers 200 with status "failed" when it could not delete the memories.
+    if (method === 'DELETE' && finalBackendRes.ok) {
+      const outcome = await finalBackendRes.clone().json().catch(() => null);
+      if (outcome?.status !== 'success') return serviceUnavailable(502);
     }
 
     const responseHeaders = new Headers();
@@ -1087,12 +1145,17 @@ async function proxyToFastApi(
       headers: responseHeaders,
     });
   } catch (err: any) {
-    if (subpath === 'memory') {
-      return NextResponse.json({ preferences: [], status: 'live' }, { status: 200 });
+    if (subpath === 'memory' || subpath === 'feedback') {
+      return serviceUnavailable(503);
     }
 
-    if (subpath === 'feedback') {
-      return NextResponse.json({ status: 'recorded' }, { status: 200 });
+    if (subpath === 'query' && !(isDemoDataEnabled() && currentOfficer)) {
+      return noticeStream({
+        notice: UNAVAILABLE_ANSWER,
+        title: 'Nirdeshak Unavailable',
+        engine: 'unavailable',
+        gap: UNAVAILABLE_ANSWER,
+      });
     }
 
     if (subpath === 'query') {

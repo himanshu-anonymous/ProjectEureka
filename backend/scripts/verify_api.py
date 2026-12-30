@@ -1,8 +1,12 @@
 """Standalone verification script testing Project EUREKA API endpoints in-process."""
 
+import os
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+
+# The in-process smoke runner is an isolated local test utility.
+os.environ.setdefault("ENABLE_DEV_TOKEN_ENDPOINT", "true")
 
 # Ensure eureka is on sys.path
 eureka_src = Path(__file__).resolve().parent.parent / "src"
@@ -50,26 +54,35 @@ def main():
     print(f"\n[3] State Leaderboard Query: 200 OK")
     print(f"    Total Districts Evaluated: {len(districts)}")
     print(f"    {'-'*64}")
-    print(f"    {'Rank':<5} {'District':<20} {'Vol':<7} {'Speed':<7} {'Sent':<7} {'Crisis':<7} {'Total':<7}")
+    print(f"    {'Rank':<5} {'District':<26} {'P1':<10} {'P2':<10} {'P3':<10} {'Total':<10}")
     print(f"    {'-'*64}")
     for d in districts[:5]:
-        print(f"    #{d['rank']:<4} {d['district']:<20} {d['volume_pts']:<7.2f} {d['speed_pts']:<7.2f} {d['sentiment_pts']:<7.2f} {d['crisis_pts']:<7.2f} {d['total_score']:<7.2f}")
-    print(f"    ... [31 other districts matching DGIPR expected_scores.csv]")
+        print(
+            f"    #{d['rank']:<4} {d['district']:<26} "
+            f"{d['p1_response_velocity_sla']:<10.2f} "
+            f"{d['p2_evidence_grounding']:<10.2f} "
+            f"{d['p3_sentiment_risk']:<10.2f} {d['total_score']:<10.2f}"
+        )
+    print(f"    ... [31 other districts | canonical MH district codes]")
 
     # 4. District 3 (Thane - Rank 1) Breakdown
     res_thane = client.get("/api/v1/scoring/district/3", headers=headers)
     assert res_thane.status_code == 200, f"District 3 query failed: {res_thane.status_code}"
     thane = res_thane.json()
-    print(f"\n[4] District Breakdown (District ID 3 - Thane): 200 OK")
+    print(f"\n[4] District Breakdown (legacy district ID 3 - Thane / MH-04): 200 OK")
+    print(f"    Canonical District Code: {thane['district_code']}")
     print(f"    Rank:                  #{thane['rank']}")
     print(f"    Releases:              {thane['releases']}")
-    print(f"    Average TAT:           {thane['avg_tat_min']} min")
     print(f"    Net Sentiment:         {thane['net_sentiment']}")
     print(f"    Crisis Resolved:       {thane['crisis_ok']}/{thane['crisis_total']}")
     print(f"    Output Velocity:       {thane['output_velocity_pct']}% (<= 60m turnaround)")
     print(f"    Positive Share:        {thane['positive_share_pct']}%")
     print(f"    Top-5 Daily Share:     {thane['top5_share_pct']}%")
-    print(f"    Composite Total Score: {thane['total_score']} / 100.00")
+    print(
+        f"    Pillars: P1={thane['p1_response_velocity_sla']}, "
+        f"P2={thane['p2_evidence_grounding']}, P3={thane['p3_sentiment_risk']}"
+    )
+    print(f"    Composite Total Score: {thane['total_score']} / 1.00")
 
     # 5. QUAD CSV Ingestion Dispatch (Mocking Celery broker for zero-infra test)
     with patch("eureka.api.routers.quad.ingest_csv_task.delay") as mock_delay:

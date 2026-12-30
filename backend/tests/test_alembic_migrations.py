@@ -1,8 +1,8 @@
 """Automated integration tests for Alembic database migrations.
 
 Validates EUREKA-DESIGN-2026-004:
-1. Clean upgrade to head on PostgreSQL 16 (006_reconcile_migration_ownership).
-2. Complete ORM schema coverage across all 40 tables (OrmBase + DbBase).
+1. Clean upgrade to head on PostgreSQL 16 (014_merge_newspaper).
+2. Complete ORM schema coverage across all 55 tables (OrmBase + DbBase).
 3. Schema repair verification:
    - pillar_score_snapshots: district_id and district_name
    - raw_events: unique index on (source_id, payload_hash)
@@ -158,13 +158,13 @@ def test_01_clean_upgrade_to_head(alembic_cfg, pg_engine):
     with pg_engine.connect() as conn:
         ver_res = conn.execute(text("SELECT version_num FROM alembic_version;")).fetchall()
         assert len(ver_res) == 1
-        assert ver_res[0][0] == "007_newspaper_foundation"
+        assert ver_res[0][0] == "014_merge_newspaper"
 
 
-def test_02_all_40_orm_tables_exist(pg_engine):
-    """Verify that all 44 ORM tables (43 OrmBase + 1 DbBase) exist in PostgreSQL."""
+def test_02_all_orm_tables_exist(pg_engine):
+    """Verify that all 55 ORM tables (53 OrmBase + 2 DbBase) exist in PostgreSQL."""
     expected_tables = set(Base.metadata.tables.keys()) | set(DbBase.metadata.tables.keys())
-    assert len(expected_tables) == 44, f"Expected 44 ORM tables, got {len(expected_tables)}"
+    assert len(expected_tables) == 55, f"Expected 55 ORM tables, got {len(expected_tables)}"
 
     with pg_engine.connect() as conn:
         inspector = sa.inspect(conn)
@@ -255,7 +255,7 @@ def test_t01_stamped_005_mixed_provenance_upgrade_006(alembic_cfg, pg_engine):
         """))
         conn.commit()
 
-    # Upgrade to 006 (preserving 005->006 adoption verification), then restore head (007)
+    # Upgrade to 006 (preserving 005->006 adoption verification), then restore the merged head
     command.upgrade(alembic_cfg, "006_reconcile_ownership")
 
     with pg_engine.connect() as conn:
@@ -572,7 +572,7 @@ def test_t18b_init_databases_idempotent(pg_engine):
 
     with pg_engine.connect() as conn:
         ver = conn.execute(text("SELECT version_num FROM alembic_version;")).scalar()
-        assert ver == "007_newspaper_foundation"
+        assert ver == "014_merge_newspaper"
 
         # Check seeded sources
         src_count = conn.execute(text("SELECT count(*) FROM source_registry;")).scalar()

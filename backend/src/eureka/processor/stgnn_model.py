@@ -72,8 +72,8 @@ if TGCN is None and HAS_TORCH:
                 msg = x[row]
                 if edge_weight is not None:
                     msg = msg * edge_weight.unsqueeze(-1)
-                aggr = torch.zeros(num_nodes, x.shape[1], device=x.device, dtype=x.dtype)
-                aggr.index_add_(0, col, msg)
+                one_hot = F.one_hot(col, num_classes=num_nodes).to(dtype=msg.dtype)
+                aggr = torch.matmul(one_hot.transpose(0, 1), msg)
                 proj = self.linear(aggr)
             else:
                 proj = self.linear(x)

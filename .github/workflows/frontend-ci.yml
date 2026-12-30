@@ -23,18 +23,25 @@ on:
       - '.github/workflows/frontend-ci.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  frontend-test-and-build:
-    name: Frontend Test & Build Suite (MCC)
+  quality:
+    name: Lint, test, build
     runs-on: ubuntu-latest
-
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: frontend/MCC
+    env:
+      CI: true
+      NEXT_PUBLIC_API_BASE_URL: ''
+      BACKEND_URL: http://127.0.0.1:8000 # placeholder; unit tests mock the API
 
     steps:
       - name: Checkout repository
@@ -45,12 +52,21 @@ jobs:
       - name: Setup Node.js 22.x
         uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: '22'
           cache: 'npm'
           cache-dependency-path: frontend/MCC/package-lock.json
 
-      - name: Install Dependencies
-        run: npm ci || npm install --legacy-peer-deps
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check formatting
+        run: npm run format:check --if-present
+
+      - name: Lint
+        run: npm run lint --if-present
+
+      - name: Type check
+        run: npm run typecheck --if-present
 
       - name: Run Frontend Unit Test Suite
         run: npm test
@@ -59,3 +75,75 @@ jobs:
 
       - name: Build Next.js Production Bundle
         run: npm run build
+
+      - name: Dependency audit (non-blocking)
+        run: npm audit --omit=dev --audit-level=high
+        continue-on-error: true
+
+      - name: Verify Next.js production build
+        run: test -s .next/BUILD_ID
+
+      - name: Upload build output
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-mcc-next-build
+          include-hidden-files: true
+          if-no-files-found: error
+          path: |
+            frontend/MCC/.next
+            !frontend/MCC/.next/cache/**
+            !frontend/MCC/.next/**/.env*
+            !frontend/MCC/.next/**/.npmrc
+            !frontend/MCC/.next/**/.secrets*
+            !frontend/MCC/.next/**/secrets*
+            !frontend/MCC/.next/**/*.pem
+            !frontend/MCC/.next/**/*.key
+            !frontend/MCC/.next/**/*.p12
+            !frontend/MCC/.next/**/*.pfx
+          retention-days: 7
+
+  lighthouse:
+    name: Lighthouse performance and accessibility
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend/MCC
+    env:
+      CI: true
+      NEXT_PUBLIC_API_BASE_URL: ''
+      BACKEND_URL: http://127.0.0.1:8000
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Setup Node.js 22.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/MCC/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Next.js Production Bundle
+        run: npm run build
+
+      - name: Run Lighthouse CI
+        id: lhci
+        run: npx -y @lhci/cli@0.14.0 autorun
+
+      - name: Upload Lighthouse reports
+        if: ${{ !cancelled() && steps.lhci.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-mcc-lighthouse
+          path: frontend/MCC/lhci-reports/
+          if-no-files-found: error
+          retention-days: 7

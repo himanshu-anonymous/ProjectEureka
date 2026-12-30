@@ -1,38 +1,27 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import { useDashboardStore } from '@/stores/dashboardStore';
+import { displayValue } from '@/lib/displayValue';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { DIO_DIRECTORY } from '@/data/dashboardData';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { getOfficerName, getOfficerRole, getDivisionName } from '@/lib/dataLocalization';
 
 export const DIODataDrawer: React.FC = () => {
   const { selectedDistrictId, districts, language } = useDashboardStore();
-  const [dispatched, setDispatched] = useState(false);
 
-  const handleDispatch = () => {
-    setDispatched(true);
-    setTimeout(() => setDispatched(false), 3000);
-  };
+  const dioInfo = DIO_DIRECTORY[selectedDistrictId];
+  const cpi = districts.find((d) => d.id === selectedDistrictId)?.cpi;
 
-  const selectedDistrict =
-    districts.find((d) => d.id === selectedDistrictId) || districts[0];
-
-  const dioInfo =
-    DIO_DIRECTORY[selectedDistrictId] || {
-      id: `dio-${selectedDistrict.id}`,
-      districtId: selectedDistrict.id,
-      districtName: selectedDistrict.name,
-      division: `${selectedDistrict.division} Division`,
-      officerName: `${selectedDistrict.name} DIO Desk Officer`,
-      designation: 'District Information Officer',
-      phone: '+91 20 2000 0000',
-      email: `dio.${selectedDistrict.id}@maharashtra.gov.in`,
-      status: selectedDistrict.dioActive ? 'Active' : 'Standby',
-      pendingReleases: 2,
-      localAlerts: 0,
-      lastActive: '10 min ago',
-    };
+  if (!dioInfo) {
+    return (
+      <p role="status" className="p-3.5 text-xs text-content-secondary">
+        {language === 'mr' ? 'या जिल्ह्याच्या माहिती अधिकाऱ्याचा तपशील उपलब्ध नाही.' : 'No information officer record for this district.'}
+      </p>
+    );
+  }
 
   const officerDisplay = getOfficerName(dioInfo.officerName, language);
   const designationDisplay =
@@ -74,7 +63,7 @@ export const DIODataDrawer: React.FC = () => {
           </div>
         </div>
 
-        {/* Live Status Indicator */}
+        <SampleDataBadge />
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-content-primary whitespace-nowrap">
           <span
             className={`w-1.5 h-1.5 rounded-full shrink-0 ${
@@ -117,7 +106,7 @@ export const DIODataDrawer: React.FC = () => {
             {language === 'mr' ? 'जिल्हा सीपीआय' : 'District CPI'}
           </span>
           <span className="font-mono font-bold text-content-primary text-sm">
-            {selectedDistrict.cpi}/100
+            {displayValue(cpi, language)}
           </span>
         </div>
         <div className="bg-surface p-2 rounded border border-borderLine-subtle">
@@ -144,31 +133,10 @@ export const DIODataDrawer: React.FC = () => {
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={handleDispatch}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold transition-colors shadow-2xs cursor-pointer ${
-            dispatched
-              ? 'bg-emerald-700 text-white'
-              : 'bg-gov-primary text-white hover:bg-gov-primary-dark'
-          }`}
-        >
-          {dispatched ? (
-            <>
-              <MaterialIcon name="check" size="xs" />
-              <span>
-                {language === 'mr' ? 'विचारणा डेस्कवर पाठवली' : 'Query Dispatched to Desk'}
-              </span>
-            </>
-          ) : (
-            <>
-              <MaterialIcon name="send" size="xs" />
-              <span>
-                {language === 'mr' ? 'डीआयओला विचारणा पाठवा' : 'Dispatch Query to DIO'}
-              </span>
-            </>
-          )}
-        </button>
+        <NotConnectedButton className="flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold bg-gov-primary text-white">
+          <MaterialIcon name="send" size="xs" />
+          <span>{language === 'mr' ? 'डीआयओला विचारणा पाठवा' : 'Dispatch Query to DIO'}</span>
+        </NotConnectedButton>
       </div>
     </div>
   );

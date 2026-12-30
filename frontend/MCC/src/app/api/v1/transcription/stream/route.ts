@@ -1,10 +1,16 @@
 import { NextRequest } from 'next/server';
+import { resolveFastApiAuth } from '@/lib/backendAuth';
 import { getBackendEndpoint } from '@/lib/backendClient';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
+  const { token } = await resolveFastApiAuth(request);
+  if (!token) {
+    return new Response('Please sign in.', { status: 401 });
+  }
+
   const channel = request.nextUrl.searchParams.get('channel') || 'tv_marathi_live';
   const targetUrl = getBackendEndpoint(`/api/v1/transcription/stream?channel=${encodeURIComponent(channel)}`);
 
@@ -12,12 +18,14 @@ export async function GET(request: NextRequest) {
     const backendRes = await fetch(targetUrl.toString(), {
       headers: {
         Accept: 'text/event-stream',
+        Authorization: `Bearer ${token}`,
       },
       cache: 'no-store',
     });
 
     if (!backendRes.ok || !backendRes.body) {
-      return new Response('Failed to connect to transcription stream', { status: 502 });
+      const status = [401, 403].includes(backendRes.status) ? backendRes.status : 502;
+      return new Response('Failed to connect to transcription stream', { status });
     }
 
     return new Response(backendRes.body as any, {
@@ -27,7 +35,7 @@ export async function GET(request: NextRequest) {
         Connection: 'keep-alive',
       },
     });
-  } catch (err: any) {
-    return new Response(`Transcription proxy error: ${err?.message}`, { status: 502 });
+  } catch {
+    return new Response('Failed to connect to transcription stream', { status: 502 });
   }
 }

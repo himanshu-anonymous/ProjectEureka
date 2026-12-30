@@ -3,6 +3,8 @@
 import React, { useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import { axisMax as scoreAxisMax, labelsFor, toCsv } from '@/lib/copilotCharts';
+import { useDashboardStore } from '@/stores/dashboardStore';
 
 const ReactECharts = dynamic(() => import('echarts-for-react'), { ssr: false });
 
@@ -159,6 +161,7 @@ export const DataTable: React.FC<{
   caption?: string;
 }> = ({ columns, rows, caption }) => {
   const [showAllRows, setShowAllRows] = useState(false);
+  const language = useDashboardStore((state) => state.language);
   const colList = Array.isArray(columns) ? columns : typeof columns === 'string' ? columns.split(',').map((c) => c.trim()) : [];
   let rowList: Array<Record<string, any>> = [];
   if (Array.isArray(rows)) {
@@ -174,11 +177,28 @@ export const DataTable: React.FC<{
   const MAX_INITIAL_ROWS = 8;
   const visibleRows = showAllRows || rowList.length <= MAX_INITIAL_ROWS ? rowList : rowList.slice(0, MAX_INITIAL_ROWS);
 
+  const download = () => {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([toCsv(colList, rowList)], { type: 'text/csv;charset=utf-8' }));
+    link.download = `${(caption || 'data').replace(/[\\/:*?"<>|]+/g, ' ').trim()}.csv`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+
   return (
     <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm my-2">
       {caption && (
         <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-700 flex items-center justify-between gap-2">
           <span>{caption}</span>
+          {rowList.length > 0 && (
+            <button
+              type="button"
+              onClick={download}
+              className="ml-auto text-[11px] font-semibold text-amber-700 hover:text-amber-900 shrink-0 cursor-pointer"
+            >
+              {labelsFor(language).download}
+            </button>
+          )}
           {rowList.length > MAX_INITIAL_ROWS && (
             <button
               type="button"
@@ -247,8 +267,7 @@ export const BarChart: React.FC<{
     const labels = chartData.map((d) => String(d[xCol] || ''));
     const vals = chartData.map((d) => Number(d[yCol]) || 0);
     const isHorizontal = chartData.length > 6;
-    const rawMax = vals.length > 0 ? Math.max(0, ...vals) : 100;
-    const axisMax = rawMax <= 0 ? 100 : rawMax <= 10 ? Math.ceil(rawMax * 1.15) : rawMax <= 35 ? 35 : Math.max(100, Math.ceil(rawMax));
+    const axisMax = scoreAxisMax(vals, yCol);
 
     if (isHorizontal) {
       return {
@@ -365,10 +384,11 @@ export const LineChart: React.FC<{
   categories?: string | string[];
   values?: string | number[];
   series?: Array<{ name: string; data: number[] }>;
+  seriesKeys?: string[] | null;
   data?: string | Array<Record<string, any>>;
   children?: React.ReactNode;
   onExplain?: () => void;
-}> = ({ title, xKey = 'day', yKey = 'value', categories, values, series, data, children, onExplain }) => {
+}> = ({ title, xKey = 'day', yKey = 'value', categories, values, series, seriesKeys, data, children, onExplain }) => {
   const [viewAsTable, setViewAsTable] = useState(false);
 
   const { rows: chartData, xCol, yCol } = normalizeChartData(xKey, yKey, categories, values, series, data);
@@ -379,10 +399,28 @@ export const LineChart: React.FC<{
     const rawMin = vals.length > 0 ? Math.min(...vals) : 0;
     const rawMax = vals.length > 0 ? Math.max(...vals) : 100;
     const minVal = rawMin > 30 && rawMax - rawMin < 30 ? Math.max(0, Math.floor(rawMin - 3)) : Math.min(0, rawMin);
+    const isScore = scoreAxisMax(vals, yCol) !== undefined;
     const maxVal = rawMax > 30 && rawMax - rawMin < 30 ? Math.min(100, Math.ceil(rawMax + 2)) : Math.max(10, rawMax);
 
+    if (seriesKeys && seriesKeys.length > 1) {
+      return {
+        color: ['#2563eb', '#d97706', '#059669', '#7c3aed', '#db2777'],
+        grid: { top: 32, right: 28, bottom: 26, left: 12, containLabel: true },
+        legend: { top: 0, textStyle: { fontSize: 10, color: '#334155' } },
+        tooltip: { trigger: 'axis' },
+        xAxis: { type: 'category', boundaryGap: false, data: labels, axisLabel: { color: '#64748b', fontSize: 10 } },
+        yAxis: { type: 'value', minInterval: 1, axisLabel: { color: '#64748b', fontSize: 10 } },
+        series: seriesKeys.map((key) => ({
+          name: key,
+          type: 'line',
+          symbolSize: 6,
+          data: chartData.map((row) => Number(row[key]) || 0),
+        })),
+      };
+    }
+
     return {
-      grid: { top: 20, right: 16, bottom: 26, left: 12, containLabel: true },
+      grid: { top: 20, right: 28, bottom: 26, left: 12, containLabel: true },
       tooltip: { trigger: 'axis' },
       xAxis: {
         type: 'category',
@@ -393,8 +431,8 @@ export const LineChart: React.FC<{
       },
       yAxis: {
         type: 'value',
-        min: minVal,
-        max: maxVal,
+        min: isScore ? minVal : Math.min(0, rawMin),
+        max: isScore ? maxVal : undefined,
         splitLine: { lineStyle: { color: '#f1f5f9', type: 'dashed' } },
         axisLabel: { color: '#64748b', fontSize: 10 },
       },
@@ -424,7 +462,7 @@ export const LineChart: React.FC<{
         },
       ],
     };
-  }, [chartData, xCol, yCol]);
+  }, [chartData, xCol, yCol, seriesKeys]);
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm my-2">
@@ -453,7 +491,7 @@ export const LineChart: React.FC<{
       </div>
 
       {viewAsTable ? (
-        <DataTable columns={[xCol, yCol]} rows={chartData} caption={`${title} (Historical Data)`} />
+        <DataTable columns={[xCol, ...(seriesKeys?.length ? seriesKeys : [yCol])]} rows={chartData} caption={title} />
       ) : chartData.length === 0 ? (
         <div className="py-4 text-center text-xs text-slate-400 italic">No trend points available.</div>
       ) : (

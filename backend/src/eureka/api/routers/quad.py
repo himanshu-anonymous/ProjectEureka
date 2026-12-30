@@ -12,6 +12,7 @@ from eureka.core.database import get_async_db
 from eureka.models.entities import SourceRegistry
 from eureka.models.enums import SourceLane, UserRole
 from eureka.models.schemas import CSVImportRequest
+from eureka.quad_ingestion.url_safety import validate_public_http_url
 from eureka.tasks.quad_tasks import ingest_csv_task, ingest_source_task, scrape_url_task
 
 router = APIRouter(prefix="/api/v1/quad", tags=["QUAD Ingestion"])
@@ -73,16 +74,20 @@ async def trigger_source_ingestion(
 
 
 @router.post("/scrape")
-async def trigger_adhoc_scrape(
+def trigger_adhoc_scrape(
     payload: ScrapeRequestSchema,
     user: TokenData = Depends(require_roles([UserRole.DG_STATE_ADMIN, UserRole.DIO_DESK])),
 ):
     """Trigger an ad-hoc single URL crawl using Crawl4AI."""
-    task = scrape_url_task.delay(payload.url, lane=payload.lane.value)
+    try:
+        url = validate_public_http_url(payload.url)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    task = scrape_url_task.delay(url, lane=payload.lane.value)
     return {
         "status": "dispatched",
         "task_id": task.id,
-        "url": payload.url,
+        "url": url,
         "lane": payload.lane,
     }
 

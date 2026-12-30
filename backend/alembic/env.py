@@ -25,7 +25,7 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # Register both OrmBase and DbBase metadata collections
-# for unified migration and autogenerate support across all 40 tables
+# for unified migration and autogenerate support across all 41 tables
 target_metadata = [Base.metadata, DbBase.metadata]
 
 # Set sqlalchemy.url from our settings if not explicitly provided and no connection provided

@@ -2,7 +2,7 @@
 EUREKA reference data: single source of truth for the seed SQL, the verifier, and tests.
 
 Division model: the 9 DGIPR divisional information offices (NOT the 6 revenue divisions
-mentioned in ARCHITECTURE.md). Akola and Chandrapur were missing from the requested
+mentioned in docs/ARCHITECTURE.md). Akola and Chandrapur were missing from the requested
 list and are placed in Amravati and Nagpur respectively (36 districts total).
 
 District codes MH-01..MH-36 are assigned in division order below. Only Thane (MH-04)
@@ -10,7 +10,7 @@ coincides with the codes used as examples in the existing docs.
 """
 
 import re
-from typing import Any, Dict, Sequence, Set
+from typing import Any, Dict, Iterable, List, Sequence, Set
 
 from eureka.core.exceptions import DataValidationError
 
@@ -88,6 +88,9 @@ DISTRICT_ALIASES = [
     ("Bombay City","MH-01","en","variant"),
     ("Mumbai","MH-01","en","variant"),
     ("Alibag","MH-05","en","variant"),
+    ("Sholapur","MH-09","en","variant"),
+    ("शोलापुर","MH-09","hi","variant"),
+    ("Nasik","MH-21","en","variant"),
 ]
 
 # Land borders (undirected). Curated from general geographic knowledge, NOT from a GIS
@@ -800,6 +803,18 @@ REVENUE_DIVISIONS = {
 }
 
 VALID_DISTRICT_CODES = frozenset(d[0] for d in DISTRICTS)
+
+# Collected news sometimes holds a district's name, new or old, where its code belongs.
+CODE_OF_PLACE = {
+    **{place: code for code, _division, name, _name_mr, former in DISTRICTS for place in (code, name, former) if place},
+    "Mumbai": "MH-01",
+}
+
+
+def stored_places(codes: Iterable[str]) -> List[str]:
+    """Every value that may stand for these districts in a stored record."""
+    wanted = set(codes)
+    return [place for place, code in CODE_OF_PLACE.items() if code in wanted]
 
 # Lock reference baseline strictly to 36 administrative districts (MH-01 through MH-36)
 assert len(DISTRICTS) == EXPECTED_DISTRICT_COUNT, (

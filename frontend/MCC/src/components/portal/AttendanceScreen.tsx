@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { OFFICES_ATTENDANCE_DATA, STATE_ATTENDANCE_SUMMARY, OfficeAttendanceRecord, OfficerHierarchyTier } from '@/data/attendanceData';
@@ -78,7 +79,7 @@ const TIER_META: Record<
 };
 
 export const AttendanceScreen: React.FC = () => {
-  const { language, setToast } = useDashboardStore();
+  const { language } = useDashboardStore();
   const [selectedTier, setSelectedTier] = useState<string>('All');
   const [selectedDivision, setSelectedDivision] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -116,16 +117,6 @@ export const AttendanceScreen: React.FC = () => {
     return groups;
   }, [filteredOffices]);
 
-  const handleExportAttendance = () => {
-    setToast({
-      message:
-        language === 'mr'
-          ? 'बायोमेट्रिक्स उपस्थिती अहवाल (CSV/Excel) निर्यात केला जात आहे.'
-          : 'Exporting Aadhaar BAS Biometric Attendance Report (Excel)...',
-      type: 'success',
-    });
-  };
-
   return (
     <div className="p-4 sm:p-5 max-w-[1720px] w-full mx-auto space-y-4">
       {/* Executive Command Header */}
@@ -147,13 +138,10 @@ export const AttendanceScreen: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={handleExportAttendance}
-            className="px-3 py-1.5 bg-gov-primary hover:bg-gov-primary-dark text-white rounded-lg text-xs font-semibold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer"
-          >
+          <NotConnectedButton className="px-3 py-1.5 bg-gov-primary hover:bg-gov-primary-dark text-white rounded-lg text-xs font-semibold transition-all shadow-2xs flex items-center gap-1.5">
             <MaterialIcon name="file_download" size="xs" />
             <span>{language === 'mr' ? 'उपस्थिती अहवाल' : 'Export Report'}</span>
-          </button>
+          </NotConnectedButton>
         </div>
       </div>
 

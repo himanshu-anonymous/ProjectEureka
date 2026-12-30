@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
+from sqlalchemy import select
 
 # PyG 2.x and PyTorch 2.x compatibility shims for torch-sparse and torch-scatter
 if "torch_sparse" not in sys.modules:
@@ -80,48 +81,35 @@ except ImportError:
     StaticGraphTemporalSignal = _FallbackSignal
 
 from eureka.core.neo4j_driver import Neo4jGraphService
+from eureka.core.reference_data import BORDERS as CANONICAL_BORDERS, DISTRICTS as CANONICAL_DISTRICTS, REVENUE_DIVISIONS
 from eureka.processor.stgnn_prep import StGNNDataPreparation
 
 logger = logging.getLogger(__name__)
 
-# Complete registry of Maharashtra's 36 administrative districts with physical boundary adjacencies
+_REV_DIV_BY_CODE = {
+    code: rev_div
+    for rev_div, codes in REVENUE_DIVISIONS.items()
+    for code in codes
+}
+_NEIGHBOR_CODES_BY_DISTRICT: Dict[str, List[str]] = {}
+for _src_code, _dst_code in CANONICAL_BORDERS:
+    _NEIGHBOR_CODES_BY_DISTRICT.setdefault(_src_code, [])
+    if _dst_code not in _NEIGHBOR_CODES_BY_DISTRICT[_src_code]:
+        _NEIGHBOR_CODES_BY_DISTRICT[_src_code].append(_dst_code)
+    _NEIGHBOR_CODES_BY_DISTRICT.setdefault(_dst_code, [])
+    if _src_code not in _NEIGHBOR_CODES_BY_DISTRICT[_dst_code]:
+        _NEIGHBOR_CODES_BY_DISTRICT[_dst_code].append(_src_code)
+
+# Complete canonical registry of Maharashtra's 36 administrative districts (MH-01..MH-36)
 MAHARASHTRA_DISTRICTS: List[Dict[str, Any]] = [
-    {"id": 1, "code": "MH-01", "name": "Mumbai City", "division": "Konkan", "neighbors": ["MH-02"]},
-    {"id": 2, "code": "MH-02", "name": "Mumbai Suburban", "division": "Konkan", "neighbors": ["MH-01", "MH-03"]},
-    {"id": 3, "code": "MH-03", "name": "Thane", "division": "Konkan", "neighbors": ["MH-02", "MH-04", "MH-05", "MH-08", "MH-13", "MH-17"]},
-    {"id": 4, "code": "MH-04", "name": "Palghar", "division": "Konkan", "neighbors": ["MH-03", "MH-13"]},
-    {"id": 5, "code": "MH-05", "name": "Raigad", "division": "Konkan", "neighbors": ["MH-02", "MH-03", "MH-06", "MH-08", "MH-09"]},
-    {"id": 6, "code": "MH-06", "name": "Ratnagiri", "division": "Konkan", "neighbors": ["MH-05", "MH-07", "MH-09", "MH-10", "MH-11"]},
-    {"id": 7, "code": "MH-07", "name": "Sindhudurg", "division": "Konkan", "neighbors": ["MH-06", "MH-11"]},
-    {"id": 8, "code": "MH-08", "name": "Pune", "division": "Pune", "neighbors": ["MH-03", "MH-05", "MH-09", "MH-12", "MH-17"]},
-    {"id": 9, "code": "MH-09", "name": "Satara", "division": "Pune", "neighbors": ["MH-05", "MH-06", "MH-08", "MH-10", "MH-12"]},
-    {"id": 10, "code": "MH-10", "name": "Sangli", "division": "Pune", "neighbors": ["MH-06", "MH-09", "MH-11", "MH-12"]},
-    {"id": 11, "code": "MH-11", "name": "Kolhapur", "division": "Pune", "neighbors": ["MH-06", "MH-07", "MH-10"]},
-    {"id": 12, "code": "MH-12", "name": "Solapur", "division": "Pune", "neighbors": ["MH-08", "MH-09", "MH-10", "MH-17", "MH-21"]},
-    {"id": 13, "code": "MH-13", "name": "Nashik", "division": "Nashik", "neighbors": ["MH-03", "MH-04", "MH-14", "MH-16", "MH-17"]},
-    {"id": 14, "code": "MH-14", "name": "Dhule", "division": "Nashik", "neighbors": ["MH-13", "MH-15", "MH-16"]},
-    {"id": 15, "code": "MH-15", "name": "Nandurbar", "division": "Nashik", "neighbors": ["MH-14"]},
-    {"id": 16, "code": "MH-16", "name": "Jalgaon", "division": "Nashik", "neighbors": ["MH-13", "MH-14", "MH-17", "MH-18", "MH-19", "MH-29"]},
-    {"id": 17, "code": "MH-17", "name": "Ahilyanagar", "division": "Nashik", "neighbors": ["MH-03", "MH-08", "MH-12", "MH-13", "MH-16", "MH-18", "MH-20", "MH-21"]},
-    {"id": 18, "code": "MH-18", "name": "Chhatrapati Sambhajinagar", "division": "Chhatrapati Sambhajinagar", "neighbors": ["MH-13", "MH-16", "MH-17", "MH-19", "MH-20"]},
-    {"id": 19, "code": "MH-19", "name": "Jalna", "division": "Chhatrapati Sambhajinagar", "neighbors": ["MH-16", "MH-18", "MH-20", "MH-24", "MH-29"]},
-    {"id": 20, "code": "MH-20", "name": "Beed", "division": "Chhatrapati Sambhajinagar", "neighbors": ["MH-17", "MH-18", "MH-19", "MH-21", "MH-22", "MH-24"]},
-    {"id": 21, "code": "MH-21", "name": "Dharashiv", "division": "Chhatrapati Sambhajinagar", "neighbors": ["MH-12", "MH-17", "MH-20", "MH-22"]},
-    {"id": 22, "code": "MH-22", "name": "Latur", "division": "Chhatrapati Sambhajinagar", "neighbors": ["MH-20", "MH-21", "MH-23", "MH-24"]},
-    {"id": 23, "code": "MH-23", "name": "Nanded", "division": "Chhatrapati Sambhajinagar", "neighbors": ["MH-22", "MH-24", "MH-25", "MH-30"]},
-    {"id": 24, "code": "MH-24", "name": "Parbhani", "division": "Chhatrapati Sambhajinagar", "neighbors": ["MH-19", "MH-20", "MH-22", "MH-23", "MH-25", "MH-29"]},
-    {"id": 25, "code": "MH-25", "name": "Hingoli", "division": "Chhatrapati Sambhajinagar", "neighbors": ["MH-23", "MH-24", "MH-28", "MH-30"]},
-    {"id": 26, "code": "MH-26", "name": "Amravati", "division": "Amravati", "neighbors": ["MH-27", "MH-28", "MH-30", "MH-31", "MH-32"]},
-    {"id": 27, "code": "MH-27", "name": "Akola", "division": "Amravati", "neighbors": ["MH-26", "MH-28", "MH-29"]},
-    {"id": 28, "code": "MH-28", "name": "Washim", "division": "Amravati", "neighbors": ["MH-25", "MH-26", "MH-27", "MH-29", "MH-30"]},
-    {"id": 29, "code": "MH-29", "name": "Buldhana", "division": "Amravati", "neighbors": ["MH-16", "MH-19", "MH-24", "MH-27", "MH-28"]},
-    {"id": 30, "code": "MH-30", "name": "Yavatmal", "division": "Amravati", "neighbors": ["MH-23", "MH-25", "MH-26", "MH-28", "MH-32", "MH-35"]},
-    {"id": 31, "code": "MH-31", "name": "Nagpur", "division": "Nagpur", "neighbors": ["MH-26", "MH-32", "MH-33", "MH-35"]},
-    {"id": 32, "code": "MH-32", "name": "Wardha", "division": "Nagpur", "neighbors": ["MH-26", "MH-30", "MH-31", "MH-35"]},
-    {"id": 33, "code": "MH-33", "name": "Bhandara", "division": "Nagpur", "neighbors": ["MH-31", "MH-34", "MH-35"]},
-    {"id": 34, "code": "MH-34", "name": "Gondia", "division": "Nagpur", "neighbors": ["MH-33", "MH-35", "MH-36"]},
-    {"id": 35, "code": "MH-35", "name": "Chandrapur", "division": "Nagpur", "neighbors": ["MH-30", "MH-31", "MH-32", "MH-33", "MH-34", "MH-36"]},
-    {"id": 36, "code": "MH-36", "name": "Gadchiroli", "division": "Nagpur", "neighbors": ["MH-34", "MH-35"]},
+    {
+        "id": int(code.split("-")[1]),
+        "code": code,
+        "name": name_en,
+        "division": _REV_DIV_BY_CODE.get(code, div_code),
+        "neighbors": list(_NEIGHBOR_CODES_BY_DISTRICT.get(code, [])),
+    }
+    for code, div_code, name_en, _name_mr, _former in CANONICAL_DISTRICTS
 ]
 
 NUM_MAHARASHTRA_DISTRICTS = len(MAHARASHTRA_DISTRICTS)  # 36
@@ -236,6 +224,212 @@ class EurekaTemporalDatasetBuilder:
         self.forecast_horizon_hours = forecast_horizon_hours
         self.driver_service = driver_service
         self.static_edge_index, self.static_edge_weight = build_static_district_edge_index()
+
+    def build_dataset_from_postgres(
+        self,
+        num_snapshots: int = 40,
+        bucket_hours: int = 6,
+        now: Optional[datetime] = None,
+        session=None,
+    ) -> StaticGraphTemporalSignal:
+        """Build chronological samples only from completed, observed PostgreSQL buckets."""
+        if num_snapshots < 3:
+            raise ValueError("At least 3 temporal snapshots are required for chronological training.")
+        if bucket_hours < 1:
+            raise ValueError("bucket_hours must be positive.")
+
+        from eureka.core.database import SyncSessionLocal
+        from eureka.models.orm import CanonicalEvent, FactCheckTicket, PillarScoreSnapshot
+
+        owns_session = session is None
+        db = session or SyncSessionLocal()
+        try:
+            if owns_session and db.bind.dialect.name != "postgresql":
+                raise RuntimeError("Live temporal StGNN data requires the configured PostgreSQL database.")
+
+            end_time = now or datetime.now(timezone.utc)
+            if end_time.tzinfo is None:
+                end_time = end_time.replace(tzinfo=timezone.utc)
+            else:
+                end_time = end_time.astimezone(timezone.utc)
+
+            bucket_seconds = bucket_hours * 3600
+            latest_complete_bucket = int(end_time.timestamp()) // bucket_seconds - 1
+            horizon_buckets = max(1, int(np.ceil(self.forecast_horizon_hours / bucket_hours)))
+            bucket_count = self.periods + horizon_buckets + num_snapshots - 1
+            first_bucket = latest_complete_bucket - bucket_count + 1
+            cutoff = datetime.fromtimestamp(first_bucket * bucket_seconds, timezone.utc)
+            query_end = datetime.fromtimestamp((latest_complete_bucket + 1) * bucket_seconds, timezone.utc)
+
+            events = db.execute(
+                select(
+                    CanonicalEvent.district_code,
+                    CanonicalEvent.district_name,
+                    CanonicalEvent.first_detected_at,
+                    CanonicalEvent.sentiment_label,
+                    CanonicalEvent.sentiment_score,
+                )
+                .where(
+                    CanonicalEvent.first_detected_at >= cutoff,
+                    CanonicalEvent.first_detected_at < query_end,
+                )
+                .order_by(CanonicalEvent.first_detected_at)
+            ).all()
+            tickets = db.execute(
+                select(
+                    CanonicalEvent.district_code,
+                    CanonicalEvent.district_name,
+                    FactCheckTicket.event_timestamp,
+                    FactCheckTicket.is_rumor,
+                    FactCheckTicket.refuted_at,
+                )
+                .join(CanonicalEvent, FactCheckTicket.canonical_event_id == CanonicalEvent.id)
+                .where(
+                    FactCheckTicket.event_timestamp >= cutoff,
+                    FactCheckTicket.event_timestamp < query_end,
+                )
+                .order_by(FactCheckTicket.event_timestamp)
+            ).all()
+            pillars = db.execute(
+                select(
+                    PillarScoreSnapshot.district_id,
+                    PillarScoreSnapshot.district_name,
+                    PillarScoreSnapshot.window_start,
+                    PillarScoreSnapshot.window_end,
+                )
+                .where(
+                    PillarScoreSnapshot.window_start >= cutoff,
+                    PillarScoreSnapshot.window_start < query_end,
+                    PillarScoreSnapshot.window_end <= query_end,
+                )
+                .order_by(PillarScoreSnapshot.window_start)
+            ).all()
+        finally:
+            if owns_session:
+                db.close()
+
+        canonical_indices = {district[0]: index for index, district in enumerate(CANONICAL_DISTRICTS)}
+        canonical_names = {
+            district[2].strip().casefold(): index
+            for index, district in enumerate(CANONICAL_DISTRICTS)
+        }
+        canonical_names.update({
+            district[3].strip(): index
+            for index, district in enumerate(CANONICAL_DISTRICTS)
+        })
+
+        def district_index(code: Optional[str], name: Optional[str]) -> Optional[int]:
+            if code and code.strip().upper() in canonical_indices:
+                return canonical_indices[code.strip().upper()]
+            if name:
+                return canonical_names.get(name.strip().casefold(), canonical_names.get(name.strip()))
+            return None
+
+        event_counts: Dict[Tuple[int, int], float] = {}
+        event_sentiments: Dict[Tuple[int, int], List[float]] = {}
+        rumor_counts: Dict[Tuple[int, int], float] = {}
+        observed_buckets = set()
+
+        def bucket_for(timestamp: datetime) -> int:
+            if timestamp.tzinfo is None:
+                timestamp = timestamp.replace(tzinfo=timezone.utc)
+            return int(timestamp.timestamp()) // bucket_seconds
+
+        def sentiment_value(label: Optional[str], score: Optional[float]) -> float:
+            if score is not None:
+                return float(np.clip(score, -1.0, 1.0))
+            label_value = (label or "").strip().casefold()
+            return 1.0 if label_value == "positive" else -1.0 if label_value == "negative" else 0.0
+
+        for code, name, timestamp, label, score in events:
+            index = district_index(code, name)
+            if index is None:
+                continue
+            bucket = bucket_for(timestamp)
+            key = (bucket, index)
+            observed_buckets.add(bucket)
+            event_counts[key] = event_counts.get(key, 0.0) + 1.0
+            event_sentiments.setdefault(key, []).append(sentiment_value(label, score))
+
+        for code, name, timestamp, is_rumor, refuted_at in tickets:
+            index = district_index(code, name)
+            if index is None:
+                continue
+            bucket = bucket_for(timestamp)
+            observed_buckets.add(bucket)
+            if is_rumor and refuted_at is None:
+                key = (bucket, index)
+                rumor_counts[key] = rumor_counts.get(key, 0.0) + 1.0
+
+        # Snapshots only show that a period was covered. Their sentiment_score column stores evidence grounding.
+        for district_id, name, timestamp, _window_end in pillars:
+            index = None
+            if district_id is not None and 1 <= int(district_id) <= len(CANONICAL_DISTRICTS):
+                index = int(district_id) - 1
+                if name:
+                    matched_name = canonical_names.get(name.strip().casefold(), canonical_names.get(name.strip()))
+                    if matched_name is not None and matched_name != index:
+                        index = None
+            if index is None and name:
+                index = canonical_names.get(name.strip().casefold(), canonical_names.get(name.strip()))
+            if index is None:
+                continue
+            observed_buckets.add(bucket_for(timestamp))
+
+        covered_buckets = [
+            bucket for bucket in range(first_bucket, latest_complete_bucket + 1)
+            if bucket in observed_buckets
+        ]
+        required_buckets = self.periods + horizon_buckets
+        if len(covered_buckets) < required_buckets:
+            raise ValueError(
+                f"Insufficient observed temporal history: found {len(covered_buckets)} populated buckets; "
+                f"at least {required_buckets} are required."
+            )
+
+        features: List[np.ndarray] = []
+        targets: List[np.ndarray] = []
+        earliest_origin = first_bucket + self.periods - 1
+        origin_buckets = range(earliest_origin, latest_complete_bucket - horizon_buckets + 1)
+        for origin_bucket in origin_buckets:
+            window_buckets = range(origin_bucket - self.periods + 1, origin_bucket + 1)
+            target_bucket = origin_bucket + horizon_buckets
+            required_window = range(origin_bucket - self.periods + 1, target_bucket + 1)
+            if any(bucket not in observed_buckets for bucket in required_window):
+                continue
+
+            feature = np.zeros((NUM_MAHARASHTRA_DISTRICTS, 3, self.periods), dtype=np.float32)
+            for step, bucket in enumerate(window_buckets):
+                for district_idx in range(NUM_MAHARASHTRA_DISTRICTS):
+                    key = (bucket, district_idx)
+                    feature[district_idx, 0, step] = event_counts.get(key, 0.0)
+                    sentiment_values = event_sentiments.get(key)
+                    if sentiment_values:
+                        feature[district_idx, 1, step] = float(np.mean(sentiment_values))
+                    feature[district_idx, 2, step] = rumor_counts.get(key, 0.0)
+
+            target = np.zeros((NUM_MAHARASHTRA_DISTRICTS, 2), dtype=np.float32)
+            for district_idx in range(NUM_MAHARASHTRA_DISTRICTS):
+                key = (target_bucket, district_idx)
+                target[district_idx, 0] = event_counts.get(key, 0.0)
+                target[district_idx, 1] = rumor_counts.get(key, 0.0)
+            features.append(feature)
+            targets.append(target)
+
+        if len(features) < 3:
+            raise ValueError(
+                f"Insufficient contiguous observed windows: built {len(features)} snapshots; "
+                "at least 3 are required."
+            )
+
+        dataset = StaticGraphTemporalSignal(
+            edge_index=self.static_edge_index,
+            edge_weight=self.static_edge_weight,
+            features=features,
+            targets=targets,
+        )
+        dataset.provenance = "live_temporal_db"
+        return dataset
 
     def build_signal_from_neo4j(
         self,

@@ -85,12 +85,16 @@ def wait_until(predicate, processes, timeout=90):
     pytest.fail("Live acceptance timed out; inspect the process logs in the test directory")
 
 
-def test_full_local_stack(tmp_path):
+def test_full_local_stack(tmp_path, monkeypatch):
     database_url = os.environ["EUREKA_LOCAL_STACK_DB_URL"]
     parsed = urlparse(database_url)
     assert parsed.hostname == "127.0.0.1" and parsed.port == 5433
     assert parsed.path == "/eureka_acceptance_live", "Use the dedicated disposable acceptance database"
     broker = "redis://127.0.0.1:6381/2"
+    result_backend = "redis://127.0.0.1:6381/3"
+    # Celery gives inherited environment values precedence over constructor arguments.
+    monkeypatch.setenv("CELERY_BROKER_URL", broker)
+    monkeypatch.setenv("CELERY_RESULT_BACKEND", result_backend)
     storage = tmp_path / "assets"
     storage.mkdir()
     publish_date = "2026-12-22"
@@ -116,7 +120,17 @@ def test_full_local_stack(tmp_path):
     admin = headers("DG State Admin")
     collector = headers("District Collector", "MH-01")
     other_district = headers("DIO Desk", "MH-07")
-    cookie = "maha_backend_token=" + admin["Authorization"].split(" ", 1)[1]
+    # MCC verifies its own session before serving the page. The proxy also
+    # needs the independently signed backend token when bridging is disabled.
+    frontend_secret = secrets.token_hex(32)
+    session = jwt.encode({
+        "sub": "local-acceptance",
+        "iss": "maha-command-center",
+        "aud": "maha-gov-officers",
+        "user": {"username": "local-acceptance", "role": "dg_admin"},
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=20),
+    }, frontend_secret, algorithm="HS256")
+    cookie = f"maha_auth_token={session}; maha_backend_token=" + admin["Authorization"].split(" ", 1)[1]
     browser_headers = {"Cookie": cookie, "Origin": frontend_origin}
 
     with ExitStack() as stack:
@@ -124,7 +138,7 @@ def test_full_local_stack(tmp_path):
         known_hosts = _write_known_hosts(tmp_path / "known_hosts", sftp.host, sftp.port, [host_key])
         env = dict(os.environ, DATABASE_URL=database_url, ENVIRONMENT="production", JWT_SECRET_KEY=secret, CORS_ALLOWED_ORIGINS="",
                    ALLOW_SQLITE_FALLBACK="false", NEO4J_URI="bolt://127.0.0.1:1",
-                   CELERY_BROKER_URL=broker, CELERY_RESULT_BACKEND="redis://127.0.0.1:6381/3",
+                   CELERY_BROKER_URL=broker, CELERY_RESULT_BACKEND=result_backend,
                    REDIS_URL=broker, CELERY_TASK_ALWAYS_EAGER="false", NEWSPAPER_PIPELINE_ENABLED="true",
                    NEWSPAPER_STORAGE_ROOT=str(storage), NEWSPAPER_CONTROL_QUEUE_ENABLED="true",
                    NEWSPAPER_REQUIRE_RENDERED_IMAGE="true", NEWSPAPER_PDF_RENDER_ENABLED="true",
@@ -152,7 +166,8 @@ def test_full_local_stack(tmp_path):
                {"ENVIRONMENT": "test", "NEWSPAPER_WORKER_ROLE": "non_gpu", "NEWSPAPER_OCR_ENGINE": "mock", "NEWSPAPER_SFTP_ENABLED": "false"})
         launch("beat", [*celery, "beat", "-l", "INFO", "--schedule", str(tmp_path / "beat-state")])
         launch("frontend", ["node", str(frontend_dir / "node_modules/next/dist/bin/next"), "start", "--hostname", "127.0.0.1", "--port", "3546"],
-               {"BACKEND_URL": api_origin, "NEWSPAPER_INTEGRATION_ENABLED": "true", "NEWSPAPER_DEV_AUTH_BRIDGE_ENABLED": "false"}, frontend_dir)
+               {"BACKEND_URL": api_origin, "JWT_SECRET": frontend_secret,
+                "NEWSPAPER_INTEGRATION_ENABLED": "true", "NEWSPAPER_DEV_AUTH_BRIDGE_ENABLED": "false"}, frontend_dir)
 
         api = stack.enter_context(httpx.Client(base_url=api_origin, timeout=30, trust_env=False))
         web = stack.enter_context(httpx.Client(base_url=frontend_origin, timeout=30, trust_env=False))
@@ -168,7 +183,8 @@ def test_full_local_stack(tmp_path):
 
         wait_until(lambda: responsive(api, "/api/v1/newspaper/publications"), processes, 150)
         wait_until(lambda: responsive(web, prefix + "/publications"), processes, 150)
-        assert web.get("/newspaper").status_code == 200
+        assert web.get("/newspaper").status_code == 307
+        assert web.get("/newspaper", headers=browser_headers).status_code == 200
         assert api.post("/api/v1/auth/token", json={"username": "attack", "role": "DG State Admin"}).status_code == 404
         preflight = api.options("/api/v1/newspaper/publications", headers={
             "Origin": "https://untrusted.example", "Access-Control-Request-Method": "GET",
@@ -253,7 +269,7 @@ def test_full_local_stack(tmp_path):
         # Deliver a real duplicate task while a database transaction locks its
         # page. The broker should record a retry, then the worker should reconcile
         # the completed page without another extraction attempt.
-        broker_client = Celery("acceptance", broker=broker, backend="redis://127.0.0.1:6381/3")
+        broker_client = Celery("acceptance", broker=broker, backend=result_backend)
         stack.callback(broker_client.close)
         with Session(engine) as locked:
             locked.execute(select(NewspaperPage).where(NewspaperPage.id == page_id).with_for_update()).scalar_one()

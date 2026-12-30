@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import {
@@ -11,7 +12,7 @@ import {
 } from '@/data/newspaperClippingsData';
 
 export const MediaScreen: React.FC = () => {
-  const { language, setToast } = useDashboardStore();
+  const { language } = useDashboardStore();
   const [activeMediaTab, setActiveMediaTab] = useState<'clippings' | 'tv' | 'social'>('clippings');
   const [selectedPublication, setSelectedPublication] = useState<string>('all');
   const [selectedSentiment, setSelectedSentiment] = useState<string>('all');
@@ -51,16 +52,6 @@ export const MediaScreen: React.FC = () => {
     const start = (currentPage - 1) * ITEMS_PER_PAGE;
     return filteredClippings.slice(start, start + ITEMS_PER_PAGE);
   }, [filteredClippings, currentPage]);
-
-  const handleShareClipping = (clipping: NewspaperClipping) => {
-    setToast({
-      message:
-        language === 'mr'
-          ? `कात्रण (${clipping.id}) लिंक कॉपी झाली.`
-          : `Clipping (${clipping.id}) share link copied.`,
-      type: 'success',
-    });
-  };
 
   return (
     <div className="p-4 sm:p-5 max-w-[1720px] w-full mx-auto space-y-4">
@@ -672,13 +663,10 @@ export const MediaScreen: React.FC = () => {
                 Sentiment Score: {inspectingClipping.sentimentScore} / 100
               </span>
               <div className="flex items-center gap-2">
-                <button
-                  onClick={() => handleShareClipping(inspectingClipping)}
-                  className="px-3.5 py-1.5 bg-gov-primary hover:bg-gov-primary-dark text-white rounded text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
-                >
+                <NotConnectedButton className="px-3.5 py-1.5 bg-gov-primary hover:bg-gov-primary-dark text-white rounded text-xs font-bold transition-colors flex items-center gap-1.5">
                   <MaterialIcon name="share" size="xs" />
                   <span>Share</span>
-                </button>
+                </NotConnectedButton>
                 <button
                   onClick={() => setInspectingClipping(null)}
                   className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-xs font-semibold cursor-pointer"

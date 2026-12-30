@@ -61,6 +61,7 @@ class FactCheckTicketStatus(str, Enum):
 class UserRole(str, Enum):
     """RBAC roles for DGIPR Maha-Command Center."""
     DG_STATE_ADMIN = "DG State Admin"
+    DIVISION_HEAD = "Division Head"
     DISTRICT_COLLECTOR = "District Collector"
     DIO_DESK = "DIO Desk"
 

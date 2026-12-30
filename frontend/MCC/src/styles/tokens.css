@@ -1,0 +1,129 @@
+/* ==========================================================================
+   Project EUREKA (Maha Connect Centre) — Centralized Design System Tokens
+   Single source of truth for colors, typography, spacing, radius & shadows.
+   ========================================================================== */
+
+:root {
+  /* ===== LOVABLE & DGIPR DESIGN SYSTEM TOKENS ===== */
+  --color-primary: #1769e0;
+  --primary-soft: #ebf3fe;
+  --color-success: #20a765;
+  --success-soft: #e8f7f0;
+  --color-lime: #9bcb3c;
+  --color-moderate: #f2c94c;
+  --color-warning: #f2994a;
+  --color-critical: #e94b4b;
+  --critical-soft: #fde8e8;
+  --map-sea: #eaf4fc;
+  --sidebar-accent: #ebf3fe;
+  --sidebar-accent-foreground: #1769e0;
+
+  /* ===== GOVERNMENT IDENTITY COLORS ===== */
+  --gov-primary: #1b2a4a;
+  --gov-primary-light: #2c3e6b;
+  --gov-primary-dark: #0f1d35;
+
+  --gov-accent: #d97706;
+  --gov-accent-light: #f59e0b;
+  --gov-accent-dark: #b45309;
+
+  --gov-blue: #1e40af;
+  --gov-blue-light: #3b82f6;
+  --gov-blue-hover: #1d4ed8;
+
+  /* ===== BACKGROUNDS ===== */
+  --bg-page: #f1f5f9;
+  --bg-page-alt: #f4f6fa;
+  --bg-surface: #ffffff;
+  --bg-surface-secondary: #f8fafc;
+  --bg-selected: #e2e8f0;
+  --bg-hover: #f1f5f9;
+  --bg-header: #1b2a4a;
+  --bg-sidebar: #1e293b;
+  --bg-sidebar-hover: #334155;
+  --bg-sidebar-active: #d97706;
+
+  /* ===== TEXT (WCAG AA checked against white/#f8fafc surfaces) ===== */
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b; /* Upgraded from #94a3b8 for better body contrast on white */
+  --text-inverse: #ffffff;
+  --text-header: #ffffff;
+  --text-sidebar: #cbd5e1;
+  --text-sidebar-active: #ffffff;
+
+  /* ===== BORDERS ===== */
+  --border-standard: #cbd5e1;
+  --border-subtle: #e2e8f0;
+  --border-strong: #1b2a4a;
+
+  /* ===== ACTIONS ===== */
+  --action-primary: #1b2a4a;
+  --action-primary-hover: #0f1d35;
+  --action-secondary: #475569;
+  --action-accent: #d97706;
+  --action-accent-hover: #b45309;
+
+  /* ===== SEMANTIC / STATUS COLORS ===== */
+  --status-success: #15803d;
+  --status-success-bg: #dcfce7;
+  --status-warning: #b45309; /* Darker amber for >=4.5:1 on light bg */
+  --status-warning-bg: #fef3c7;
+  --status-danger: #dc2626;
+  --status-danger-bg: #fee2e2;
+  --status-danger-dark: #991b1b;
+  --status-info: #1e40af;
+  --status-info-bg: #dbeafe;
+
+  /* ===== CHART PALETTE (Consistent across all ECharts widgets) ===== */
+  --chart-1: #1b2a4a; /* Navy */
+  --chart-2: #d97706; /* Saffron */
+  --chart-3: #1e40af; /* Ashoka Blue */
+  --chart-4: #15803d; /* Green */
+  --chart-5: #64748b; /* Slate */
+  --chart-positive: #20a765;
+  --chart-neutral: #0284c7;
+  --chart-critical: #e94b4b;
+  --chart-purple: #7c3aed;
+
+  /* ===== EMERGENCY ALERT ===== */
+  --alert-bg: #fef2f2;
+  --alert-border: #fca5a5;
+  --alert-text: #991b1b;
+  --alert-pulse: #dc2626;
+
+  /* ===== TYPOGRAPHY SCALE ===== */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+
+  /* ===== SPACING SCALE ===== */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  /* ===== BORDER RADIUS ===== */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-full: 9999px;
+
+  /* ===== ELEVATION / SHADOWS ===== */
+  --shadow-2xs: 0 1px 1px rgba(15, 23, 42, 0.04);
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-card: 0 1px 3px rgba(23, 36, 59, 0.06), 0 1px 2px rgba(23, 36, 59, 0.04);
+  --shadow-elevated: 0 4px 14px rgba(15, 23, 42, 0.08);
+  --shadow-modal: 0 20px 45px rgba(15, 23, 42, 0.2);
+
+  /* ===== FOCUS RING ===== */
+  --focus-ring: #1e40af;
+}

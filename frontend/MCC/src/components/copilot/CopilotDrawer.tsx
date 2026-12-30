@@ -2,6 +2,12 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import {
+  deleteCopilotMemory,
+  getCopilotMemory,
+  openCopilotQueryStream,
+  sendCopilotFeedback,
+} from '@/api/endpoints';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import {
   Stack,
@@ -15,6 +21,12 @@ import {
   Heading,
   Text,
 } from './OpenUILibrary';
+import { Heatmap, MapView, RecordList, SwitchableChart } from './RecordCharts';
+
+const DISTRICT_QUESTION: Record<string, (name: string) => string> = {
+  mr: (name) => `${name} जिल्ह्यातील ताज्या बातम्या`,
+  hi: (name) => `${name} जिले के ताज़ा समाचार`,
+};
 
 interface Message {
   id: string;
@@ -37,6 +49,7 @@ interface Message {
   }>;
   gaps?: string[];
   followUps?: string[];
+  understoodAs?: string;
   evidencePack?: Record<string, any>;
   timings?: {
     total_ms?: number;
@@ -168,14 +181,13 @@ const renderFormattedInlineText = (
 };
 
 export const CopilotDrawer: React.FC = () => {
-  const { authToken, userRole, currentUser, copilotOpen, setCopilotOpen } = useDashboardStore();
+  const { authToken, userRole, currentUser, copilotOpen, setCopilotOpen, setToast, language } = useDashboardStore();
   const isOpen = copilotOpen;
   const setIsOpen = setCopilotOpen;
 
   const [inputQuery, setInputQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
-  const [expandedEvidenceIds, setExpandedEvidenceIds] = useState<Record<string, boolean>>({});
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([
     {
@@ -213,7 +225,7 @@ export const CopilotDrawer: React.FC = () => {
       tool: `Evidence [${id}] · ${evItem?.source_table || 'Grounded DGIPR Record'}`,
       data: evItem?.data || evItem || { evidence_id: id },
       sourceUrl: evItem?.source_url,
-      sourceStatus: evItem?.source_status || msg?.sourceStatus || 'live',
+      sourceStatus: evItem?.source_status || msg?.sourceStatus || 'unavailable',
       asOf: evItem?.as_of || msg?.asOf,
     });
   };
@@ -227,9 +239,11 @@ export const CopilotDrawer: React.FC = () => {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Auto-scroll to bottom of chat
+  // Keep the latest question at the top, so its answer is read from the start.
+  const lastQuestionRef = useRef<HTMLDivElement>(null);
+  const lastQuestionId = messages.findLast((m) => m.role === 'user')?.id;
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    (lastQuestionRef.current ?? messagesEndRef.current)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [messages, statusMessage]);
 
   const getEffectiveToken = () => {
@@ -250,14 +264,8 @@ export const CopilotDrawer: React.FC = () => {
   const fetchMemories = async () => {
     try {
       const token = getEffectiveToken();
-      const res = await fetch('/api/v1/copilot/memory', {
-        credentials: 'same-origin',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setPreferences(data.preferences || []);
-      }
+      const data = await getCopilotMemory(token);
+      setPreferences(data.preferences || []);
     } catch {
       // Memory failure is fail-open
     }
@@ -266,16 +274,16 @@ export const CopilotDrawer: React.FC = () => {
   const handleForgetMe = async () => {
     try {
       const token = getEffectiveToken();
-      const res = await fetch('/api/v1/copilot/memory', {
-        method: 'DELETE',
-        credentials: 'same-origin',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (res.ok) {
-        setPreferences([]);
-      }
+      await deleteCopilotMemory(token);
+      setPreferences([]);
     } catch {
-      // Fail-open
+      setToast({
+        type: 'error',
+        message:
+          language === 'mr'
+            ? 'तुमची जतन केलेली माहिती हटवता आली नाही. कृपया पुन्हा प्रयत्न करा.'
+            : 'Your saved preferences were not deleted. Please try again.',
+      });
     }
   };
 
@@ -298,15 +306,7 @@ export const CopilotDrawer: React.FC = () => {
 
     try {
       const token = getEffectiveToken();
-      const response = await fetch('/api/v1/copilot/query', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ query: q }),
-      });
+      const response = await openCopilotQueryStream(q, token);
 
       if (!response.ok) {
         throw new Error(`Copilot query failed (HTTP ${response.status})`);
@@ -318,6 +318,7 @@ export const CopilotDrawer: React.FC = () => {
       const decoder = new TextDecoder();
       let buffer = '';
       let eventType = 'message';
+      let isComplete = false;
 
       const processSseLine = (rawLine: string) => {
         const line = rawLine.replace(/\r$/, '');
@@ -355,27 +356,35 @@ export const CopilotDrawer: React.FC = () => {
           } else if (eventType === 'chunk') {
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === assistantMsgId ? { ...m, content: payload.replace ? payload.text : m.content + payload.text } : m
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      content: payload.replace ? payload.text : m.content + payload.text,
+                      viewSpec: payload.view_spec ?? m.viewSpec,
+                    }
+                  : m
               )
             );
           } else if (eventType === 'done') {
+            isComplete = true;
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantMsgId
                   ? {
                       ...m,
                       runId: payload.run_id,
-                      sourceStatus: payload.source_status || 'live',
+                      sourceStatus: payload.source_status || 'unavailable',
                       asOf: payload.as_of,
                       fallback: payload.fallback,
                       engine: payload.engine,
-                      modelId: payload.model_id,
+                      modelId: payload.model_used === false ? undefined : payload.model_id,
                       viewSpec: payload.view_spec,
                       confidence: payload.confidence,
                       abstained: payload.abstained,
                       claims: payload.claims,
                       gaps: payload.gaps,
                       followUps: payload.follow_ups,
+                      understoodAs: payload.understood_as || undefined,
                       evidencePack: payload.evidence_pack,
                       timings: payload.timings,
                     }
@@ -409,43 +418,17 @@ export const CopilotDrawer: React.FC = () => {
           processSseLine(line);
         }
       }
-    } catch (err: any) {
+
+      if (!isComplete) throw new Error('Copilot answer ended early');
+    } catch {
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantMsgId
             ? {
                 ...m,
                 content:
-                  '<Callout type="warning" message="Service communication interrupted. Displaying verified local fallback data." />\n\n<KpiCard title="Statewide Governance" value="88.4" unit="%" status="positive" caption="Composite Baseline" />\n\n<KpiCard title="Total Districts" value="36" unit="Districts" status="positive" caption="All Districts Reporting" />',
-                sourceStatus: 'demo',
-                fallback: true,
-                viewSpec: {
-                  version: '1.0',
-                  title: 'Statewide Resilience Summary',
-                  components: [
-                    {
-                      component: 'Callout',
-                      type: 'warning',
-                      message: 'Service communication interrupted. Displaying verified local fallback data.',
-                    },
-                    {
-                      component: 'KpiCard',
-                      title: 'Statewide Governance',
-                      value: '88.4',
-                      unit: '%',
-                      status: 'positive',
-                      caption: 'Composite Baseline',
-                    },
-                    {
-                      component: 'KpiCard',
-                      title: 'Total Districts',
-                      value: '36',
-                      unit: 'Districts',
-                      status: 'positive',
-                      caption: 'All Districts Reporting',
-                    },
-                  ],
-                },
+                  'Nirdeshak could not answer because the data service is unavailable. Please try again later.\n\nडेटा सेवा उपलब्ध नसल्यामुळे निर्देशक उत्तर देऊ शकला नाही. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा.',
+                sourceStatus: 'unavailable',
               }
             : m
         )
@@ -459,23 +442,21 @@ export const CopilotDrawer: React.FC = () => {
 
   const handleFeedback = async (runId: string | undefined, rating: 'up' | 'down') => {
     if (!runId) return;
-    setFeedbackGiven((prev) => ({ ...prev, [runId]: rating }));
     try {
       const token = getEffectiveToken();
-      await fetch('/api/v1/copilot/feedback', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
+      await sendCopilotFeedback(
+        {
           run_id: runId,
           rating: rating === 'up' ? 'thumbs_up' : 'thumbs_down',
-        }),
-      });
+        },
+        token
+      );
+      setFeedbackGiven((prev) => ({ ...prev, [runId]: rating }));
     } catch {
-      // Fail-open
+      setToast({
+        type: 'error',
+        message: language === 'mr' ? 'तुमचा अभिप्राय जतन झाला नाही.' : 'Your feedback was not saved.',
+      });
     }
   };
 
@@ -690,53 +671,38 @@ export const CopilotDrawer: React.FC = () => {
     if (c.component === 'DataTable') {
       return <DataTable key={idx} columns={c.columns} rows={c.rows} caption={c.caption} />;
     }
-    if (c.component === 'PieChart') {
+    if (c.component === 'PieChart' || c.component === 'BarChart' || c.component === 'LineChart') {
       return (
-        <PieChart
-          key={idx}
-          title={c.title}
-          categories={c.categories}
-          values={c.values}
-          variant={c.variant || 'donut'}
-          data={c.data}
-          onExplain={() => setExplainedTool({ tool: 'PieChart', data: c.data || c.values })}
-        >
+        <SwitchableChart key={idx} spec={c} language={language} onExplain={(tool) => setExplainedTool({ tool, data: c.data || c.values })}>
           {c.text_summary && <Text content={c.text_summary} />}
-        </PieChart>
+        </SwitchableChart>
       );
     }
-    if (c.component === 'BarChart') {
+    if (c.component === 'MapView') {
       return (
-        <BarChart
+        <MapView
           key={idx}
           title={c.title}
-          xKey={c.x_key || c.xKey}
-          yKey={c.y_key || c.yKey}
-          categories={c.categories}
-          values={c.values}
-          series={c.series}
+          valueLabel={c.value_label}
           data={c.data}
-          onExplain={() => setExplainedTool({ tool: 'BarChart', data: c.data })}
-        >
-          {c.text_summary && <Text content={c.text_summary} />}
-        </BarChart>
+          table={c.table_alternative}
+          language={language}
+          onSelect={(place) => handleSendQuery(DISTRICT_QUESTION[language]?.(place.name) ?? `Latest releases in ${place.name}`)}
+        />
       );
     }
-    if (c.component === 'LineChart') {
+    if (c.component === 'Heatmap') {
       return (
-        <LineChart
-          key={idx}
-          title={c.title}
-          xKey={c.x_key || c.xKey}
-          yKey={c.y_key || c.yKey}
-          categories={c.categories}
-          values={c.values}
-          series={c.series}
-          data={c.data}
-          onExplain={() => setExplainedTool({ tool: 'LineChart', data: c.data })}
-        >
-          {c.text_summary && <Text content={c.text_summary} />}
-        </LineChart>
+        <Heatmap key={idx} title={c.title} columns={c.columns} rows={c.rows} values={c.values} table={c.table_alternative} language={language} />
+      );
+    }
+    if (c.component === 'RecordList') return <RecordList key={idx} title={c.title} items={c.items} />;
+    if (c.component === 'Card') {
+      return (
+        <div key={idx} className="p-3.5 rounded-xl border border-slate-200 bg-white shadow-sm space-y-2">
+          <div className="text-xs font-bold text-slate-800 border-b border-slate-100 pb-1.5">{c.title}</div>
+          {c.children?.map((sub: any, sIdx: number) => renderViewSpecComponent(sub, sIdx))}
+        </div>
       );
     }
     if (c.component === 'GraphView') {
@@ -767,45 +733,14 @@ export const CopilotDrawer: React.FC = () => {
     }
 
     // Assistant response
+    const cited = new Set((msg.claims || []).flatMap((claim) => claim.evidence || []));
+    const stated = new Set(msg.viewSpec?.components?.filter((c: any) => c.component === 'Callout').map((c: any) => c.message));
+    const listsRecords = msg.viewSpec?.components?.some((c: any) => c.component === 'RecordList');
+    const sources = msg.modelId && !listsRecords ? (msg.evidencePack?.items || []).filter((ev: any) => cited.has(ev.id)) : [];
     return (
       <div className="bg-white border border-slate-200 text-slate-800 text-xs p-4 rounded-2xl rounded-tl-none shadow-sm w-full space-y-3">
-        {/* Source and Status Badges */}
-        <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-          <div className="flex items-center gap-2">
-            <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                msg.sourceStatus === 'live'
-                  ? 'bg-emerald-100 text-emerald-800'
-                  : 'bg-amber-100 text-amber-800'
-              }`}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  msg.sourceStatus === 'live' ? 'bg-emerald-600' : 'bg-amber-600'
-                }`}
-              />
-              {msg.sourceStatus || 'LIVE'} DATA
-            </span>
-            {msg.fallback && (
-              <span className="bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded text-[10px] font-semibold">
-                Deterministic OpenUI
-              </span>
-            )}
-            {msg.engine === 'c1' && (
-              <span className="bg-purple-100 text-purple-800 border border-purple-200 px-1.5 py-0.5 rounded text-[10px] font-semibold">
-                Thesys C1 UI
-              </span>
-            )}
-          </div>
-          {msg.asOf && (
-            <span className="text-[10px] text-slate-400 font-mono">
-              as of {new Date(msg.asOf).toLocaleTimeString()}
-            </span>
-          )}
-        </div>
-
         {/* Explicit Fallback Warning Banner when running without live FastAPI telemetry */}
-        {(msg.fallback || (msg.sourceStatus && msg.sourceStatus !== 'live')) && (
+        {(msg.fallback || (msg.sourceStatus && msg.sourceStatus !== 'live')) && !(msg.abstained && msg.sourceStatus === 'live') && (
           <div
             role="alert"
             className="rounded-lg border border-amber-300 bg-amber-50/90 px-3 py-2 text-[11px] text-amber-950 flex items-center gap-2"
@@ -813,18 +748,26 @@ export const CopilotDrawer: React.FC = () => {
             <MaterialIcon name="warning" size="xs" className="text-amber-700 shrink-0" />
             <span>
               {msg.sourceStatus === 'unavailable'
-                ? 'Nirdeshak Copilot is disabled or forbidden on the connected FastAPI backend (HTTP 403). Live Copilot responses are unavailable.'
-                : 'Backend telemetry offline or unreachable. Displaying verified local fallback/demo data — not live FastAPI backend records.'}
+                ? 'Live data is unavailable for this request.'
+                : msg.sourceStatus === 'live'
+                ? 'These are live records, but the written summary could not be prepared.'
+                : 'Backend telemetry offline or unreachable. Displaying unverified fallback/demo data — not live FastAPI backend records.'}
             </span>
           </div>
+        )}
+
+        {msg.understoodAs && (
+          <p className="text-[11px] text-slate-500">
+            {language === 'mr' ? 'असे समजले' : 'Understood as'}: <span className="font-medium text-slate-700">{msg.understoodAs}</span>
+          </p>
         )}
 
         {/* ViewSpec Render if available, plus verified evidence claims; else OpenUI Lang markup parser */}
         {(msg.viewSpec && msg.viewSpec.components) ? (
           <div className="space-y-3">
-            {msg.claims && msg.claims.length > 0 && !msg.abstained && (
-              <div className="rounded-lg border border-blue-200/80 bg-blue-50/50 p-3 space-y-1 text-xs text-slate-800">
-                <div className="text-[11px] font-bold text-blue-900">Verified Governance Findings</div>
+            {/* Counted answers state their own finding, so claims show only when a model wrote them. */}
+            {msg.modelId && msg.claims && msg.claims.length > 0 && !msg.abstained && (
+              <div className="text-xs text-slate-800">
                 <ul className="list-disc list-inside space-y-1">
                   {msg.claims.slice(0, 6).map((cl, cIdx) => {
                     const hasInlineCite = /\[E\d+\]/.test(cl.text || '');
@@ -838,7 +781,10 @@ export const CopilotDrawer: React.FC = () => {
                 </ul>
               </div>
             )}
-            {msg.viewSpec.components.map((c: any, idx: number) => renderViewSpecComponent(c, idx))}
+            {msg.viewSpec.components.map((c: any, idx: number) =>
+              // A chart's caption is left out when the answer above it already says the same.
+              renderViewSpecComponent(stated.has(c.text_summary) ? { ...c, text_summary: undefined } : c, idx)
+            )}
           </div>
         ) : (
           renderFallbackMarkupOrText(msg.content, msg)
@@ -859,105 +805,22 @@ export const CopilotDrawer: React.FC = () => {
           </div>
         )}
 
-        {/* "How I answered" Panel */}
-        {(msg.evidencePack || (msg.toolCalls && msg.toolCalls.length > 0) || msg.modelId) && (
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2 text-xs">
-            <div className="flex items-center justify-between font-semibold text-slate-800">
-              <span className="flex items-center gap-1.5 text-[11px] text-slate-700">
-                <MaterialIcon name="info" size="xs" className="text-amber-600" />
-                How I answered:
-              </span>
-              {msg.confidence && (
-                <span
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                    msg.confidence === 'High'
-                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                      : msg.confidence === 'Medium'
-                      ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                      : 'bg-rose-100 text-rose-800 border border-rose-200'
-                  }`}
-                >
-                  {msg.confidence} Confidence
-                </span>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 pt-1 border-t border-slate-200/60">
-              <div>
-                <span className="text-slate-400 font-medium">Model: </span>
-                <span className="font-mono text-slate-800">{msg.modelId?.replace('models/', '') || 'gemma-4-26b'}</span>
-              </div>
-              <div>
-                <span className="text-slate-400 font-medium">Timings: </span>
-                <span className="font-mono text-slate-800">
-                  {(() => {
-                    const ms = msg.timings?.total_ms ?? msg.timings?.total_latency_ms;
-                    if (!ms) return '< 1s';
-                    return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`;
-                  })()}
-                </span>
-              </div>
-            </div>
-
-            {/* Tools Called */}
-            {((msg.timings?.tools_executed && msg.timings.tools_executed.length > 0) || (msg.toolCalls && msg.toolCalls.length > 0)) && (
-              <div className="text-[11px]">
-                <span className="text-slate-400 font-medium">Tools Called: </span>
-                <div className="flex flex-wrap gap-1 mt-1">
-                  {Array.from(new Set([
-                    ...(msg.timings?.tools_executed || []),
-                    ...(msg.toolCalls?.map((t) => t.tool) || [])
-                  ])).map((tName, tIdx) => (
-                    <span key={tIdx} className="bg-white border border-slate-200 px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-700">
-                      {tName}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Evidence IDs (Cited first, collapsible when large) */}
-            {msg.evidencePack?.items && msg.evidencePack.items.length > 0 && (() => {
-              const allItems: any[] = msg.evidencePack.items;
-              const citedSet = new Set<string>();
-              (msg.claims || []).forEach((cl) => (cl.evidence || []).forEach((id) => citedSet.add(id)));
-              const citedItems = citedSet.size > 0 ? allItems.filter((ev) => citedSet.has(ev.id)) : allItems.slice(0, 8);
-              const showAll = !!expandedEvidenceIds[msg.id];
-              const displayedItems = showAll ? allItems : citedItems.slice(0, 10);
-              return (
-                <div className="text-[11px]">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-slate-400 font-medium">
-                      Evidence Grounding ({citedItems.length} cited of {allItems.length}):
-                    </span>
-                    {allItems.length > displayedItems.length || showAll ? (
-                      <button
-                        type="button"
-                        onClick={() => setExpandedEvidenceIds((prev) => ({ ...prev, [msg.id]: !showAll }))}
-                        className="text-[10px] font-semibold text-amber-700 hover:text-amber-900 cursor-pointer"
-                      >
-                        {showAll ? 'Show cited only' : `Show all ${allItems.length}`}
-                      </button>
-                    ) : null}
-                  </div>
-                  <div className="flex flex-wrap gap-1 mt-1">
-                    {displayedItems.map((ev: any) => (
-                      <button
-                        key={ev.id}
-                        type="button"
-                        onClick={() => handleEvidenceClick(ev, msg)}
-                        className="inline-flex items-center gap-1 bg-amber-50 border border-amber-300 hover:bg-amber-100 text-amber-900 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold cursor-pointer transition-colors"
-                        title={`Inspect ${ev.source_table} [${ev.id}]`}
-                      >
-                        <span>[{ev.id}]</span>
-                        <span className="text-slate-500 font-normal">{ev.source_table}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              );
-            })()}
-          </div>
+        {/* Lists already link each record to its source. */}
+        {sources.length > 0 && (
+          <details className="text-[11px] text-slate-600">
+            <summary className="cursor-pointer font-medium text-amber-700">
+              {language === 'mr' ? 'स्रोत' : 'Sources'} ({sources.length})
+            </summary>
+            <ul className="mt-1 space-y-1">
+              {sources.map((ev: any) => (
+                <li key={ev.id}>
+                  <button type="button" onClick={() => handleEvidenceClick(ev, msg)} className="text-left hover:text-amber-800 cursor-pointer">
+                    [{ev.id}] {ev.entity}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
 
         {/* Suggested Follow-up Questions */}
@@ -1001,26 +864,6 @@ export const CopilotDrawer: React.FC = () => {
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            {msg.evidencePack?.items && msg.evidencePack.items.length > 0 && (
-              <button
-                onClick={() => setExplainedTool({ tool: 'Evidence Pack', data: msg.evidencePack })}
-                className="text-amber-700 hover:text-amber-900 font-medium flex items-center gap-1 cursor-pointer"
-              >
-                <MaterialIcon name="fact_check" size="xs" />
-                <span>Evidence Pack ({msg.evidencePack.items.length})</span>
-              </button>
-            )}
-            {msg.toolCalls && msg.toolCalls.length > 0 && (
-              <button
-                onClick={() => setExplainedTool({ tool: msg.toolCalls![0].tool, data: msg.toolCalls![0].args })}
-                className="text-amber-700 hover:text-amber-900 font-medium flex items-center gap-1 cursor-pointer"
-              >
-                <MaterialIcon name="visibility" size="xs" />
-                <span>Inspect Query</span>
-              </button>
-            )}
-          </div>
         </div>
       </div>
     );
@@ -1058,9 +901,6 @@ export const CopilotDrawer: React.FC = () => {
                 <div>
                   <h3 className="text-xs font-bold tracking-tight text-white flex items-center gap-2">
                     <span>DGIPR Nirdeshak (निर्देशाक)</span>
-                    <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                      {messages.slice().reverse().find((m) => m.modelId)?.modelId?.replace('models/', '') || 'gemma-4-26b'}
-                    </span>
                   </h3>
                   <p className="text-[11px] text-slate-400">
                     Governed Read-Only Intelligence • User: {currentUser?.name || 'Officer'}
@@ -1133,7 +973,9 @@ export const CopilotDrawer: React.FC = () => {
             {/* Chat Messages Body */}
             <div className="flex-1 overflow-y-auto p-4 space-y-4 flex flex-col">
               {messages.map((m) => (
-                <React.Fragment key={m.id}>{renderMessageContent(m)}</React.Fragment>
+                <div key={m.id} ref={m.id === lastQuestionId ? lastQuestionRef : undefined} className="flex flex-col scroll-mt-2">
+                  {renderMessageContent(m)}
+                </div>
               ))}
 
               {/* Live Status Pipeline Indicator */}

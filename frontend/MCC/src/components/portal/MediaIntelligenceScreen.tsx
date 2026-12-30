@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { EnhancedMaharashtraGISMap } from '@/components/dashboard/EnhancedMaharashtraGISMap';
@@ -304,7 +305,7 @@ const MEDIA_OUTLETS_DATA: MediaOutletAnalysis[] = [
 ];
 
 export const MediaIntelligenceScreen: React.FC = () => {
-  const { language, setToast } = useDashboardStore();
+  const { language } = useDashboardStore();
   const [selectedDivision, setSelectedDivision] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showBriefModal, setShowBriefModal] = useState<boolean>(false);
@@ -339,27 +340,16 @@ export const MediaIntelligenceScreen: React.FC = () => {
           <p className="text-xs text-slate-500 mt-0.5">
             {language === 'mr'
               ? '५१६ वृत्तपत्रे, १२ वृत्तवाहिन्या आणि सोशल मीडिया संवेदनशीलता विश्लेषण'
-              : 'Real-time sentiment across 516 daily print editions, TV news, and social feeds'}
+              : 'Sentiment across 516 daily print editions, TV news, and social feeds'}
           </p>
         </div>
 
         {/* Global Action Tools */}
         <div className="flex items-center gap-2 flex-wrap">
-          <button
-            onClick={() =>
-              setToast({
-                message:
-                  language === 'mr'
-                    ? 'दैनिक माध्यम अहवाल (२४ ऑक्टोबर २०२६ - ०८:०० AM) डाउनलोड झाला.'
-                    : 'Morning Intelligence Brief (24 Oct 2026 - 08:00 AM) exported.',
-                type: 'info',
-              })
-            }
-            className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer border border-slate-200"
-          >
+          <NotConnectedButton className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 border border-slate-200">
             <MaterialIcon name="download" size="xs" />
             <span>{language === 'mr' ? 'दैनिक अहवाल PDF' : 'Export Brief PDF'}</span>
-          </button>
+          </NotConnectedButton>
 
           <button
             onClick={() => setShowBriefModal(true)}
@@ -787,18 +777,9 @@ export const MediaIntelligenceScreen: React.FC = () => {
                 >
                   {language === 'mr' ? 'बंद करा' : 'Close'}
                 </button>
-                <button
-                  onClick={() => {
-                    setShowBriefModal(false);
-                    setToast({
-                      message: language === 'mr' ? 'दैनिक संक्षेप सुरक्षितपणे डाऊनलोड झाला.' : 'Executive digest exported.',
-                      type: 'success',
-                    });
-                  }}
-                  className="px-4 py-2 bg-gov-primary hover:bg-gov-primary-dark text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
-                >
+                <NotConnectedButton className="px-4 py-2 bg-gov-primary hover:bg-gov-primary-dark text-white rounded-xl text-xs font-bold transition-all shadow-xs">
                   {language === 'mr' ? 'अहवाल सेव्ह करा (PDF)' : 'Download Brief (PDF)'}
-                </button>
+                </NotConnectedButton>
               </div>
             </div>
           </div>

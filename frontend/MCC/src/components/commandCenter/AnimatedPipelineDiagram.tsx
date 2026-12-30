@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { useDashboardStore } from '@/stores/dashboardStore';
 
 interface AnimatedPipelineDiagramProps {
@@ -20,15 +21,12 @@ export const AnimatedPipelineDiagram: React.FC<AnimatedPipelineDiagramProps> = (
   const [flowSpeed, setFlowSpeed] = useState<'1x' | '2x' | '0.5x'>(initialSpeed);
   const [activeStageIndex, setActiveStageIndex] = useState<number>(0);
   const [selectedStageDetail, setSelectedStageDetail] = useState<number>(3); // Default to Stage 4 (NLP)
-  const [processedPacketCount, setProcessedPacketCount] = useState<number>(1428910);
-  const [livePackets, setLivePackets] = useState<
-    { id: string; district: string; stage: string; latency: string; status: string }[]
-  >([
+  const samplePackets = [
     { id: 'PKT-9482', district: 'Thane', stage: 'Stage 4: Indic-BERT NLP', latency: '12.4ms', status: 'Inference OK' },
     { id: 'PKT-9481', district: 'Palghar', stage: 'Stage 2: Kafka Buffer', latency: '2.1ms', status: 'Partitioned' },
     { id: 'PKT-9480', district: 'Raigad', stage: 'Stage 5: Gov Fact-Check', latency: '8.1ms', status: 'Verified' },
     { id: 'PKT-9479', district: 'Ratnagiri', stage: 'Stage 6: TimescaleDB Write', latency: '4.8ms', status: 'Committed' },
-  ]);
+  ];
 
   // Stage Advancement Loop
   useEffect(() => {
@@ -36,38 +34,9 @@ export const AnimatedPipelineDiagram: React.FC<AnimatedPipelineDiagramProps> = (
     const intervalTime = flowSpeed === '2x' ? 1000 : flowSpeed === '0.5x' ? 3200 : 1800;
     const interval = setInterval(() => {
       setActiveStageIndex((prev) => (prev + 1) % 6);
-      setProcessedPacketCount((prev) => prev + Math.floor(Math.random() * 12) + 8);
     }, intervalTime);
     return () => clearInterval(interval);
   }, [animationActive, flowSpeed]);
-
-  // Simulated Live Packet Feed Stream
-  useEffect(() => {
-    if (!animationActive) return;
-    const districts = ['Thane', 'Raigad', 'Palghar', 'Ratnagiri', 'Sindhudurg'];
-    const stages = [
-      'Stage 1: Gateway Ingest',
-      'Stage 2: Kafka Buffer',
-      'Stage 3: Devanagari OCR',
-      'Stage 4: Indic-BERT NLP',
-      'Stage 5: Gov Fact-Check',
-      'Stage 6: TimescaleDB Write',
-    ];
-
-    const packetInterval = setInterval(() => {
-      const nextId = `PKT-${Math.floor(Math.random() * 9000) + 1000}`;
-      const randomDist = districts[Math.floor(Math.random() * districts.length)];
-      const randomStage = stages[Math.floor(Math.random() * stages.length)];
-      const randomLatency = `${(Math.random() * 15 + 2).toFixed(1)}ms`;
-
-      setLivePackets((prev) => [
-        { id: nextId, district: randomDist, stage: randomStage, latency: randomLatency, status: 'Active Flow' },
-        ...prev.slice(0, 4),
-      ]);
-    }, 1600);
-
-    return () => clearInterval(packetInterval);
-  }, [animationActive]);
 
   const conduitSpeedClass =
     flowSpeed === '2x'
@@ -153,7 +122,7 @@ export const AnimatedPipelineDiagram: React.FC<AnimatedPipelineDiagramProps> = (
       description: 'Persists compressed telemetry timeseries, pushes real-time WebSocket payloads to all active command screens.',
       workers: 'Timescale Connection Pool + Socket.io Fanout',
       input: 'Verified Bulletin Object',
-      output: 'Live Broadcast to 18 Connected Dashboard Clients',
+      output: 'Sent to dashboard clients',
     },
   ];
 
@@ -187,19 +156,14 @@ export const AnimatedPipelineDiagram: React.FC<AnimatedPipelineDiagramProps> = (
           </div>
           <p className="text-xs text-content-secondary mt-0.5">
             {language === 'mr'
-              ? 'थेट डेटा प्रवाह: सक्रिय जिल्हा गेटवेवरून टाइमस्केलडीबी आणि वेबसॉकेट्सकडे पॅकेट वहन'
-              : 'Real-time visual dataflow: Live packet movement from active district gateways to TimescaleDB & WebSockets'}
+              ? 'डेटा प्रवाहाचे चित्रण: सक्रिय जिल्हा गेटवेवरून टाइमस्केलडीबी आणि वेबसॉकेट्सकडे पॅकेट वहन'
+              : 'Illustration of the data flow from district gateways to TimescaleDB & WebSockets'}
           </p>
         </div>
 
         {/* Speed & Flow Controls */}
         <div className="flex items-center gap-3 font-mono text-xs">
-          <div className="font-mono text-xs text-slate-700 whitespace-nowrap">
-            <span className="text-slate-500 font-normal">
-              {language === 'mr' ? 'एकूण प्रक्रिया:' : 'Total Processed:'}
-            </span>{' '}
-            <span className="text-slate-900 font-bold">{processedPacketCount.toLocaleString()}</span>
-          </div>
+          <SampleDataBadge />
 
           {/* Animation Toggle */}
           <button
@@ -218,11 +182,11 @@ export const AnimatedPipelineDiagram: React.FC<AnimatedPipelineDiagramProps> = (
             <span>
               {animationActive
                 ? language === 'mr'
-                  ? 'प्रवाह: सुरू'
-                  : 'FLOW: ACTIVE'
+                  ? 'ॲनिमेशन: सुरू'
+                  : 'ANIMATION: ON'
                 : language === 'mr'
-                ? 'प्रवाह: थांबवला'
-                : 'FLOW: PAUSED'}
+                ? 'ॲनिमेशन: बंद'
+                : 'ANIMATION: OFF'}
             </span>
           </button>
 
@@ -398,7 +362,7 @@ export const AnimatedPipelineDiagram: React.FC<AnimatedPipelineDiagramProps> = (
       </div>
 
       {/* 
-        LIVE PACKET TRANSIT STREAM TICKER (Light Theme)
+        PACKET TRANSIT SAMPLES
       */}
       <div className="bg-white border border-slate-200 rounded-lg p-3 space-y-2">
         <div className="flex items-center justify-between text-xs">
@@ -407,13 +371,13 @@ export const AnimatedPipelineDiagram: React.FC<AnimatedPipelineDiagramProps> = (
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
               <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
             </span>
-            <span>Real-Time Telemetry Packet Transit Feed</span>
+            <span>Packet Transit</span>
           </div>
-          <span className="text-[11px] font-mono text-slate-500">Auto-balanced router stream</span>
+          <SampleDataBadge />
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2 font-mono text-xs">
-          {livePackets.map((pkt, idx) => (
+          {samplePackets.map((pkt, idx) => (
             <div
               key={pkt.id + idx}
               className="bg-slate-50 p-2.5 rounded border border-slate-200 flex flex-col justify-between"

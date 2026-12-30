@@ -1,0 +1,212 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1760 1120" width="1760" height="1120" font-family="Consolas, 'DejaVu Sans Mono', Menlo, monospace" role="img" aria-label="Main dashboard">
+<defs>
+<pattern id="s" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#12386C" stroke-width=".6"/></pattern>
+<pattern id="g" width="100" height="100" patternUnits="userSpaceOnUse"><rect width="100" height="100" fill="url(#s)"/><path d="M100 0H0V100" fill="none" stroke="#1B4A87" stroke-width="1"/></pattern>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#EAF4FF"/></marker>
+</defs>
+<rect width="1760" height="1120" fill="#0A2A55"/><rect width="1760" height="1120" fill="url(#g)"/>
+<rect x="18" y="18" width="1724" height="1084" fill="none" stroke="#EAF4FF" stroke-width="2.4"/>
+<rect x="26" y="26" width="1708" height="1068" fill="none" stroke="#9CC3EA" stroke-width=".8"/>
+<text x="50" y="76" font-size="30" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="2">MAIN DASHBOARD</text>
+<text x="50" y="106" font-size="16" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Which panels show real data, and what each sample panel still needs.</text>
+<circle cx="1240" cy="70" r="6" fill="#6BF2A8"/>
+<text x="1252" y="75" font-size="13" fill="#EAF4FF" font-weight="normal" text-anchor="start" letter-spacing="0">LIVE</text>
+<circle cx="1318.4" cy="70" r="6" fill="#7FD4FF"/>
+<text x="1330" y="75" font-size="13" fill="#EAF4FF" font-weight="normal" text-anchor="start" letter-spacing="0">READY</text>
+<circle cx="1405.4" cy="70" r="6" fill="#FFC857"/>
+<text x="1417" y="75" font-size="13" fill="#EAF4FF" font-weight="normal" text-anchor="start" letter-spacing="0">SAMPLE</text>
+<circle cx="1501.0" cy="70" r="6" fill="#FF7B72"/>
+<text x="1513" y="75" font-size="13" fill="#EAF4FF" font-weight="normal" text-anchor="start" letter-spacing="0">NOT WORKING</text>
+<text x="50" y="160" font-size="14" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.5">API</text>
+<path d="M50 170H418M50 165V175M418 165V175" stroke="#9CC3EA" fill="none"/>
+<text x="480" y="160" font-size="14" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.5">MCC APP</text>
+<path d="M480 170H848M480 165V175M848 165V175" stroke="#9CC3EA" fill="none"/>
+<text x="910" y="160" font-size="14" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.5">REAL PANELS</text>
+<path d="M910 170H1278M910 165V175M1278 165V175" stroke="#9CC3EA" fill="none"/>
+<text x="1340" y="160" font-size="14" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.5">SAMPLE PANELS</text>
+<path d="M1340 170H1708M1340 165V175M1708 165V175" stroke="#9CC3EA" fill="none"/>
+<path d="M418 284H428V355H479" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M664 408V482" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M418 432H437V668H479" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M418 744H446V806H479" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M848 498H858V214H909" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M848 514H867V281H909" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M848 530H876V348H909" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M848 546H885V415H909" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M848 657H858V490H909" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M848 679H867V565H909" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M418 588H455V381H479" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M664 328V254" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M848 206H876V640H909" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M848 222H885V723H909" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<path d="M848 238H858V806H909" stroke="#EAF4FF" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+<rect x="50" y="252" width="368" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M55 268V257H66M402 311H413V300" fill="none" stroke="#9CC3EA"/>
+<circle cx="73" cy="277" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="73" y="282" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">1</text>
+<circle cx="403" cy="270" r="5.5" fill="#6BF2A8"/>
+<text x="93" y="282" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">GET /api/v1/activity</text>
+<text x="64" y="304" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">News, releases, tone, 30 days</text>
+<rect x="50" y="400" width="368" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M55 416V405H66M402 459H413V448" fill="none" stroke="#9CC3EA"/>
+<circle cx="73" cy="425" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="73" y="430" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">2</text>
+<circle cx="403" cy="418" r="5.5" fill="#7FD4FF"/>
+<text x="93" y="430" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">GET /api/v1/scoring/leaderboard</text>
+<text x="64" y="452" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Empty since 9 December</text>
+<rect x="50" y="548" width="368" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M55 564V553H66M402 623H413V612" fill="none" stroke="#9CC3EA"/>
+<circle cx="73" cy="573" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="73" y="578" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">3</text>
+<circle cx="403" cy="566" r="5.5" fill="#6BF2A8"/>
+<text x="93" y="578" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">GET /api/v1/public-records</text>
+<text x="64" y="600" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Published figures with source and date</text>
+<text x="64" y="616" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Videos are read from YouTube each hour</text>
+<rect x="50" y="712" width="368" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M55 728V717H66M402 771H413V760" fill="none" stroke="#9CC3EA"/>
+<circle cx="73" cy="737" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="73" y="742" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">4</text>
+<circle cx="403" cy="730" r="5.5" fill="#FFC857"/>
+<text x="93" y="742" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">No source</text>
+<text x="64" y="764" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Fixed sample files in the app</text>
+<rect x="480" y="190" width="368" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M485 206V195H496M832 249H843V238" fill="none" stroke="#9CC3EA"/>
+<circle cx="503" cy="215" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="503" y="220" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">5</text>
+<circle cx="833" cy="208" r="5.5" fill="#6BF2A8"/>
+<text x="523" y="220" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">usePublicRecords</text>
+<text x="494" y="242" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Loaded once, then hourly</text>
+<rect x="480" y="328" width="368" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M485 344V333H496M832 403H843V392" fill="none" stroke="#9CC3EA"/>
+<circle cx="503" cy="353" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="503" y="358" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">6</text>
+<circle cx="833" cy="346" r="5.5" fill="#6BF2A8"/>
+<text x="523" y="358" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Server route</text>
+<text x="494" y="380" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">app/api/v1/activity/route.ts</text>
+<text x="494" y="396" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Adds the officer&#x27;s token</text>
+<rect x="480" y="482" width="368" height="80" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M485 498V487H496M832 557H843V546" fill="none" stroke="#9CC3EA"/>
+<circle cx="503" cy="507" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="503" y="512" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">7</text>
+<circle cx="833" cy="500" r="5.5" fill="#6BF2A8"/>
+<text x="523" y="512" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">useActivity</text>
+<text x="494" y="534" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Loaded once, every 5 minutes, shared by all</text>
+<text x="494" y="550" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">panels</text>
+<rect x="480" y="636" width="368" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M485 652V641H496M832 695H843V684" fill="none" stroke="#9CC3EA"/>
+<circle cx="503" cy="661" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="503" y="666" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">8</text>
+<circle cx="833" cy="654" r="5.5" fill="#6BF2A8"/>
+<text x="523" y="666" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">dashboardStore</text>
+<text x="494" y="688" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Selected district and language</text>
+<rect x="480" y="774" width="368" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M485 790V779H496M832 833H843V822" fill="none" stroke="#9CC3EA"/>
+<circle cx="503" cy="799" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="503" y="804" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">9</text>
+<circle cx="833" cy="792" r="5.5" fill="#6BF2A8"/>
+<text x="523" y="804" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">SampleDataBadge</text>
+<text x="494" y="826" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Marks sample panels</text>
+<rect x="910" y="190" width="368" height="48" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M915 206V195H926M1262 233H1273V222" fill="none" stroke="#9CC3EA"/>
+<circle cx="933" cy="215" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="933" y="220" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">10</text>
+<circle cx="1263" cy="208" r="5.5" fill="#6BF2A8"/>
+<text x="953" y="220" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">News ticker</text>
+<rect x="910" y="257" width="368" height="48" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M915 273V262H926M1262 300H1273V289" fill="none" stroke="#9CC3EA"/>
+<circle cx="933" cy="282" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="933" y="286" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">11</text>
+<circle cx="1263" cy="275" r="5.5" fill="#6BF2A8"/>
+<text x="953" y="287" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">News queue, newspapers</text>
+<rect x="910" y="324" width="368" height="48" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M915 340V329H926M1262 367H1273V356" fill="none" stroke="#9CC3EA"/>
+<circle cx="933" cy="349" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="933" y="354" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">12</text>
+<circle cx="1263" cy="342" r="5.5" fill="#6BF2A8"/>
+<text x="953" y="354" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Map: news and releases</text>
+<rect x="910" y="391" width="368" height="48" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M915 407V396H926M1262 434H1273V423" fill="none" stroke="#9CC3EA"/>
+<circle cx="933" cy="416" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="933" y="420" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">13</text>
+<circle cx="1263" cy="409" r="5.5" fill="#6BF2A8"/>
+<text x="953" y="421" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Tone of the news</text>
+<rect x="910" y="458" width="368" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M915 474V463H926M1262 517H1273V506" fill="none" stroke="#9CC3EA"/>
+<circle cx="933" cy="483" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="933" y="488" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">14</text>
+<circle cx="1263" cy="476" r="5.5" fill="#6BF2A8"/>
+<text x="953" y="488" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Top and bottom five</text>
+<text x="924" y="510" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">By activity until scores exist</text>
+<rect x="910" y="541" width="368" height="48" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M915 557V546H926M1262 584H1273V573" fill="none" stroke="#9CC3EA"/>
+<circle cx="933" cy="566" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="933" y="570" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">15</text>
+<circle cx="1263" cy="559" r="5.5" fill="#6BF2A8"/>
+<text x="953" y="571" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">District list and cards</text>
+<rect x="910" y="608" width="368" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M915 624V613H926M1262 667H1273V656" fill="none" stroke="#9CC3EA"/>
+<circle cx="933" cy="633" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="933" y="638" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">16</text>
+<circle cx="1263" cy="626" r="5.5" fill="#6BF2A8"/>
+<text x="953" y="638" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Grievances</text>
+<text x="924" y="660" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">State by department. Districts: June 2025</text>
+<rect x="910" y="691" width="368" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M915 707V696H926M1262 750H1273V739" fill="none" stroke="#9CC3EA"/>
+<circle cx="933" cy="716" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="933" y="720" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">17</text>
+<circle cx="1263" cy="709" r="5.5" fill="#6BF2A8"/>
+<text x="953" y="721" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Official videos</text>
+<text x="924" y="743" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">DGIPR and DD Sahyadri</text>
+<rect x="910" y="774" width="368" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M915 790V779H926M1262 833H1273V822" fill="none" stroke="#9CC3EA"/>
+<circle cx="933" cy="799" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="933" y="804" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">18</text>
+<circle cx="1263" cy="792" r="5.5" fill="#6BF2A8"/>
+<text x="953" y="804" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Offices and hoardings</text>
+<text x="924" y="826" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Mira Bhayandar list only</text>
+<rect x="1340" y="260" width="368" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1345 276V265H1356M1692 319H1703V308" fill="none" stroke="#9CC3EA"/>
+<circle cx="1363" cy="285" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1363" y="290" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">19</text>
+<circle cx="1693" cy="278" r="5.5" fill="#FFC857"/>
+<text x="1383" y="290" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Other cities&#x27; hoardings</text>
+<text x="1354" y="312" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Needs: site lists and photos</text>
+<rect x="1340" y="408" width="368" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1345 424V413H1356M1692 467H1703V456" fill="none" stroke="#9CC3EA"/>
+<circle cx="1363" cy="433" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1363" y="438" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">20</text>
+<circle cx="1693" cy="426" r="5.5" fill="#FFC857"/>
+<text x="1383" y="438" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Other TV and speech</text>
+<text x="1354" y="460" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Needs: permitted streams</text>
+<rect x="1340" y="556" width="368" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1345 572V561H1356M1692 615H1703V604" fill="none" stroke="#9CC3EA"/>
+<circle cx="1363" cy="581" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1363" y="586" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">21</text>
+<circle cx="1693" cy="574" r="5.5" fill="#FFC857"/>
+<text x="1383" y="586" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Social media posts</text>
+<text x="1354" y="608" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Needs: approved API access</text>
+<rect x="1340" y="704" width="368" height="64" fill="#0D3264" stroke="#EAF4FF" stroke-width="1.6"/>
+<path d="M1345 720V709H1356M1692 763H1703V752" fill="none" stroke="#9CC3EA"/>
+<circle cx="1363" cy="729" r="12" fill="#0A2A55" stroke="#EAF4FF" stroke-width="1.3"/>
+<text x="1363" y="734" font-size="12" fill="#EAF4FF" font-weight="bold" text-anchor="middle" letter-spacing="0">22</text>
+<circle cx="1693" cy="722" r="5.5" fill="#FFC857"/>
+<text x="1383" y="734" font-size="15" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">Officer names and targets</text>
+<text x="1354" y="756" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">Needs: the DGIPR list</text>
+<path d="M26 868H1734M1340 868V1094" stroke="#EAF4FF" stroke-width="1.4"/>
+<text x="50" y="896" font-size="13" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.2">WHO CAN SEE IT</text>
+<text x="50" y="918" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- State officers see all 36 districts.</text>
+<text x="50" y="934" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- Division and district officers see only their own area.</text>
+<text x="695" y="896" font-size="13" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="1.2">RULE</text>
+<text x="695" y="918" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- A panel shows real data, says it is unavailable, or carries the Sample label.</text>
+<text x="695" y="934" font-size="12.5" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">- Activity and published figures never change a score.</text>
+<text x="1358" y="898" font-size="19" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="2">PROJECT EUREKA</text>
+<text x="1358" y="918" font-size="13" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">DGIPR Maha-Command Center</text>
+<path d="M1340 932H1734M1340 1012H1734M1540 1012V1094" stroke="#9CC3EA"/>
+<text x="1358" y="954" font-size="11" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">STATE</text>
+<rect x="1358" y="964" width="78" height="34" fill="none" stroke="#6BF2A8" stroke-width="2.4"/>
+<text x="1373" y="987" font-size="18" fill="#6BF2A8" font-weight="bold" text-anchor="start" letter-spacing="1.5">LIVE</text>
+<text x="1358" y="1034" font-size="11" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">SHEET</text>
+<text x="1358" y="1068" font-size="24" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">15 / 17</text>
+<text x="1554" y="1034" font-size="11" fill="#9CC3EA" font-weight="normal" text-anchor="start" letter-spacing="0">CHECKED</text>
+<text x="1554" y="1064" font-size="17" fill="#EAF4FF" font-weight="bold" text-anchor="start" letter-spacing="0">26 Dec 2026</text>
+</svg>

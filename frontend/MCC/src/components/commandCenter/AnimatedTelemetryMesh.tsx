@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, memo } from 'react';
 import { ArrowTrendingUpIcon } from '@heroicons/react/20/solid';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { useDashboardStore } from '@/stores/dashboardStore';
 
 export interface DistrictNodeItem {
@@ -84,30 +85,17 @@ const DISTRICT_NODES: DistrictNodeItem[] = [
 // --- STEP 1: ISOLATED HIGH-FREQUENCY TELEMETRY SUB-COMPONENTS ---
 
 /**
- * Isolated Live Packet Counter Component
- * Throttled updates prevent the parent dashboard from re-rendering on tick
+ * Sample packet counter
  */
-const LiveDailyPacketsCount = memo<{ liveStreamActive: boolean }>(({ liveStreamActive }) => {
-  const [packets, setPackets] = useState<number>(3820511);
-
-  useEffect(() => {
-    if (!liveStreamActive) return;
-
-    const interval = setInterval(() => {
-      setPackets((prev) => prev + Math.floor(Math.random() * 8) + 4);
-    }, 2400);
-
-    return () => clearInterval(interval);
-  }, [liveStreamActive]);
-
+const DailyPacketsCount = memo(() => {
   return (
     <div className="bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 font-medium shadow-2xs">
       <span className="text-slate-500 font-normal">Total Daily Packets:</span>{' '}
-      <span className="text-slate-900 font-bold">{packets.toLocaleString()}</span>
+      <span className="text-slate-900 font-bold">3,820,511</span>
     </div>
   );
 });
-LiveDailyPacketsCount.displayName = 'LiveDailyPacketsCount';
+DailyPacketsCount.displayName = 'DailyPacketsCount';
 
 /**
  * Step 2: Individual District Gateway Card with Node-Focus State & GPU Acceleration
@@ -490,55 +478,27 @@ const CentralHubEnclosure = memo<CentralHubEnclosureProps>(
 CentralHubEnclosure.displayName = 'CentralHubEnclosure';
 
 /**
- * Isolated Real-Time Packet Stream Feed Component
+ * Sample packets
  */
-const LiveTelemetryPacketFeed = memo<{ liveStreamActive: boolean }>(({ liveStreamActive }) => {
-  const [packets, setPackets] = useState([
+const TelemetryPacketSamples = memo(() => {
+  const packets = [
     { id: 'PKT-THN-881', node: 'THN-01', district: 'Thane', latency: '12ms', snr: '52 dBm', size: '2.4 KB' },
     { id: 'PKT-RGD-719', node: 'RGD-02', district: 'Raigad', latency: '18ms', snr: '48 dBm', size: '1.8 KB' },
     { id: 'PKT-PLG-402', node: 'PLG-03', district: 'Palghar', latency: '22ms', snr: '44 dBm', size: '1.2 KB' },
     { id: 'PKT-RTG-511', node: 'RTG-04', district: 'Ratnagiri', latency: '25ms', snr: '49 dBm', size: '3.1 KB' },
     { id: 'PKT-SND-209', node: 'SND-05', district: 'Sindhudurg', latency: '28ms', snr: '46 dBm', size: '1.5 KB' },
-  ]);
-
-  useEffect(() => {
-    if (!liveStreamActive) return;
-
-    const pool = [
-      { node: 'THN-01', district: 'Thane', latency: '12ms', snr: '52 dBm' },
-      { node: 'RGD-02', district: 'Raigad', latency: '18ms', snr: '48 dBm' },
-      { node: 'PLG-03', district: 'Palghar', latency: '22ms', snr: '44 dBm' },
-      { node: 'RTG-04', district: 'Ratnagiri', latency: '25ms', snr: '49 dBm' },
-      { node: 'SND-05', district: 'Sindhudurg', latency: '28ms', snr: '46 dBm' },
-    ];
-
-    const interval = setInterval(() => {
-      const chosen = pool[Math.floor(Math.random() * pool.length)];
-      const newPkt = {
-        id: `PKT-${chosen.node.split('-')[0]}-${Math.floor(Math.random() * 900) + 100}`,
-        node: chosen.node,
-        district: chosen.district,
-        latency: chosen.latency,
-        snr: chosen.snr,
-        size: `${(Math.random() * 2 + 1).toFixed(1)} KB`,
-      };
-      setPackets((prev) => [newPkt, ...prev.slice(0, 4)]);
-    }, 2800);
-
-    return () => clearInterval(interval);
-  }, [liveStreamActive]);
+  ];
 
   return (
     <div className="bg-white border border-slate-200/90 rounded-xl p-3.5 space-y-2.5 shadow-2xs">
       <div className="flex items-center justify-between text-xs">
         <div className="flex items-center gap-2 font-bold text-slate-900">
           <span className="relative flex h-2 w-2 shrink-0 will-change-transform transform-gpu">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-slate-400" />
           </span>
-          <span>Real-Time Ingestion Packet Feed</span>
+          <span>Ingestion Packets</span>
         </div>
-        <span className="text-[11px] font-mono text-slate-500">CRC-32 Checksum Verified</span>
+        <SampleDataBadge />
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-2.5 font-mono text-xs">
@@ -564,7 +524,7 @@ const LiveTelemetryPacketFeed = memo<{ liveStreamActive: boolean }>(({ liveStrea
     </div>
   );
 });
-LiveTelemetryPacketFeed.displayName = 'LiveTelemetryPacketFeed';
+TelemetryPacketSamples.displayName = 'TelemetryPacketSamples';
 
 // --- MAIN ANIMATED TELEMETRY MESH COMPONENT ---
 
@@ -686,14 +646,15 @@ export const AnimatedTelemetryMesh: React.FC<AnimatedTelemetryMeshProps> = memo(
         {/* Right Block: Total Daily Packets, Streaming Live Dot, District Scope */}
         <div className="flex items-center gap-2.5 flex-wrap font-mono text-xs">
           {/* Isolated High-Frequency Telemetry Sub-Component */}
-          <LiveDailyPacketsCount liveStreamActive={liveStreamActive} />
+          <SampleDataBadge />
+          <DailyPacketsCount />
 
           {/* STREAMING: LIVE Badge with Hardware Accelerated Pulsing Dot */}
           <button
             type="button"
             onClick={() => setLiveStreamActive((prev) => !prev)}
             className="bg-emerald-50 border border-emerald-200/80 text-emerald-800 text-xs font-mono font-medium px-3 py-1.5 rounded-lg flex items-center gap-2 cursor-pointer transition-colors shadow-2xs active:scale-[0.98]"
-            title="Toggle Live Telemetry Feed"
+            title="Toggle animation"
           >
             <span className="relative flex h-2 w-2 shrink-0 will-change-transform transform-gpu">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
@@ -702,11 +663,11 @@ export const AnimatedTelemetryMesh: React.FC<AnimatedTelemetryMeshProps> = memo(
             <span>
               {liveStreamActive
                 ? language === 'mr'
-                  ? 'थेट प्रवाह: सुरू'
-                  : 'STREAMING: LIVE'
+                  ? 'ॲनिमेशन: सुरू'
+                  : 'ANIMATION: ON'
                 : language === 'mr'
-                ? 'प्रवाह: थांबवला'
-                : 'STREAM: PAUSED'}
+                ? 'ॲनिमेशन: बंद'
+                : 'ANIMATION: OFF'}
             </span>
           </button>
 
@@ -811,7 +772,7 @@ export const AnimatedTelemetryMesh: React.FC<AnimatedTelemetryMeshProps> = memo(
       {/* 
         Isolated Real-Time Telemetry Packet Feed Ticker
       */}
-      <LiveTelemetryPacketFeed liveStreamActive={liveStreamActive} />
+      <TelemetryPacketSamples />
 
       {/* Static Quick Metrics Bar */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">

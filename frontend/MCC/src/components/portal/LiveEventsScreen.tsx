@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import {
@@ -10,20 +12,10 @@ import {
 } from '@/data/liveEventsData';
 
 export const LiveEventsScreen: React.FC = () => {
-  const { language, setToast } = useDashboardStore();
+  const { language } = useDashboardStore();
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'live' | 'upcoming' | 'archives'>('live');
-
-  const handleShare = () => {
-    setToast({
-      message:
-        language === 'mr'
-          ? 'थेट प्रक्षेपण लिंक कॉपी केली गेली आहे.'
-          : 'Live webcast link copied to clipboard.',
-      type: 'success',
-    });
-  };
 
   return (
     <div className="p-4 sm:p-5 max-w-[1720px] w-full mx-auto space-y-4">
@@ -53,13 +45,10 @@ export const LiveEventsScreen: React.FC = () => {
             <MaterialIcon name="tv" size="xs" />
             <span>{language === 'mr' ? 'थेट वृत्त डेस्क ↗' : 'Live News Desk ↗'}</span>
           </a>
-          <button
-            onClick={handleShare}
-            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer"
-          >
+          <NotConnectedButton className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5">
             <MaterialIcon name="share" size="xs" />
             <span>{language === 'mr' ? 'लिंक शेअर करा' : 'Share'}</span>
-          </button>
+          </NotConnectedButton>
         </div>
       </div>
 
@@ -71,13 +60,7 @@ export const LiveEventsScreen: React.FC = () => {
             {/* Player Top Overlay */}
             <div className="flex items-center justify-between z-10">
               <div className="flex items-center gap-2">
-                <span className="px-2.5 py-1 rounded bg-rose-600 text-white text-[11px] font-black tracking-wider flex items-center gap-1.5 uppercase shadow-sm">
-                  <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
-                  <span>LIVE</span>
-                </span>
-                <span className="px-2 py-0.5 rounded bg-black/60 backdrop-blur-xs text-white text-[11px] font-medium border border-white/20">
-                  {CURRENT_LIVE_EVENT.viewerCount}
-                </span>
+                <SampleDataBadge size="sm" />
               </div>
 
               <div className="flex items-center gap-2">
@@ -144,9 +127,7 @@ export const LiveEventsScreen: React.FC = () => {
               <span className="text-xs font-bold text-gov-primary uppercase tracking-wider">
                 {language === 'mr' ? 'प्रक्षेपण तपशील:' : 'Broadcast Metadata:'}
               </span>
-              <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                Official Mantralaya Signal Verified
-              </span>
+              <SampleDataBadge />
             </div>
             <p className="text-xs text-slate-700 font-medium">
               {language === 'mr'
@@ -161,12 +142,11 @@ export const LiveEventsScreen: React.FC = () => {
           <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs flex flex-col justify-between">
             <div className="pb-3 border-b border-slate-100 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
                 <h3 className="text-xs font-bold text-gov-primary uppercase tracking-wider">
-                  {language === 'mr' ? 'थेट महत्त्वाचे मंत्रिमंडळ निर्णय' : 'Synchronized Live Decisions'}
+                  {language === 'mr' ? 'महत्त्वाचे मंत्रिमंडळ निर्णय' : 'Cabinet Decisions'}
                 </h3>
               </div>
-              <span className="text-[10px] font-mono text-slate-400">Auto-transcribed</span>
+              <SampleDataBadge />
             </div>
 
             {/* Synchronized Bullet Feed */}
@@ -191,8 +171,7 @@ export const LiveEventsScreen: React.FC = () => {
 
             {/* Quick Verification Note */}
             <div className="pt-3 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
-              <span>{language === 'mr' ? 'माहिती व जनसंपर्क अधिकृत फीड' : 'DGIPR Certified Feed'}</span>
-              <span className="font-mono text-emerald-700 font-semibold">100% Reliable</span>
+              <span>{language === 'mr' ? 'थेट प्रक्षेपण अद्याप जोडलेले नाही' : 'No live feed is connected yet'}</span>
             </div>
           </div>
         </div>
@@ -256,18 +235,10 @@ export const LiveEventsScreen: React.FC = () => {
                   </p>
                 </div>
 
-                <button
-                  onClick={() =>
-                    setToast({
-                      message: language === 'mr' ? 'कॅलेंडर रिमाइंडर सेट केले गेले.' : 'Webcast reminder added to calendar.',
-                      type: 'success',
-                    })
-                  }
-                  className="w-full py-1.5 bg-slate-50 hover:bg-slate-100 text-gov-primary border border-slate-200 rounded text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                >
+                <NotConnectedButton className="w-full py-1.5 bg-slate-50 hover:bg-slate-100 text-gov-primary border border-slate-200 rounded text-xs font-semibold transition-colors flex items-center justify-center gap-1.5">
                   <MaterialIcon name="notification_add" size="xs" />
                   <span>{language === 'mr' ? 'स्मरणपत्र सेट करा' : 'Set Reminder'}</span>
-                </button>
+                </NotConnectedButton>
               </div>
             ))}
           </div>
@@ -297,18 +268,10 @@ export const LiveEventsScreen: React.FC = () => {
                   </div>
                 </div>
 
-                <button
-                  onClick={() =>
-                    setToast({
-                      message: language === 'mr' ? 'व्हिडिओ प्लेबॅक सुरू होत आहे.' : 'Starting video playback...',
-                      type: 'info',
-                    })
-                  }
-                  className="w-full py-1.5 bg-gov-primary hover:bg-gov-primary-dark text-white rounded text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                >
+                <NotConnectedButton className="w-full py-1.5 bg-gov-primary hover:bg-gov-primary-dark text-white rounded text-xs font-semibold transition-colors flex items-center justify-center gap-1.5">
                   <MaterialIcon name="play_arrow" size="xs" />
                   <span>{language === 'mr' ? 'पुन्हा पहा' : 'Watch Recording'}</span>
-                </button>
+                </NotConnectedButton>
               </div>
             ))}
           </div>

@@ -64,6 +64,17 @@ def test_project_canonical_event():
     assert mock_service.queries[2][1]["dept_code"] == "RELIEF_REHAB"
 
 
+def test_projector_rejects_unknown_aggregate_type():
+    event = MagicMock()
+    event.aggregate_type = "UnrecognizedAggregate"
+    event.aggregate_id = "aggregate-1"
+    event.payload = {}
+    event.id = "outbox-1"
+
+    with pytest.raises(ValueError, match="Unrecognized aggregate type"):
+        Neo4jOutboxProjector().project_event(event)
+
+
 def test_project_release():
     mock_service = MockNeo4jDriverService()
     projector = Neo4jOutboxProjector(driver_service=mock_service)
@@ -127,3 +138,16 @@ def test_project_claim_and_district():
     # Check 3: AFFECTS District edge
     assert "MERGE (c)-[:AFFECTS]->(d)" in mock_service.queries[2][0]
     assert mock_service.queries[2][1]["district_code"] == "MH-23"
+
+
+@pytest.mark.parametrize("district", ["MH-03", None])
+def test_a_corrected_district_replaces_the_old_link(district):
+    mock_service = MockNeo4jDriverService()
+    event = OutboxEvent(
+        id=uuid.uuid4(), aggregate_type=AggregateType.CANONICAL_EVENT, aggregate_id="e1", event_type="UPDATED",
+        payload={"district_code": district, "district_name": "x", "replace_district": True}, status=OutboxEventStatus.PENDING,
+    )
+    assert Neo4jOutboxProjector(driver_service=mock_service).project_event(event) is True
+    query, parameters = mock_service.queries[1]
+    assert query.endswith("DELETE r") and parameters["district_code"] == (district or "")
+    assert len(mock_service.queries) == (3 if district else 2)

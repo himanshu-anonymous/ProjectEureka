@@ -18,9 +18,13 @@ from sqlalchemy import select, or_, and_
 from sqlalchemy.orm import Session
 
 from eureka.core.database import sync_db_context
-from eureka.core.reference_data import DISTRICTS, BORDERS, DEPARTMENT_CODES_EN
+from eureka.core.reference_data import DISTRICTS, BORDERS, DEPARTMENT_CODES_EN, VALID_DISTRICT_CODES
 from eureka.copilot.entity_linking import link_entities, EntityLinkResult
-from eureka.copilot.tools import CopilotPrincipal
+from eureka.copilot.tools import (
+    CopilotPrincipal,
+    _resolve_division_district_list,
+    verify_district_authorization,
+)
 from eureka.copilot.viewspec import GraphViewSpec, DataTableSpec
 from eureka.models.orm import ExtractedEntity, ExtractedRelation
 
@@ -147,17 +151,27 @@ def get_subgraph_context(
 
     # 1. Seed entities from query
     linked = link_entities(query, threshold=0.68)
-    seed_ids: List[str] = [item.canonical_id for item in linked]
-    seed_names: Dict[str, str] = {item.canonical_id: item.name for item in linked}
-    seed_cats: Dict[str, str] = {item.canonical_id: item.category for item in linked}
+    def authorized(entity_id: str, category: Optional[str]) -> bool:
+        if principal is None or (category != "district" and entity_id not in VALID_DISTRICT_CODES):
+            return True
+        return verify_district_authorization(principal, entity_id) is None
 
-    # If no entities linked from query, seed from caller's district or default
-    if not seed_ids:
-        default_district = (principal.district_code if principal and principal.district_code else "MH-07")
-        d_name = next((d[2] for d in DISTRICTS if d[0] == default_district), "Pune")
-        seed_ids.append(default_district)
-        seed_names[default_district] = d_name
-        seed_cats[default_district] = "district"
+    # Seed names also appear in the graph title, even when every edge is filtered.
+    seed_names = {
+        item.canonical_id: item.name for item in linked
+        if authorized(item.canonical_id, item.category)
+    }
+    if not seed_names:
+        candidates = ["MH-07"]
+        if principal and principal.district_code:
+            candidates = [principal.district_code]
+        elif principal and principal.division:
+            candidates = _resolve_division_district_list(principal.division)
+        for code in candidates:
+            if code in VALID_DISTRICT_CODES and authorized(code, "district"):
+                seed_names[code] = next(d[2] for d in DISTRICTS if d[0] == code)
+                break
+    seed_ids = list(seed_names)
 
     allowed_relations = ALLOWED_RELATIONS_BY_TYPE.get(question_type, ALLOWED_RELATIONS_BY_TYPE["general"])
 
@@ -253,6 +267,11 @@ def get_subgraph_context(
         t_id = edge["target_id"]
         # Skip self-loops or hub node expansion
         if s_id == t_id or s_id in HUB_NODE_IDS or t_id in HUB_NODE_IDS:
+            continue
+
+        if not authorized(s_id, edge.get("source_category")) or not authorized(
+            t_id, edge.get("target_category")
+        ):
             continue
 
         edge_key = (min(s_id, t_id), max(s_id, t_id), rel)

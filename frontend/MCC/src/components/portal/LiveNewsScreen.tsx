@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 
@@ -501,7 +502,7 @@ export const LiveNewsScreen: React.FC = () => {
   };
 
   const handleCopyTranscript = () => {
-    const header = `=== LIVE SPEECH TRANSCRIPT: ${currentChannel.name.toUpperCase()} ===\nProgram: ${currentChannel.currentProgram}\nTelemetry Ref: #DGIPR-STT-LIVE-2026\nConfidence: 99.4% (Whisper-v3 STT Engine)\n\n`;
+    const header = `=== SAMPLE TRANSCRIPT: ${currentChannel.name.toUpperCase()} ===\nProgram: ${currentChannel.currentProgram}\nSAMPLE TEXT, NOT A REAL TRANSCRIPT\n\n`;
     const text = filteredTranscripts
       .map(
         (t, idx) =>
@@ -513,13 +514,13 @@ export const LiveNewsScreen: React.FC = () => {
 
     navigator.clipboard?.writeText(header + text);
     setToast({
-      message: language === 'mr' ? 'थेट ट्रान्सक्रिप्ट व ठळक मुद्दे क्लिपबोर्डवर कॉपी केले.' : 'Live transcript and highlights copied to clipboard.',
+      message: language === 'mr' ? 'नमुना ट्रान्सक्रिप्ट कॉपी केले.' : 'Sample transcript copied to clipboard.',
       type: 'success',
     });
   };
 
   const handleExportSRT = () => {
-    let srtContent = '';
+    let srtContent = 'NOTE SAMPLE TEXT, NOT A REAL TRANSCRIPT\n\n';
     filteredTranscripts.forEach((t, i) => {
       const idx = i + 1;
       const startSec = i * 7;
@@ -536,7 +537,7 @@ export const LiveNewsScreen: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `Live_Transcript_${selectedChannelId}_subtitles.srt`;
+    link.download = `SAMPLE_Transcript_${selectedChannelId}.srt`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -608,10 +609,7 @@ export const LiveNewsScreen: React.FC = () => {
         {/* Top Video Header Bar */}
         <div className="p-3 sm:p-4 bg-gradient-to-b from-black/90 via-black/60 to-transparent flex items-center justify-between text-white text-xs z-20">
           <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-            <span className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-rose-600 text-white font-mono font-bold text-xs uppercase tracking-wider animate-pulse">
-              <span className="w-2 h-2 rounded-full bg-white" />
-              LIVE BROADCAST
-            </span>
+            <SampleDataBadge size="sm" />
             <span className="font-bold text-sm text-slate-100">
               {language === 'mr' ? currentChannel.nameMr : currentChannel.name}
             </span>
@@ -630,7 +628,7 @@ export const LiveNewsScreen: React.FC = () => {
                   : 'bg-black/60 text-slate-300 border-white/20 hover:bg-slate-800'
               }`}
             >
-              Live Feed (Playable)
+              {language === 'mr' ? 'नमुना व्हिडिओ' : 'Sample video'}
             </button>
 
             {currentChannel.youtubeId && (
@@ -932,14 +930,14 @@ export const LiveNewsScreen: React.FC = () => {
                 <MaterialIcon name="description" size="sm" className="text-slate-800" />
                 <span>
                   {language === 'mr'
-                    ? 'थेट भाषण-ते-मजकूर कन्व्हर्टर व ट्रान्सक्रिप्ट तयारी (Live STT Converter)'
-                    : 'Live Speech-to-Text Audio Converter & Preparation Console'}
+                    ? 'नमुना ट्रान्सक्रिप्ट'
+                    : 'Sample Transcript'}
                 </span>
               </h3>
               <p className="text-xs text-slate-500">
                 {language === 'mr'
-                  ? 'वक्ता बोलत असताना मजकूर स्वयंचलित हायलाईट होतो व मुख्य मुद्दे ठळक केले जातात.'
-                  : 'Real-time speech-to-text converter with active speaker tracking, word highlighting, and bilingual transcript.'}
+                  ? 'हा नमुना मजकूर आहे. थेट भाषण-ते-मजकूर सेवा अद्याप जोडलेली नाही.'
+                  : 'This text is a sample. No live speech-to-text service is connected to this page yet.'}
               </p>
             </div>
           </div>
@@ -1031,7 +1029,7 @@ export const LiveNewsScreen: React.FC = () => {
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 font-mono">
-                Latency: 32ms • WER: &lt;1.1% • Confidence: 99.4% • Language: English + Hindi (Devanagari Real-time Translation)
+                Sample transcript • Language: English + Hindi (Devanagari Real-time Translation)
               </p>
             </div>
           </div>

@@ -2,8 +2,11 @@
 
 import React, { useState } from 'react';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { ClickableEndpoint } from '@/components/commandCenter/TelemetryOperationsView';
+import { PrintClippingIntakeModal } from '@/components/ingestion/PrintClippingIntakeModal';
 
 interface IngestionSourceConfig {
   id: string;
@@ -17,7 +20,7 @@ interface IngestionSourceConfig {
 
 export const RawIngestionView: React.FC = () => {
   const { language } = useDashboardStore();
-  const [retriedIds, setRetriedIds] = useState<string[]>([]);
+  const [intakeModalOpen, setIntakeModalOpen] = useState<boolean>(false);
 
   // 1. Source Configurations
   const [sources] = useState<IngestionSourceConfig[]>([
@@ -49,12 +52,6 @@ export const RawIngestionView: React.FC = () => {
     },
   ];
 
-  const handleManualRetry = (id: string) => {
-    if (!retriedIds.includes(id)) {
-      setRetriedIds((prev) => [...prev, id]);
-    }
-  };
-
   return (
     <div className="space-y-6">
       {/* 
@@ -66,9 +63,9 @@ export const RawIngestionView: React.FC = () => {
         <div className="bg-surface border border-borderLine-standard p-4 rounded-lg shadow-2xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              {language === 'mr' ? 'थेट दृश्य' : 'Live View'}
+              {language === 'mr' ? 'स्रोत' : 'Sources'}
             </span>
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            <SampleDataBadge />
           </div>
           <div className="text-2xl font-bold font-mono text-gov-primary mt-1">18 Sources</div>
           <p className="text-xs text-slate-600 mt-1 font-medium">6 TV, 5 OCR, 4 API, 3 Wire</p>
@@ -93,9 +90,9 @@ export const RawIngestionView: React.FC = () => {
         <div className="bg-surface border border-borderLine-standard p-4 rounded-lg shadow-2xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              {language === 'mr' ? 'कच्चा डेटा नोंदी' : 'Real-time Raw Data'}
+              {language === 'mr' ? 'कच्चा डेटा नोंदी' : 'Raw Data'}
             </span>
-            <MaterialIcon name="refresh" size="xs" spin className="text-gov-primary" />
+            <MaterialIcon name="refresh" size="xs" className="text-gov-primary" />
           </div>
           <div className="text-2xl font-bold font-mono text-gov-primary mt-1">1,428,910</div>
           <p className="text-xs text-slate-600 mt-1 font-medium">+1,480 events/min velocity</p>
@@ -133,10 +130,11 @@ export const RawIngestionView: React.FC = () => {
           </div>
           <button
             type="button"
+            onClick={() => setIntakeModalOpen(true)}
             className="px-3 py-1.5 rounded bg-gov-primary text-white hover:bg-gov-primary-dark text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
           >
-            <MaterialIcon name="add" size="xs" />
-            <span>Connect New Ingestion Source</span>
+            <MaterialIcon name="image" size="xs" />
+            <span>Ingest Print Clipping (OCR)</span>
           </button>
         </div>
 
@@ -188,7 +186,7 @@ export const RawIngestionView: React.FC = () => {
               <span>{language === 'mr' ? '२. अंतर्ग्रहण पाइपलाइन स्थिती' : '2. Ingestion Pipeline Status'}</span>
             </h3>
             <p className="text-xs text-content-secondary mt-0.5">
-              Live multi-stage execution pipeline throughput, worker health, and buffer depth
+              Multi-stage execution pipeline throughput, worker health, and buffer depth
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-emerald-700 whitespace-nowrap">
@@ -244,8 +242,6 @@ export const RawIngestionView: React.FC = () => {
         {/* Error cards side-by-side in 2-column grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {failureRecords.map((fail) => {
-            const isRetried = retriedIds.includes(fail.id);
-
             return (
               <div
                 key={fail.id}
@@ -276,18 +272,9 @@ export const RawIngestionView: React.FC = () => {
                   <span className="font-mono text-slate-500 font-medium">
                     Retry Attempts: <strong className="text-slate-700">{fail.attempts}</strong>
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => handleManualRetry(fail.id)}
-                    disabled={isRetried}
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-colors shadow-2xs ${
-                      isRetried
-                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 cursor-default'
-                        : 'bg-gov-primary hover:bg-gov-primary-dark text-white'
-                    }`}
-                  >
-                    {isRetried ? '✓ Retried & Queued' : 'Retry Now'}
-                  </button>
+                  <NotConnectedButton className="px-3 py-1 rounded-lg text-xs font-semibold shadow-2xs bg-gov-primary text-white">
+                    {language === 'mr' ? 'पुन्हा प्रयत्न करा' : 'Retry Now'}
+                  </NotConnectedButton>
                 </div>
               </div>
             );
@@ -309,9 +296,7 @@ export const RawIngestionView: React.FC = () => {
               Chronological log stream of incoming network events, byte allocations and socket response codes
             </p>
           </div>
-          <span className="text-xs font-mono text-slate-500 bg-slate-100 px-2 py-1 rounded border border-slate-300">
-            Log Frequency: Realtime
-          </span>
+          <SampleDataBadge />
         </div>
 
         <div className="overflow-x-auto max-h-[480px] overflow-y-auto border border-slate-200/90 rounded-xl">
@@ -350,6 +335,11 @@ export const RawIngestionView: React.FC = () => {
           </table>
         </div>
       </div>
+
+      <PrintClippingIntakeModal
+        isOpen={intakeModalOpen}
+        onClose={() => setIntakeModalOpen(false)}
+      />
     </div>
   );
 };

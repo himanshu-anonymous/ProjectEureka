@@ -3,7 +3,9 @@
 import pytest
 from unittest.mock import AsyncMock, patch
 from fastapi.testclient import TestClient
+from eureka.api.auth import create_access_token
 from eureka.api.main import app
+from eureka.models.enums import UserRole
 from eureka.services.transcription import (
     DemoProvider,
     GeminiAudioProvider,
@@ -11,6 +13,7 @@ from eureka.services.transcription import (
 )
 
 client = TestClient(app)
+AUTH = {"Authorization": f"Bearer {create_access_token(username='dg', role=UserRole.DG_STATE_ADMIN)}"}
 
 
 @pytest.mark.asyncio
@@ -84,6 +87,7 @@ def test_transcription_chunk_endpoint():
             "start_time": 48.0,
             "duration": 12.0,
         },
+        headers=AUTH,
     )
     assert response.status_code == 200
     data = response.json()
@@ -97,7 +101,7 @@ def test_transcription_chunk_endpoint():
 
 def test_transcription_history_endpoint():
     """Verify GET /api/v1/transcription/history endpoint returns persisted segments."""
-    response = client.get("/api/v1/transcription/history?stream_id=test_broadcast_stream&limit=10")
+    response = client.get("/api/v1/transcription/history?stream_id=test_broadcast_stream&limit=10", headers=AUTH)
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "success"

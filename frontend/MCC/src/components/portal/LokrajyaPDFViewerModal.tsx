@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
+import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
+import { SampleDataBadge } from '@/components/shared/SampleDataBadge';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { LokrajyaIssue } from '@/data/lokrajyaArchiveData';
 
@@ -18,7 +20,6 @@ export const LokrajyaPDFViewerModal: React.FC<LokrajyaPDFViewerModalProps> = ({
   const [currentPage, setCurrentPage] = useState(1);
   const [zoomLevel, setZoomLevel] = useState(100);
   const [activeTab, setActiveTab] = useState<'reader' | 'toc'>('reader');
-  const [isDownloading, setIsDownloading] = useState(false);
 
   if (!issue) return null;
 
@@ -33,68 +34,6 @@ export const LokrajyaPDFViewerModal: React.FC<LokrajyaPDFViewerModalProps> = ({
     { page: 70, titleEn: 'Heritage & Forts: Chhatrapati Shivaji Maharaj UNESCO Quest', titleMr: 'ऐतिहासिक वारसा: शिवकालीन गडकिल्ल्यांचे जागतिक नामांक' },
     { page: 86, titleEn: 'Government Resolutions (GRs) Gazette & Legal Digest', titleMr: 'महत्त्वाचे शासन निर्णय व परिपत्रके संकलन' },
   ];
-
-  const handleDownload = () => {
-    setIsDownloading(true);
-    setTimeout(() => {
-      // Create sample downloadable PDF text blob
-      const samplePdfContent = `%PDF-1.4
-% Lokrajya Magazine DGIPR Maharashtra
-% Title: ${issue.title}
-% Edition: ${issue.language.toUpperCase()} - ${issue.month} ${issue.year}
-% Volume: ${issue.volume}
-1 0 obj
-<< /Type /Catalog /Pages 2 0 R >>
-endobj
-2 0 obj
-<< /Type /Pages /Kids [3 0 R] /Count 1 >>
-endobj
-3 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>
-endobj
-4 0 obj
-<< /Length 200 >>
-stream
-BT
-/F1 24 Tf
-50 720 Td
-(GOVERNMENT OF MAHARASHTRA - DGIPR) Tj
-/F1 18 Tf
-0 -36 Td
-(${issue.title.replace(/[()]/g, '')}) Tj
-/F1 12 Tf
-0 -24 Td
-(Official Lokrajya Sample PDF - 1 Year Archive Sample) Tj
-0 -18 Td
-(Language Edition: ${issue.language.toUpperCase()} | Month: ${issue.month} ${issue.year}) Tj
-ET
-endstream
-endobj
-xref
-0 5
-0000000000 65535 f 
-0000000015 00000 n 
-0000000068 00000 n 
-0000000125 00000 n 
-0000000207 00000 n 
-trailer
-<< /Size 5 /Root 1 0 R >>
-startxref
-457
-%%EOF`;
-
-      const blob = new Blob([samplePdfContent], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = issue.downloadFileName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      setIsDownloading(false);
-    }, 600);
-  };
 
   return (
     <div
@@ -116,6 +55,7 @@ startxref
                 <span className="font-bold text-sm tracking-tight truncate text-white">
                   {issue.title}
                 </span>
+                <SampleDataBadge />
                 <span className="text-[10px] uppercase font-mono font-bold bg-amber-500 text-slate-950 px-2 py-0.5 rounded shrink-0">
                   {issue.language.toUpperCase()}
                 </span>
@@ -127,15 +67,10 @@ startxref
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleDownload}
-              disabled={isDownloading}
-              className="px-3.5 py-1.5 bg-gov-blue hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs disabled:opacity-60"
-            >
+            <NotConnectedButton className="px-3.5 py-1.5 bg-gov-blue text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs">
               <MaterialIcon name="download" size="xs" />
-              <span>{isDownloading ? (language === 'mr' ? 'डाउनलोड होत आहे...' : 'Downloading...') : (language === 'mr' ? 'पीडीएफ डाउनलोड' : 'Download PDF')}</span>
-            </button>
+              <span>{language === 'mr' ? 'पीडीएफ डाउनलोड' : 'Download PDF'}</span>
+            </NotConnectedButton>
             <button
               type="button"
               onClick={onClose}

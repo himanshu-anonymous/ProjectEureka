@@ -2,17 +2,25 @@
 
 import pytest
 from fastapi.testclient import TestClient
+from eureka.api.auth import create_access_token
 from eureka.api.main import app
 from eureka.api.routers.webauthn_router import make_challenge_token, parse_challenge_token
 
+from eureka.models.enums import UserRole
+
 client = TestClient(app)
+
+
+def _auth(username="dg_admin", role=UserRole.DG_STATE_ADMIN, **claims):
+    return {"Authorization": f"Bearer {create_access_token(username=username, role=role, **claims)}"}
 
 
 def test_webauthn_register_options():
     """Verify registration options generation with challenge and RP parameters."""
     response = client.post(
         "/api/v1/auth/webauthn/register-options",
-        json={"username": "dg_admin", "display_name": "DG Information Admin"},
+        json={"display_name": "DG Information Admin"},
+        headers=_auth(),
     )
     assert response.status_code == 200
     data = response.json()
@@ -93,7 +101,7 @@ def test_webauthn_verify_login_rejects_unknown_credential():
 
 def test_webauthn_credentials_list():
     """Verify listing credentials for a user."""
-    res = client.get("/api/v1/auth/webauthn/credentials?username=dg_admin")
+    res = client.get("/api/v1/auth/webauthn/credentials", headers=_auth())
     assert res.status_code == 200
     data = res.json()
     assert data["status"] == "success"

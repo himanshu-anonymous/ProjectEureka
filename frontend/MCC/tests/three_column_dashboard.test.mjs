@@ -116,7 +116,7 @@ describe('Three-Column Executive Dashboard Workspace (v5.0 Responsive Refinement
       assert.ok(content.includes('grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'), 'Telemetry strip must use multi-column sub-grid below map');
     });
 
-    it('Bug 3: LiveStreaming should have enlarged 16:9 canvas and 2x2 relay buttons on desktop', () => {
+    it('Bug 3: LiveStreaming plays official videos in a 16:9 frame and labels the other channel as a sample', () => {
       const liveStreamPath = path.join(
         ROOT_DIR,
         'src',
@@ -127,8 +127,8 @@ describe('Three-Column Executive Dashboard Workspace (v5.0 Responsive Refinement
       );
       const content = fs.readFileSync(liveStreamPath, 'utf8');
       assert.ok(content.includes('aspect-video'), 'Video player must be aspect-video 16:9');
-      assert.ok(content.includes('min-h-[240px] sm:min-h-[280px]'), 'Video canvas must have min-h-[240px] sm:min-h-[280px]');
-      assert.ok(content.includes('grid-cols-1 sm:grid-cols-2 2xl:grid-cols-4'), 'Relay stream buttons must be in spacious 2x2 grid on desktop');
+      assert.ok(content.includes('useOfficialVideos'), 'Videos must come from the official channel feeds');
+      assert.ok(content.includes('active === OTHER && <SampleDataBadge />'), 'The other channel must be labelled as a sample');
     });
 
     it('Bug 4: KeyMetricsTrends & ScoreDecomposition should eliminate redundant subtitles and use 2x2 channel mix', () => {

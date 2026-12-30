@@ -12,11 +12,13 @@ import logging
 import os
 import uuid
 from datetime import datetime, timezone, timedelta
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from sqlalchemy import select
 
 from eureka.core.database import sync_db_context
+from eureka.core.division_scope import resolve_division_district_codes
 from eureka.core.neo4j_driver import Neo4jGraphService
+from eureka.core.reference_data import DISTRICTS, validate_district_code
 from eureka.llm.multilingual_translator import translate_and_normalize_indic
 from eureka.models.entities import (
     CanonicalEvent,
@@ -45,36 +47,38 @@ def tool_translate_and_normalize(raw_text: str) -> Dict[str, Any]:
     return translate_and_normalize_indic(raw_text)
 
 
+def _resolve_exact_ticket(session, ticket_id: str) -> Optional[FactCheckTicket]:
+    """Resolve a ticket only by its complete database UUID."""
+    raw_id = str(ticket_id or "").strip()
+    if not raw_id:
+        return None
+    try:
+        uid = uuid.UUID(raw_id)
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return session.query(FactCheckTicket).filter(FactCheckTicket.id == uid).first()
+
+
 def tool_stage_dm_rebuttal(ticket_id: str, district_code: str, draft_text: str) -> Dict[str, Any]:
     """Updates fact_check_tickets in PostgreSQL setting resolution_notes = draft_text and status = 'pending_review'."""
     logger.info("Staging DM rebuttal for ticket=%s, district=%s", ticket_id, district_code)
+    canonical_district = validate_district_code(district_code)
     with sync_db_context() as session:
-        # Resolve ticket by UUID or string match
-        ticket = None
-        try:
-            uid = uuid.UUID(ticket_id)
-            ticket = session.query(FactCheckTicket).filter(FactCheckTicket.id == uid).first()
-        except (ValueError, AttributeError):
-            pass
-
-        if not ticket:
-            ticket = session.query(FactCheckTicket).filter(
-                (FactCheckTicket.assigned_to.ilike(f"%{district_code}%"))
-                | (FactCheckTicket.claim_text.ilike(f"%{ticket_id}%"))
-            ).first()
-
-        if not ticket:
-            # Fallback: grab any ticket in that district or first open ticket
-            ticket = session.query(FactCheckTicket).join(CanonicalEvent).filter(
-                CanonicalEvent.district_code == district_code
-            ).first() or session.query(FactCheckTicket).first()
-
+        ticket = _resolve_exact_ticket(session, ticket_id)
         if not ticket:
             return {
                 "status": "error",
                 "message": f"FactCheckTicket '{ticket_id}' not found.",
                 "ticket_id": ticket_id,
             }
+
+        target_district_code = None
+        if ticket.canonical_event and ticket.canonical_event.district_code:
+            target_district_code = ticket.canonical_event.district_code.upper()
+        if not target_district_code or canonical_district.upper() != target_district_code:
+            raise PermissionError(
+                f"RBAC Violation: District '{canonical_district}' cannot stage rebuttal for ticket '{ticket_id}' belonging to '{target_district_code}'."
+            )
 
         ticket.resolution_notes = draft_text
         ticket.status = "pending_review"
@@ -83,7 +87,7 @@ def tool_stage_dm_rebuttal(ticket_id: str, district_code: str, draft_text: str) 
         return {
             "status": "success",
             "ticket_id": str(ticket.id),
-            "district_code": district_code,
+            "district_code": canonical_district,
             "draft_text": draft_text,
             "ticket_status": "pending_review",
             "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -110,20 +114,12 @@ def tool_execute_dm_signoff(
     # Normalize role string
     is_collector = "collector" in role.lower() or role in ["ROLE_DISTRICT_COLLECTOR", UserRole.DISTRICT_COLLECTOR]
     is_admin = "admin" in role.lower() or role in ["ROLE_STATE_ADMIN", UserRole.DG_STATE_ADMIN]
+    if not (is_collector or is_admin):
+        raise PermissionError("Only a District Collector or State Admin may sign off a ticket.")
+    canonical_district = validate_district_code(district_code)
 
     with sync_db_context() as session:
-        ticket = None
-        try:
-            uid = uuid.UUID(ticket_id)
-            ticket = session.query(FactCheckTicket).filter(FactCheckTicket.id == uid).first()
-        except (ValueError, AttributeError):
-            pass
-
-        if not ticket:
-            ticket = session.query(FactCheckTicket).join(CanonicalEvent).filter(
-                (CanonicalEvent.district_code == district_code) | (FactCheckTicket.assigned_to.ilike(f"%{district_code}%"))
-            ).first() or session.query(FactCheckTicket).first()
-
+        ticket = _resolve_exact_ticket(session, ticket_id)
         if not ticket:
             return {
                 "status": "error",
@@ -135,14 +131,15 @@ def tool_execute_dm_signoff(
             target_district_code = ticket.canonical_event.district_code.upper()
 
         # Strict RBAC Scoping Enforcement
-        if is_collector and not is_admin:
-            if target_district_code and district_code.upper() != target_district_code:
-                err_msg = (
-                    f"RBAC Violation: Collector {reviewer_id} (assigned to {district_code}) "
-                    f"is not authorized to sign off on ticket {ticket_id} for district {target_district_code}."
-                )
-                logger.warning(err_msg)
-                raise PermissionError(err_msg)
+        if not target_district_code or (
+            is_collector and not is_admin and canonical_district.upper() != target_district_code
+        ):
+            err_msg = (
+                f"RBAC Violation: Collector {reviewer_id} (assigned to {canonical_district}) "
+                f"is not authorized to sign off on ticket {ticket_id} for district {target_district_code}."
+            )
+            logger.warning(err_msg)
+            raise PermissionError(err_msg)
 
         now = datetime.now(timezone.utc)
         event_time = ticket.event_timestamp
@@ -248,6 +245,52 @@ def tool_sync_neo4j_nodes(district_code: str, event_id: str, claim_text: str) ->
         }
 
 
+_CANONICAL_DISTRICT_NAMES = {code: name.lower() for code, _, name, _, _ in DISTRICTS}
+
+_DIVISION_ALIASES = {
+    "sambhajinagar": "Chhatrapati Sambhajinagar",
+    "aurangabad": "Chhatrapati Sambhajinagar",
+}
+
+
+def _division_filter_codes(division: Optional[str]) -> Optional[set[str]]:
+    """District codes for a division filter, or None when no filter was given."""
+    name = (division or "").strip()
+    if not name:
+        return None
+    return set(resolve_division_district_codes(_DIVISION_ALIASES.get(name.lower(), name)))
+
+
+def _rank_districts(rows: List[Dict[str, Any]], sort_by: str) -> List[Dict[str, Any]]:
+    """Order and rank districts. Those with no records have no score, so they come last and unranked."""
+    scored = [row for row in rows if row["composite_index"] is not None]
+    unscored = [row for row in rows if row["composite_index"] is None]
+    if sort_by in ("display_order", "name_en"):
+        scored.sort(key=lambda row: row[sort_by])
+    elif sort_by == "composite_index":
+        scored.sort(key=lambda row: row[sort_by], reverse=True)
+    elif sort_by in ("response_velocity_sla", "evidence_grounding_provenance", "public_sentiment_risk"):
+        scored.sort(key=lambda row: row["pillars"][sort_by], reverse=True)
+    for rank, row in enumerate(scored, start=1):
+        row["rank"] = rank
+    for row in unscored:
+        row["rank"] = None
+    return scored + unscored
+
+
+def _statewide_overview(rows: List[Dict[str, Any]], releases: int) -> Dict[str, Any]:
+    scored = [row for row in rows if row["composite_index"] is not None]
+    return {
+        "total_releases_logged": releases,
+        "scored_districts": len(scored),
+        "statewide_avg_composite_index": (
+            round(sum(row["composite_index"] for row in scored) / len(scored), 6) if scored else None
+        ),
+        "top_performing_district": scored[0]["name_en"] if scored else None,
+        "lowest_performing_district": scored[-1]["name_en"] if scored else None,
+    }
+
+
 def _query_36_districts_from_csv(
     division: Optional[str] = None,
     sort_by: str = "composite_index",
@@ -270,21 +313,8 @@ def _query_36_districts_from_csv(
 
     scored_list = CompositeScoringEngine.compute_district_scores_from_csv()
 
-    div_filter = (division or "").strip().lower()
-    div_map = {
-        "konkan": ["div-mum", "div-kok", "konkan", "mumbai"],
-        "pune": ["div-pun", "pune"],
-        "nashik": ["div-nas", "nashik"],
-        "sambhajinagar": ["div-aur", "div-sam", "sambhajinagar", "aurangabad", "chhatrapati sambhajinagar"],
-        "amravati": ["div-amr", "amravati"],
-        "nagpur": ["div-nag", "nagpur"],
-    }
-    matched_aliases = [div_filter] if div_filter else []
-    for d_name, d_codes in div_map.items():
-        if div_filter and (div_filter in d_name or any(div_filter in c for c in d_codes)):
-            matched_aliases.extend(d_codes)
+    division_codes = _division_filter_codes(division)
 
-    from eureka.core.reference_data import DISTRICTS
     ref_map = {d[2].lower(): d for d in DISTRICTS}
 
     results = []
@@ -303,10 +333,8 @@ def _query_36_districts_from_csv(
         except (ValueError, TypeError):
             lat, lon = 19.0, 74.0
 
-        if div_filter:
-            matches = any(alias in d_div.lower() for alias in matched_aliases) or any(alias in d_name_en.lower() for alias in matched_aliases)
-            if not matches:
-                continue
+        if division_codes is not None and d_code not in division_codes:
+            continue
 
         results.append({
             "district_code": d_code,
@@ -328,35 +356,16 @@ def _query_36_districts_from_csv(
             },
         })
 
-    if sort_by == "composite_index":
-        results.sort(key=lambda x: x["composite_index"], reverse=True)
-    elif sort_by == "display_order":
-        results.sort(key=lambda x: x["display_order"])
-    elif sort_by == "name_en":
-        results.sort(key=lambda x: x["name_en"])
-    elif sort_by == "response_velocity_sla":
-        results.sort(key=lambda x: x["pillars"]["response_velocity_sla"], reverse=True)
-    elif sort_by == "evidence_grounding_provenance":
-        results.sort(key=lambda x: x["pillars"]["evidence_grounding_provenance"], reverse=True)
-    elif sort_by == "public_sentiment_risk":
-        results.sort(key=lambda x: x["pillars"]["public_sentiment_risk"], reverse=True)
-
-    for idx, item in enumerate(results, start=1):
-        item["rank"] = idx
+    results = _rank_districts(results, sort_by)
 
     state_releases = sum(r["raw_metrics"]["total_releases"] for r in results)
-    state_avg_comp = round(sum(r["composite_index"] for r in results) / len(results), 6) if results else 0.0
 
     return {
         "status": "success",
         "datastore": "CSV Seed Datasets (Verified Offline Fallback)",
+        "source_status": "demo",
         "total_districts": len(results),
-        "statewide_overview": {
-            "total_releases_logged": state_releases,
-            "statewide_avg_composite_index": state_avg_comp,
-            "top_performing_district": results[0]["name_en"] if results else None,
-            "lowest_performing_district": results[-1]["name_en"] if results else None,
-        },
+        "statewide_overview": _statewide_overview(results, state_releases),
         "districts": results,
     }
 
@@ -384,66 +393,37 @@ def tool_query_all_36_districts(
             if not districts:
                 raise ValueError("No districts found in PostgreSQL")
 
-            # If division filter specified, match case-insensitively
-            div_filter = (division or "").strip().lower()
-            if div_filter:
-                div_map = {
-                    "konkan": ["div-mum", "div-kok", "konkan", "mumbai"],
-                    "pune": ["div-pun", "pune"],
-                    "nashik": ["div-nas", "nashik"],
-                    "sambhajinagar": ["div-aur", "div-sam", "sambhajinagar", "aurangabad", "chhatrapati sambhajinagar"],
-                    "amravati": ["div-amr", "amravati"],
-                    "nagpur": ["div-nag", "nagpur"],
-                }
-                matched_aliases = [div_filter]
-                for d_name, d_codes in div_map.items():
-                    if div_filter in d_name or any(div_filter in c for c in d_codes):
-                        matched_aliases.extend(d_codes)
-
-                districts = [
-                    d for d in districts
-                    if any(alias in (d.division_code or "").lower() for alias in matched_aliases)
-                    or any(alias in (d.name_en or "").lower() for alias in matched_aliases)
-                ]
+            division_codes = _division_filter_codes(division)
+            if division_codes is not None:
+                districts = [d for d in districts if d.district_code in division_codes]
 
             # Metric aggregation across media_events
             metrics_by_name = {}
             if include_metrics:
-                from sqlalchemy import text
+                from eureka.scoring.media_totals import district_media_totals
+
                 try:
-                    agg_query = text("""
-                        SELECT 
-                            LOWER(district) AS dist_name,
-                            COUNT(*) FILTER (WHERE event_type = 'Press Release') AS releases,
-                            COUNT(*) FILTER (WHERE event_type = 'Press Release' AND turnaround_time_mins <= 60.0) AS fast_releases,
-                            AVG(sentiment_score) AS avg_sentiment,
-                            COUNT(*) FILTER (WHERE event_type = 'Fact-Check Ticket') AS total_crisis,
-                            COUNT(*) FILTER (WHERE event_type = 'Fact-Check Ticket' AND crisis_resolved = true) AS resolved_crisis,
-                            COUNT(*) AS total_records
-                        FROM media_events
-                        GROUP BY LOWER(district)
-                    """)
-                    rows = session.execute(agg_query).fetchall()
-                    for r in rows:
-                        metrics_by_name[r[0]] = {
-                            "releases": int(r[1] or 0),
-                            "fast_releases": int(r[2] or 0),
-                            "avg_sentiment": float(r[3]) if r[3] is not None else None,
-                            "total_crisis": int(r[4] or 0),
-                            "resolved_crisis": int(r[5] or 0),
-                            "total_records": int(r[6] or 0),
+                    for name, entry in district_media_totals(session, fold_case=True).items():
+                        metrics_by_name[name] = {
+                            "releases": entry.releases,
+                            "fast_releases": entry.fast_releases,
+                            "avg_sentiment": entry.average_sentiment,
+                            "total_crisis": entry.crises,
+                            "resolved_crisis": entry.resolved_crises,
+                            "total_records": entry.records,
                         }
                 except Exception as e:
-                    logger.warning("Could not aggregate media_events: %s", e)
+                    raise RuntimeError(f"Could not aggregate media_events: {e}") from e
 
             # Count active fact check tickets per district
             active_tickets_by_code = {}
             try:
                 from eureka.models.entities import FactCheckTicket, CanonicalEvent
+                from eureka.models.enums import FactCheckTicketStatus
                 tkt_rows = (
                     session.query(CanonicalEvent.district_code, FactCheckTicket.id)
                     .join(CanonicalEvent, FactCheckTicket.canonical_event_id == CanonicalEvent.id)
-                    .filter(FactCheckTicket.status.in_(["open", "pending_review"]))
+                    .filter(FactCheckTicket.status.in_([FactCheckTicketStatus.OPEN.value, FactCheckTicketStatus.IN_PROGRESS.value]))
                     .all()
                 )
                 for d_code, _ in tkt_rows:
@@ -456,13 +436,9 @@ def tool_query_all_36_districts(
 
             results = []
             for d in districts:
-                name_key = d.name_en.lower()
-                m = metrics_by_name.get(name_key)
-                if not m:
-                    for k, v in metrics_by_name.items():
-                        if k in name_key or name_key in k:
-                            m = v
-                            break
+                # A label such as "Mumbai" cannot identify either Mumbai district.
+                name_key = _CANONICAL_DISTRICT_NAMES.get(d.district_code)
+                m = metrics_by_name.get(name_key) if name_key == d.name_en.lower() else None
 
                 releases = m["releases"] if m else 0
                 fast_releases = m["fast_releases"] if m else 0
@@ -479,6 +455,7 @@ def tool_query_all_36_districts(
                 scored = CompositeScoringEngine.compute_composite_score(
                     p1, p2, p3, district_code=d.district_code
                 )
+                has_records = total_records > 0
                 active_tkts = active_tickets_by_code.get(d.district_code.upper(), 0)
 
                 results.append({
@@ -488,49 +465,29 @@ def tool_query_all_36_districts(
                     "name_mr": d.name_mr,
                     "display_order": d.display_order,
                     "centroid": {"lat": d.centroid_lat, "lon": d.centroid_lon},
-                    "composite_index": scored.total_composite_score,
+                    "composite_index": scored.total_composite_score if has_records else None,
                     "pillars": {
-                        "response_velocity_sla": scored.p1_response_velocity_sla,
-                        "evidence_grounding_provenance": scored.p2_evidence_grounding,
-                        "public_sentiment_risk": scored.p3_sentiment_risk,
+                        "response_velocity_sla": scored.p1_response_velocity_sla if has_records else None,
+                        "evidence_grounding_provenance": scored.p2_evidence_grounding if has_records else None,
+                        "public_sentiment_risk": scored.p3_sentiment_risk if has_records else None,
                     },
                     "raw_metrics": {
                         "total_releases": releases,
-                        "net_sentiment": round(sentiment, 3),
+                        "net_sentiment": round(sentiment, 3) if has_records else None,
                         "active_crisis_tickets": active_tkts,
                     },
                 })
 
-            # Sorting
-            if sort_by == "composite_index":
-                results.sort(key=lambda x: x["composite_index"], reverse=True)
-            elif sort_by == "display_order":
-                results.sort(key=lambda x: x["display_order"])
-            elif sort_by == "name_en":
-                results.sort(key=lambda x: x["name_en"])
-            elif sort_by == "response_velocity_sla":
-                results.sort(key=lambda x: x["pillars"]["response_velocity_sla"], reverse=True)
-            elif sort_by == "evidence_grounding_provenance":
-                results.sort(key=lambda x: x["pillars"]["evidence_grounding_provenance"], reverse=True)
-            elif sort_by == "public_sentiment_risk":
-                results.sort(key=lambda x: x["pillars"]["public_sentiment_risk"], reverse=True)
-
-            for idx, item in enumerate(results, start=1):
-                item["rank"] = idx
+            results = _rank_districts(results, sort_by)
 
             state_releases = sum(r["raw_metrics"]["total_releases"] for r in results)
-            state_avg_comp = round(sum(r["composite_index"] for r in results) / len(results), 6) if results else 0.0
 
             return {
                 "status": "success",
                 "datastore": "PostgreSQL 16 (savi_master)",
+                "source_status": "live",
                 "total_districts": len(results),
-                "statewide_overview": {
-                    "total_releases_logged": state_releases,
-                    "statewide_avg_composite_index": state_avg_comp,
-                    "top_performing_district": results[0]["name_en"] if results else None,
-                    "lowest_performing_district": results[-1]["name_en"] if results else None,
-                },
+                "statewide_overview": _statewide_overview(results, state_releases),
                 "districts": results,
             }
     except Exception as db_err:

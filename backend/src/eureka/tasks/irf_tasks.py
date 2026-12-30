@@ -2,13 +2,16 @@
 
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
 
+from sqlalchemy import func, select
+
 from eureka.core.celery_app import celery_app
+from eureka.core.config import get_settings
 from eureka.core.database import sync_db_context
 from eureka.irf_binding.engine import SemIfOpenJevBindingEngine, TextNormalizer
-from eureka.models.orm import NormalizedRecord, OutboxEvent, RawEvent
+from eureka.models.orm import BindingDecision, CanonicalEvent, NormalizedRecord, OutboxEvent, RawEvent
 from eureka.models.enums import AggregateType, OutboxEventStatus
 
 logger = logging.getLogger(__name__)
@@ -23,12 +26,38 @@ logger = logging.getLogger(__name__)
 def normalize_and_bind_task(self, raw_event_id: str) -> Dict[str, Any]:
     """Normalize raw event content, identify language, and semantically bind via SemIf-OpenJev."""
     raw_uuid = uuid.UUID(raw_event_id)
+    try:
+        return _normalize_and_bind(raw_uuid)
+    except Exception as exc:
+        logger.error("Binding failed for RawEvent %s: %s", raw_event_id, exc)
+        raise self.retry(exc=exc)
+
+
+def _normalize_and_bind(raw_uuid: uuid.UUID) -> Dict[str, Any]:
+    from eureka.processor.muril_tasks import process_muril_sentiment_task
 
     with sync_db_context() as session:
         raw_event = session.get(RawEvent, raw_uuid)
         if not raw_event:
-            logger.error("RawEvent %s not found for normalization", raw_event_id)
+            logger.error("RawEvent %s not found for normalization", raw_uuid)
             return {"status": "error", "message": "RawEvent not found"}
+
+        existing = session.execute(
+            select(NormalizedRecord.id).where(NormalizedRecord.raw_event_id == raw_uuid)
+        ).scalar_one_or_none()
+        if existing:
+            canonical = session.execute(
+                select(CanonicalEvent)
+                .join(BindingDecision, BindingDecision.canonical_event_id == CanonicalEvent.id)
+                .where(BindingDecision.normalized_record_id == existing)
+            ).scalars().first()
+            if canonical and canonical.sentiment_label is None:
+                process_muril_sentiment_task.delay(str(canonical.id))
+            return {
+                "status": "already_bound",
+                "normalized_id": str(existing),
+                "canonical_id": str(canonical.id) if canonical else None,
+            }
 
         # 1. Text normalization & entity extraction
         norm_result = TextNormalizer.normalize(raw_event.raw_content, raw_event.raw_metadata)
@@ -82,11 +111,7 @@ def normalize_and_bind_task(self, raw_event_id: str) -> Dict[str, Any]:
     )
 
     # Dispatch to downstream processor for MuRIL sentiment analysis
-    try:
-        from eureka.processor.muril_tasks import process_muril_sentiment_task
-        process_muril_sentiment_task.delay(canonical_id)
-    except Exception as exc:
-        logger.warning("Downstream MuRIL dispatch warning: %s", exc)
+    process_muril_sentiment_task.delay(canonical_id)
 
     return {
         "status": "success",
@@ -95,3 +120,31 @@ def normalize_and_bind_task(self, raw_event_id: str) -> Dict[str, Any]:
         "decision": decision_type,
         "logic_primitive": logic_primitive,
     }
+
+
+@celery_app.task(name="eureka.irf_binding.binding_tasks.redispatch_unbound_events_task")
+def redispatch_unbound_events_task() -> Dict[str, Any]:
+    """Send recent raw events that never got a normalized record back to binding."""
+    settings = get_settings()
+    now = datetime.now(timezone.utc)
+    with sync_db_context() as session:
+        # Random order, so events that always fail cannot keep the others out of the batch.
+        raw_ids = session.execute(
+            select(RawEvent.id)
+            .outerjoin(NormalizedRecord, NormalizedRecord.raw_event_id == RawEvent.id)
+            .where(
+                RawEvent.ingested_at >= now - timedelta(hours=settings.RAW_EVENT_SWEEP_MAX_AGE_HOURS),
+                RawEvent.ingested_at <= now - timedelta(minutes=settings.RAW_EVENT_SWEEP_MIN_AGE_MINUTES),
+                NormalizedRecord.id.is_(None),
+            )
+            .order_by(func.random())
+            .limit(settings.RAW_EVENT_SWEEP_BATCH_SIZE)
+        ).scalars().all()
+
+    for raw_id in raw_ids:
+        normalize_and_bind_task.apply_async(
+            args=[str(raw_id)], expires=settings.RAW_EVENT_SWEEP_INTERVAL_SECONDS
+        )
+    if raw_ids:
+        logger.warning("Redispatched %d raw events without a normalized record", len(raw_ids))
+    return {"status": "success", "redispatched": len(raw_ids)}

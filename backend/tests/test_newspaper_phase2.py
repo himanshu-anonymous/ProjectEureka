@@ -386,7 +386,7 @@ def test_l2_disposable_downgrade_zero_drop_and_authorized_downgrade_cycle(pg16_e
     command.upgrade(cfg, "head")
     with pg16_engine.connect() as conn:
         ver = conn.execute(text("SELECT version_num FROM alembic_version;")).scalar()
-        assert ver == "007_newspaper_foundation"
+        assert ver == "014_merge_newspaper"
         inspector = sa.inspect(conn)
         assert inspector.has_table("newspaper_pages")
 

@@ -333,6 +333,7 @@ def init_relational_database(engine):
                         event_timestamp=now - timedelta(minutes=40),
                         status=FactCheckTicketStatus.OPEN,
                         assigned_to=f"Collector Desk {item['district_name']}",
+                        origin="demo",
                         resolution_notes="Awaiting Collector authorization on staged rebuttal draft.",
                     )
                     session.add(ticket)
@@ -411,6 +412,7 @@ def init_neo4j_graph():
     pwd = os.environ.get("NEO4J_PASSWORD", "postgres")
 
     logger.info("Attempting Neo4j connection to: %s...", uri)
+    driver = None
     try:
         driver = GraphDatabase.driver(uri, auth=(user, pwd))
         with driver.session() as s:
@@ -424,10 +426,7 @@ def init_neo4j_graph():
                 "CREATE CONSTRAINT media_event_id_unique IF NOT EXISTS FOR (m:MediaEvent) REQUIRE m.id IS UNIQUE",
             ]
             for c in constraints:
-                try:
-                    s.run(c)
-                except Exception as e:
-                    logger.debug("Constraint statement notice: %s", e)
+                s.run(c).consume()
 
             # 2. Instantiate all 36 District Nodes
             logger.info("  [1/3] Merging all 36 District nodes with Division & Population properties...")
@@ -441,7 +440,9 @@ def init_neo4j_graph():
                 d.state = 'Maharashtra'
             RETURN count(d) AS total_districts
             """
-            s.run(district_cypher, districts=MAHARASHTRA_DISTRICTS)
+            district_result = s.run(district_cypher, districts=MAHARASHTRA_DISTRICTS).single()
+            if not district_result or district_result["total_districts"] != len(MAHARASHTRA_DISTRICTS):
+                raise RuntimeError("Neo4j district initialization did not create all canonical district nodes.")
 
             # 3. Instantiate 73 Border Adjacency Relationships
             logger.info("  [2/3] Merging 73 physical geographic border relationships (:District)-[:BORDERS]->(:District)...")
@@ -451,10 +452,12 @@ def init_neo4j_graph():
             MATCH (b:District {code: border[1]})
             MERGE (a)-[r1:BORDERS]->(b)
             MERGE (b)-[r2:BORDERS]->(a)
-            SET r1.verified = true, r2.verified = true
+            SET r1.verified = false, r2.verified = false
             RETURN count(r1) AS borders_created
             """
-            s.run(border_cypher, borders=BORDERS)
+            border_result = s.run(border_cypher, borders=BORDERS).single()
+            if not border_result or border_result["borders_created"] != len(BORDERS):
+                raise RuntimeError("Neo4j border initialization did not create all configured adjacency edges.")
 
             # 4. Instantiate Departments
             logger.info("  [3/3] Merging 21 Administrative Line Department nodes...")
@@ -464,13 +467,17 @@ def init_neo4j_graph():
             SET dep.name = dept[1], dep.name_mr = dept[2]
             RETURN count(dep) AS total_depts
             """
-            s.run(dept_cypher, depts=DEPARTMENTS)
+            dept_result = s.run(dept_cypher, depts=DEPARTMENTS).single()
+            if not dept_result or dept_result["total_depts"] != len(DEPARTMENTS):
+                raise RuntimeError("Neo4j department initialization did not create all configured departments.")
 
-            logger.info("  [OK] Neo4j Graph Cluster fully initialized and verified.")
-        driver.close()
+            logger.info("  [OK] Neo4j initialized; configured border edges remain unverified.")
     except Exception as exc:
-        logger.warning("Could not initialize Neo4j cluster (offline or unreachable: %s).", exc)
-        logger.info("  [INFO] Neo4j projection is ready to run once container is online (docker compose up -d neo4j).")
+        logger.error("Could not initialize Neo4j cluster: %s", exc)
+        raise
+    finally:
+        if driver is not None:
+            driver.close()
 
 
 def main():
@@ -522,7 +529,8 @@ def main():
         finally:
             session.close()
 
-        if "sqlite" in target_engine.dialect.name:
+        from eureka.core.database import is_sqlite_fallback_allowed
+        if "sqlite" in target_engine.dialect.name and is_sqlite_fallback_allowed():
             mirror_sqlite_database()
     except Exception as exc:
         logger.info("Database multiplier execution note: %s", exc)

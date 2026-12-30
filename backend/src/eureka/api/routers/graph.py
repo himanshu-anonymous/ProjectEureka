@@ -12,7 +12,7 @@ router = APIRouter(prefix="/api/v1", tags=["Graph & IPCS"])
 @router.get("/graph/spatio-temporal")
 async def get_spatio_temporal_graph(
     window_hours: int = 24,
-    user: TokenData = Depends(require_roles([UserRole.DG_STATE_ADMIN, UserRole.DISTRICT_COLLECTOR])),
+    user: TokenData = Depends(require_roles([UserRole.DG_STATE_ADMIN])),
 ):
     """Retrieve time-windowed spatio-temporal graph projections from Neo4j for StGNN."""
     return StGNNDataPreparation.extract_time_window_graph(window_hours=window_hours)

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { MOCK_USERS } from '@/lib/serverData';
 import { signAuthToken, JWT_TTL_SECONDS, JWT_TTL_HOURS } from '@/lib/jwt';
+import { checkOfficerPin, clearFailures, isLockedOut, recordFailure } from '@/lib/officerCredentials';
 
 const EMAIL_ALIAS_MAP: Record<string, string> = {
   'director.konkan@maharashtra.gov.in': 'director_konkan',
@@ -42,12 +43,31 @@ export async function POST(request: NextRequest) {
     const resolvedUsername = EMAIL_ALIAS_MAP[normalized] || normalized;
 
     const matched = MOCK_USERS[resolvedUsername] || MOCK_USERS[username];
-    if (!matched || matched.pin !== pin) {
+    // Per account and address: an attacker elsewhere cannot lock an officer out.
+    const client = request.headers.get('x-forwarded-for')?.split(',').pop()?.trim() || 'direct';
+    const attemptKey = `${resolvedUsername.slice(0, 100)}|${client}`;
+    if (isLockedOut(attemptKey)) {
+      return NextResponse.json(
+        { success: false, message: 'Too many wrong attempts. Try again in 15 minutes.' },
+        { status: 429 }
+      );
+    }
+    const pinCheck = checkOfficerPin(matched?.user.username, String(pin));
+    if (pinCheck === 'unconfigured') {
+      return NextResponse.json(
+        { success: false, message: 'Officer sign-in is not configured on this server.' },
+        { status: 503 }
+      );
+    }
+    if (!matched || pinCheck !== 'valid') {
+      recordFailure(attemptKey);
       return NextResponse.json(
         { success: false, message: 'Invalid credentials. Please verify your officer ID and PIN.' },
         { status: 401 }
       );
     }
+
+    clearFailures(attemptKey);
 
     // Sign cryptographic HMAC-SHA256 JWT token with 12 hours TTL (43,200s)
     const token = await signAuthToken(matched.user, '12h');
@@ -73,6 +93,9 @@ export async function POST(request: NextRequest) {
       secure: isHttps,
     });
 
+    // Drop the previous officer's backend token, or this session would act as them.
+    response.cookies.delete('maha_backend_token');
+
     // Client-accessible user metadata cookie synchronized with 12 hours TTL
     response.cookies.set('maha_auth_user', JSON.stringify(matched.user), {
       httpOnly: false,
@@ -84,8 +107,9 @@ export async function POST(request: NextRequest) {
 
     return response;
   } catch (error) {
+    console.error('Officer sign-in failed:', error);
     return NextResponse.json(
-      { success: false, message: 'Server error during authentication.', error: String(error) },
+      { success: false, message: 'Server error during authentication.' },
       { status: 500 }
     );
   }
