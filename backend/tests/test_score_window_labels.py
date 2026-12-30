@@ -4,9 +4,9 @@ import uuid
 from datetime import datetime, timezone
 
 import pytest
+from sqlalchemy import select
 
-from eureka.core.exceptions import DataValidationError
-from eureka.models.orm import EventSourceLink, FactCheckTicket
+from eureka.models.orm import EventSourceLink, FactCheckTicket, PillarScoreSnapshot
 from eureka.scoring.scoring_engine import CompositeScoringEngine
 from pipeline_db import PipelineDb, canonical_event, normalized_record, raw_event
 
@@ -38,11 +38,37 @@ def test_verified_events_and_both_label_casings_are_counted():
     assert snapshot.crisis_sla_score == 0.375
 
 
-def test_no_rumours_still_refuses_to_score():
+def test_a_day_without_rumours_gives_a_labelled_partial_score():
     db = PipelineDb()
-    db.add(canonical_event(sentiment_label="neutral"))
-    with db.session() as session, pytest.raises(DataValidationError, match="total_events > 0"):
-        CompositeScoringEngine.compute_window_scores(session)
+    db.add(canonical_event(sentiment_label="positive", verification_status="VERIFIED"), canonical_event(sentiment_label="neutral"))
+
+    with db.session() as session:
+        snapshot = CompositeScoringEngine.compute_window_scores(session)
+
+    assert snapshot.volume_score is None
+    assert snapshot.total_composite_score == pytest.approx((0.35 * 0.5 + 0.30 * 0.75) / 0.65, abs=1e-6)
+    details = snapshot.calculation_metadata
+    assert (details["score_status"], details["missing_pillars"]) == ("partial", ["p1_response_velocity_sla"])
+
+
+def test_sample_tickets_never_count_as_answered_rumours():
+    db = PipelineDb()
+    event = canonical_event(sentiment_label="neutral")
+    db.add(event, FactCheckTicket(
+        id=uuid.uuid4(), canonical_event_id=event.id, claim_text="c", is_rumor=True, origin="demo",
+        event_timestamp=datetime.now(timezone.utc), refuted_within_sla_90m=True, status="REFUTED",
+    ))
+    with db.session() as session:
+        assert CompositeScoringEngine.compute_window_scores(session).volume_score is None
+
+
+def test_no_events_saves_nothing_and_does_not_retry(monkeypatch):
+    from eureka.tasks import scoring_tasks
+
+    db = PipelineDb()
+    monkeypatch.setattr(scoring_tasks, "sync_db_context", db.context)
+    assert scoring_tasks.calculate_composite_index_task.run()["status"] == "no_score"
+    assert db.all(select(PillarScoreSnapshot)) == []
 
 
 @pytest.mark.parametrize("scope", [None, "MH-03"])

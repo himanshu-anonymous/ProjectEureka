@@ -19,7 +19,7 @@ from eureka.core.celery_app import celery_app
 from eureka.core.config import get_settings
 from eureka.core.database import sync_db_context
 from eureka.core.reference_data import DISTRICTS, validate_district_code
-from eureka.models.orm import CanonicalEvent, FactCheckTicket
+from eureka.models.orm import DEMO_ORIGIN, CanonicalEvent, FactCheckTicket
 
 logger = logging.getLogger(__name__)
 
@@ -130,7 +130,7 @@ def _evaluate_sla_breach_risks(
     rows = session.execute(
         select(FactCheckTicket, CanonicalEvent)
         .join(CanonicalEvent, FactCheckTicket.canonical_event_id == CanonicalEvent.id)
-        .where(FactCheckTicket.is_rumor.is_(True))
+        .where(FactCheckTicket.is_rumor.is_(True), FactCheckTicket.origin.is_distinct_from(DEMO_ORIGIN))
     ).all()
 
     alerts: List[Dict[str, Any]] = []

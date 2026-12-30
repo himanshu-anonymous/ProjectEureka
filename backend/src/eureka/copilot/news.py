@@ -22,7 +22,7 @@ from eureka.copilot.tools import COPILOT_TOOLS_MAP, CopilotPrincipal, extract_di
 from eureka.core.database import sync_db_context
 from eureka.core.reference_data import CODE_OF_PLACE, stored_places
 from eureka.models.enums import CanonicalEventStatus, UserRole, VerificationStatus
-from eureka.models.orm import MAHASAMVAD_BINDING, CanonicalEvent, EventSourceLink, NormalizedRecord, RawEvent
+from eureka.models.orm import NOT_NEWS, CanonicalEvent, EventSourceLink, NormalizedRecord, RawEvent
 
 logger = logging.getLogger("eureka.copilot.news")
 
@@ -80,7 +80,7 @@ def _collected() -> Any:
         .join(EventSourceLink, EventSourceLink.canonical_event_id == CanonicalEvent.id)
         .join(NormalizedRecord, NormalizedRecord.id == EventSourceLink.normalized_record_id)
         .join(RawEvent, RawEvent.id == NormalizedRecord.raw_event_id)
-        .where(RawEvent.raw_metadata["ingested_via"].as_string().is_not(None), EventSourceLink.bound_by != MAHASAMVAD_BINDING)
+        .where(RawEvent.raw_metadata["ingested_via"].as_string().is_not(None), EventSourceLink.bound_by.not_in(NOT_NEWS))
     )
 
 

@@ -70,6 +70,8 @@ async def get_latest_scores(
     return {
         "id": str(snapshot.id),
         "total_composite_score": snapshot.total_composite_score,
+        "score_status": "partial" if snapshot.volume_score is None else "complete",
+        "missing_pillars": ["p1_response_velocity_sla"] if snapshot.volume_score is None else [],
         "pillars": {
             "p1_response_velocity_sla": snapshot.volume_score,
             "p2_evidence_grounding": snapshot.sentiment_score,

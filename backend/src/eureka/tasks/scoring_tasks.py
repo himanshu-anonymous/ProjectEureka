@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional
 
 from eureka.core.celery_app import celery_app
 from eureka.core.database import sync_db_context
+from eureka.core.exceptions import DataValidationError
 from eureka.scoring.scoring_engine import CompositeScoringEngine
 
 logger = logging.getLogger(__name__)
@@ -22,13 +23,17 @@ def calculate_composite_index_task(self, window_hours: int = 24) -> Dict[str, An
         with sync_db_context() as session:
             snapshot = CompositeScoringEngine.compute_window_scores(session, window_hours=window_hours)
             return {
-                "status": "success",
+                "status": snapshot.calculation_metadata["score_status"],
                 "snapshot_id": str(snapshot.id),
                 "total_composite_score": snapshot.total_composite_score,
                 "p1_response_velocity_sla": snapshot.volume_score,
                 "p2_evidence_grounding": snapshot.sentiment_score,
                 "p3_sentiment_risk": snapshot.crisis_sla_score,
             }
+    except DataValidationError as exc:
+        # The next scheduled run is the retry: missing data does not appear within seconds.
+        logger.warning("No composite index saved: %s", exc)
+        return {"status": "no_score", "reason": str(exc)}
     except Exception as exc:
         logger.error("Error calculating composite index snapshot: %s", exc)
         raise self.retry(exc=exc)

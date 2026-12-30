@@ -806,6 +806,7 @@ def populate_relational_pipeline_events(session, total_canonical_events: int = 1
                     refuted_within_sla_90m=within_sla and ticket_status == FactCheckTicketStatus.REFUTED,
                     status=ticket_status,
                     assigned_to=f"Collector Desk {dist['name']}",
+                    origin="demo",
                     resolution_notes=f"Factual administrative clarification published via DGIPR portal. Resolution time: {resolution_mins:.1f} mins.",
                 )
                 session.add(ticket)

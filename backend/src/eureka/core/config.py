@@ -187,6 +187,12 @@ class Settings(BaseSettings):
         ge=0,
         description="Seconds between imports of new official releases (86400 is daily). 0 turns the import off.",
     )
+    DEMO_ACCOUNTS: str = "dev.mankshu"  # comma-separated usernames whose rumour reports are samples
+    FACT_CHECK_POLL_INTERVAL_SECONDS: int = Field(
+        default=0,
+        ge=0,
+        description="Seconds between reads of the public fact-check feeds (900 is every 15 minutes). 0 turns them off.",
+    )
     ML_CONFIDENCE_THRESHOLD: float = Field(
         default=0.55,
         description="Confidence threshold below which ML sentiment predictions abstain for human review.",

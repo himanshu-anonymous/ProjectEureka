@@ -135,6 +135,16 @@ const NAVIGATION_ROUTES: NavRouteDef[] = [
     iconName: 'activities',
   },
   {
+    title: 'Report a Rumour',
+    marathiTitle: 'अफवा कळवा',
+    route: '/rumours',
+    keywords: 'report rumour rumor fake news viral claim answer 90 minutes',
+    marathiKeywords: 'अफवा कळवा खोटी बातमी व्हायरल दावा नोंद उत्तर',
+    description: 'Report a rumour in your district and see which ones are waiting for an answer',
+    marathiDescription: 'तुमच्या जिल्ह्यातील अफवा नोंदवा आणि प्रलंबित उत्तरे पहा',
+    iconName: 'activities',
+  },
+  {
     title: 'DIPR Media Sentiment & Narrative Radar',
     marathiTitle: 'माध्यम कल व संवेदनशीलता रडार (Media Radar)',
     route: '/media-intelligence',

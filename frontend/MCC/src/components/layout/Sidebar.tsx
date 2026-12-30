@@ -333,6 +333,31 @@ export const Sidebar: React.FC = () => {
                 )}
               </Link>
 
+              {/* TAB: Report a Rumour */}
+              <Link
+                href="/rumours"
+                onClick={() => setMobileMenuOpen(false)}
+                title={sidebarCollapsed && !mobileMenuOpen ? (language === 'mr' ? 'अफवा कळवा' : 'Report a Rumour') : undefined}
+                className={`w-full flex items-center overflow-hidden ${
+                  sidebarCollapsed && !mobileMenuOpen ? 'justify-center p-2' : 'gap-2.5 px-3 py-2'
+                } text-xs transition-all ${
+                  pathname === '/rumours'
+                    ? 'bg-amber-500/10 text-amber-400 border-l-2 border-amber-500 font-semibold rounded-r-lg shadow-xs'
+                    : 'text-slate-300 hover:bg-slate-800/60 hover:text-white rounded-lg'
+                }`}
+              >
+                <div className="w-5 h-5 flex items-center justify-center shrink-0">
+                  <MegaphoneIcon
+                    className={`w-5 h-5 ${pathname === '/rumours' ? 'text-emerald-400' : 'text-slate-400'}`}
+                  />
+                </div>
+                {(!sidebarCollapsed || mobileMenuOpen) && (
+                  <div className="flex items-center justify-between flex-1 truncate">
+                    <span className="truncate">{language === 'mr' ? 'अफवा कळवा' : 'Report a Rumour'}</span>
+                  </div>
+                )}
+              </Link>
+
               {/* TAB: Verification Desk */}
               <Link
                 href="/verification"

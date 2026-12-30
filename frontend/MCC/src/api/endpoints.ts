@@ -163,6 +163,42 @@ export function getOfficialVideos(signal?: AbortSignal): Promise<{ channels: Vid
   return apiRequest('/api/v1/public-records/videos', { signal, timeoutMs: 20_000 });
 }
 
+export interface RumourReport {
+  id: string;
+  claim: string;
+  district_code: string;
+  seen_on: string;
+  link: string | null;
+  details: string;
+  reported_by: string;
+  reported_at: string;
+  answer_by: string;
+  open: boolean;
+  late: boolean;
+  verdict: 'false' | 'true' | null;
+  answer: string | null;
+  sample: boolean;
+}
+
+export interface Rumours {
+  districts: Array<{ code: string; name_en: string; name_mr: string }>;
+  can_answer: boolean;
+  reports: RumourReport[];
+  suggestions: Array<{ title: string; outlet: string | null; url: string | null }>;
+}
+
+export function getRumours(signal?: AbortSignal): Promise<Rumours> {
+  return apiRequest('/api/v1/rumours', { signal });
+}
+
+export function reportRumour(body: Pick<RumourReport, 'claim' | 'district_code' | 'seen_on' | 'link' | 'details'>): Promise<RumourReport> {
+  return apiRequest('/api/v1/rumours', { method: 'POST', body });
+}
+
+export function answerRumour(id: string, verdict: 'false' | 'true', answer: string): Promise<RumourReport> {
+  return apiRequest(`/api/v1/rumours/${id}/answer`, { method: 'POST', body: { verdict, answer } });
+}
+
 const VERIFICATION = '/api/v1/verification';
 /** A recheck opens the linked pages, which can be slow. */
 const RECHECK_TIMEOUT_MS = 90_000;
