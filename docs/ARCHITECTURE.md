@@ -272,7 +272,7 @@ Three parts, one number from 0 to 1 for each district. The formula is fixed in c
 - If P2 or P3 has no data, no score is saved. The job writes the reason in the log and waits for its next run.
 - A partial and a complete score must not be compared as equals. One unanswered rumour turns a partial score into a complete one with P1 = 0.
 - A ticket counts from the moment it opens, so P1 is low until an officer answers it.
-- Sample tickets (`origin = demo`), imported releases and fact-check articles never count.
+- Sample tickets (`origin = demo`), imported releases, fact-check articles and the reports themselves never count as events.
 - The job saved nothing from 9 December 2026, because every rumour ticket was sample data from 8 December. Partial scores start when this version is released.
 - The copilot shows the parts as points out of 35, 35 and 30.
 
@@ -306,20 +306,24 @@ Finds sudden bad news and rumours that are close to their 90-minute limit.
 - The 327 tickets from 8 December are sample data: 14 claims, all created within 20 seconds by a seed script. They are marked `origin = demo`.
   Scores and alerts leave them out. Copilot rumour answers and the crisis pages still show them.
 
-**Where real rumours come from** (`ingestion/fact_checks.py`). Eight public feeds of Fact Crescendo, Vishvas News, BOOM and Alt News, in Marathi, Hindi and English.
-The job is off until `FACT_CHECK_POLL_INTERVAL_SECONDS` is set.
+**Where real rumours come from** (`api/routers/rumour_router.py`). Officers report them on the page `/rumours`, in English or Marathi.
 
-1. Keep articles up to 48 hours old that check a claim and name Maharashtra or one of its places in the headline.
-2. One district in the headline: open a ticket. The 90 minutes start when the program finds the claim, and only an officer stops them.
-3. No single district: store the claim as disputed for the verification desk, without a ticket.
-4. The same claim from a second site becomes another source, not another ticket.
+1. The officer writes the claim, picks a district in their own area and says where it was seen. The 90 minutes start at once.
+2. The report is stored as unverified. It is not listed as news and does not change the evidence or tone figures.
+3. The District Collector of that district or a state administrator answers it, with the facts in writing. The answer goes into `human_review_actions`.
+4. "It is false" closes the ticket as `REFUTED`. "It is true" closes it as `DISMISSED`, and it leaves the score because it was not a rumour.
+5. Reports from the demonstration account (`DEMO_ACCOUNTS`) are samples. They never reach scores or alerts, and that account cannot answer real reports.
 
-**This is a small stream.** Over the 60 days before 30 December 2026 the articles still in these feeds gave one ticket and three claims for review.
-The four news feeds held at most two rumour headlines among 2,523 in two weeks. A steady rumour score needs officers or citizens to report rumours directly.
+**Fact-check sites only suggest** (`ingestion/fact_checks.py`). The job reads eight public feeds of Fact Crescendo, Vishvas News, BOOM and Alt News.
+It is off until `FACT_CHECK_POLL_INTERVAL_SECONDS` is set. Claims about Maharashtra from the last 48 hours appear beside the form, and an officer decides whether to report one.
+
+A feed never opens a ticket by itself. In the year before 30 December 2026, 14 headlines from three of these sites used fact-check wording and named one district.
+Read by hand, only 6 were about a rumour there. Others were a Pune video passed off as West Bengal, or Uttam Nagar in Delhi read as Ahilyanagar.
+The news feeds held at most two rumour headlines among 2,523 in two weeks, so officers are the only steady source.
 
 Factly refuses programs and PIB Fact Check has no feed, so neither is read. Newschecker turns away AI crawlers and is left out as well.
 
-Code: `alerts/rules_engine.py`, `ingestion/fact_checks.py`, `hermes/dm_pipeline_manager.py`.
+Code: `alerts/rules_engine.py`, `api/routers/rumour_router.py`, `ingestion/fact_checks.py`, `hermes/dm_pipeline_manager.py`.
 
 ### 09 Nirdeshak copilot
 
@@ -839,7 +843,7 @@ two workers never take the same one. It then merges them into Neo4j, so sending 
 | Send outbox events to the graph | 5 seconds | `outbox` | `tasks/outbox_tasks.py` |
 | Check alert rules | 5 minutes | `processor` | `alerts/rules_engine.py` |
 | Read news feeds | 10 minutes | `quad_ingestion` | `ingestion/rss_connector.py` |
-| Read fact-check feeds, off by default | 15 minutes | `quad_ingestion` | `ingestion/fact_checks.py` |
+| Read fact-check feeds for suggestions, off by default | 15 minutes | `quad_ingestion` | `ingestion/fact_checks.py` |
 | Find stories that were missed | 10 minutes | `irf_binding` | `irf_binding/binding_tasks.py` |
 | Calculate scores | 15 minutes | `processor` | `scoring/scoring_tasks.py` |
 | Refresh the search index | 15 minutes | `ml_inference` | `copilot/evidence_index.py` |
@@ -938,6 +942,8 @@ All start with `/api/v1/verification`.
 | `GET /api/v1/hermes/dm-pipelines`, `/dossiers/{dossier_type}`, `/stats`, `/districts` | Signed in |
 | `GET /api/v1/hermes/feedback-loop` | All roles |
 | `GET /api/v1/hermes/dm-queue/{district_code}`, `POST /api/v1/hermes/dm-pipelines/{ticket_id}/action` | State, collector |
+| `GET`, `POST /api/v1/rumours` | Signed in, own area |
+| `POST /api/v1/rumours/{ticket_id}/answer` | State, collector, own area |
 
 </details>
 
@@ -980,6 +986,7 @@ Settings are read from the server's `.env` file, which is never in Git. Definiti
 | `RSS_POLL_INTERVAL_SECONDS` | 600 | How often feeds are read |
 | `MAHASAMVAD_POLL_INTERVAL_SECONDS` | 0, and 86400 on the live site | How often releases are read. 0 turns it off |
 | `FACT_CHECK_POLL_INTERVAL_SECONDS` | 0, and 900 when switched on | How often fact-check feeds are read. 0 turns it off |
+| `DEMO_ACCOUNTS` | the demonstration account | Usernames whose rumour reports are samples |
 | `OUTBOX_BATCH_SIZE`, `OUTBOX_MAX_RETRIES` | 100, 5 | Sending to the graph |
 | `EVIDENCE_INDEX_INTERVAL_SECONDS` | 900 | Refresh of the search index |
 | `ML_CONFIDENCE_THRESHOLD` | 0.55 | Below this, tone goes to human review |
@@ -1071,7 +1078,7 @@ uv run python backend/evals/run_live_questionnaire_eval.py --testclient --json-o
 **Data**
 
 - Scores have not been updated since 9 December 2026. The version with partial scores is not released yet.
-- There are almost no real rumour tickets. Fact-check feeds give about one in two months (sheet 08). A reporting form or a WhatsApp line is needed.
+- There are no real rumour tickets yet. The reporting page is built (sheet 08) and needs officers who use it and collectors who answer within 90 minutes.
 - The scheduled job scores the whole state only. No job saves a score for each district.
 - Copilot rumour answers and the crisis pages still show the 39 open sample tickets.
 - The forecast has no valid history to learn from, so it stays off.

@@ -40,8 +40,7 @@ from eureka.core.reference_data import (
 from eureka.models.enums import VerificationStatus
 from eureka.models.orm import (
     DEMO_ORIGIN,
-    FACT_CHECK_BINDING,
-    MAHASAMVAD_BINDING,
+    NOT_NEWS,
     CanonicalEvent,
     EventSourceLink,
     FactCheckTicket,
@@ -621,10 +620,10 @@ class CompositeScoringEngine:
         refuted_90m = session.execute(rumor_ref_stmt).scalar()
         p1 = cls.calculate_response_velocity_sla(refuted_90m, total_rumors) if total_rumors else None
 
-        # Imported releases and fact-check articles are not observations of officer performance.
+        # Imported releases, fact-check articles and rumour reports are not observations of officer performance.
         is_imported = select(EventSourceLink.id).where(
             EventSourceLink.canonical_event_id == CanonicalEvent.id,
-            EventSourceLink.bound_by.in_((MAHASAMVAD_BINDING, FACT_CHECK_BINDING)),
+            EventSourceLink.bound_by.in_(NOT_NEWS),
         ).exists()
         sentiment = func.lower(CanonicalEvent.sentiment_label)
         counts = select(

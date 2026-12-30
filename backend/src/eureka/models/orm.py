@@ -160,6 +160,8 @@ class CanonicalEvent(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
 MAHASAMVAD_BINDING = "source-approved:mahasamvad"
 FACT_CHECK_BINDING = "fact-check-feed"
+OFFICER_REPORT_BINDING = "officer-report"
+NOT_NEWS = (MAHASAMVAD_BINDING, FACT_CHECK_BINDING, OFFICER_REPORT_BINDING)
 DEMO_ORIGIN = "demo"
 
 

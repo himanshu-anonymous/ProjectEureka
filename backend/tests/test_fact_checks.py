@@ -1,4 +1,4 @@
-"""Public fact-check feeds become rumour tickets without touching news, evidence or tone figures."""
+"""Public fact-checks become suggestions for officers without touching tickets, news or scores."""
 
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from eureka.alerts.rules_engine import evaluate_alert_rules
+from eureka.copilot.news import _collected
 from eureka.ingestion import fact_checks
 from eureka.models.orm import CanonicalEvent, EventSourceLink, FactCheckTicket, IngestionRun
 from eureka.scoring.scoring_engine import CompositeScoringEngine
@@ -40,29 +41,24 @@ def read(db, monkeypatch):
     return run
 
 
-def test_a_claim_about_one_district_opens_one_ticket_timed_from_detection(db, read):
-    assert read(feed(PUNE)) == {"tickets": 1}
-    assert read(feed(PUNE)) == {}
-
-    ticket, = db.all(select(FactCheckTicket))
+@pytest.mark.parametrize("title", [
+    PUNE,
+    "Religious cult video from Pune falsely viral as Asansol mine tragedy",
+    "महाराष्ट्रात शिपाई भरतीचा व्हायरल दावा दिशाभूल करणारा",
+])
+def test_a_claim_waits_for_an_officer_without_a_ticket_or_a_district(db, read, title):
+    assert read(feed(title)) == {"claims": 1}
+    assert read(feed(title)) == {}
     event, = db.all(select(CanonicalEvent))
-    assert (ticket.status, ticket.origin, ticket.refuted_at) == ("OPEN", "feed", None)
-    assert ticket.event_timestamp.replace(tzinfo=timezone.utc) == NOW
-    assert "https://checks.example/fact-check/" in ticket.resolution_notes
-    assert (event.district_code, event.verification_status, event.sentiment_label) == ("MH-07", "DISPUTED", None)
-
-
-def test_the_same_claim_from_two_sites_is_one_ticket_with_two_sources(db, read):
-    read(feed(PUNE), "One")
-    read(feed(PUNE + " footage"), "Two")
-    assert len(db.all(select(FactCheckTicket))) == 1
-    assert len(db.all(select(EventSourceLink))) == 2
-
-
-def test_a_state_claim_without_one_district_waits_for_an_officer(db, read):
-    title = "महाराष्ट्रात शिपाई भरतीचा व्हायरल दावा दिशाभूल करणारा"
-    assert read(feed(title)) == {"for review": 1}
+    assert (event.district_code, event.verification_status, event.sentiment_label) == (None, "DISPUTED", None)
     assert db.all(select(FactCheckTicket)) == []
+
+
+def test_the_same_claim_from_two_sites_is_one_event_with_two_sources(db, read):
+    read(feed(PUNE), "One")
+    assert read(feed(PUNE + " footage"), "Two") == {"repeated": 1}
+    assert len(db.all(select(CanonicalEvent))) == 1
+    assert len(db.all(select(EventSourceLink))) == 2
 
 
 @pytest.mark.parametrize("title", [
@@ -85,7 +81,7 @@ def test_a_broken_feed_is_recorded_and_stores_nothing(db, read):
     assert run.status == "FAILED"
 
 
-def test_fact_checks_change_only_the_rumour_part_of_the_score(db, read, monkeypatch):
+def test_fact_checks_leave_the_score_alone(db, read, monkeypatch):
     monkeypatch.setattr("eureka.core.database.is_sqlite_fallback_allowed", lambda: True)
     db.add(canonical_event(sentiment_label="positive", verification_status="VERIFIED"))
     with db.session() as session:
@@ -93,17 +89,22 @@ def test_fact_checks_change_only_the_rumour_part_of_the_score(db, read, monkeypa
     read(feed(PUNE))
     with db.session() as session:
         after = CompositeScoringEngine.compute_window_scores(session)
-    assert (before.volume_score, after.volume_score) == (None, 0.0)
-    assert (before.sentiment_score, before.crisis_sla_score) == (after.sentiment_score, after.crisis_sla_score)
+    assert before.volume_score is after.volume_score is None
+    assert before.total_composite_score == after.total_composite_score
 
 
-def test_alerts_cover_real_tickets_and_skip_samples(db, read):
-    read(feed(PUNE), now=NOW - timedelta(minutes=100))
-    sample = canonical_event(district_code="MH-03")
-    db.add(sample, FactCheckTicket(
-        canonical_event_id=sample.id, claim_text="c", is_rumor=True, origin="demo",
-        event_timestamp=NOW - timedelta(days=20), status="OPEN",
-    ))
+def test_fact_checks_are_not_listed_as_news(db, read):
+    read(feed(PUNE))
+    assert db.all(_collected()) == []
+
+
+def test_alerts_cover_real_tickets_and_skip_samples(db):
+    for district, origin in (("MH-07", "officer"), ("MH-03", "demo")):
+        event = canonical_event(district_code=district)
+        db.add(event, FactCheckTicket(
+            canonical_event_id=event.id, claim_text="c", is_rumor=True, origin=origin,
+            event_timestamp=NOW - timedelta(minutes=100), status="OPEN",
+        ))
     with db.session() as session:
         alerts = evaluate_alert_rules(session, now=NOW)["alerts"]
     assert [a["district_code"] for a in alerts if a["rule_id"] == "rumor_sla_breach_risk"] == ["MH-07"]

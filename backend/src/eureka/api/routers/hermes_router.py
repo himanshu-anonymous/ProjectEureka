@@ -31,6 +31,7 @@ from eureka.hermes.orchestrator import get_hermes_orchestrator
 from eureka.llm.multilingual_translator import translate_and_normalize_indic
 from eureka.models.entities import CanonicalEvent, FactCheckTicket, HumanReviewAction
 from eureka.models.enums import UserRole
+from eureka.models.orm import DEMO_ORIGIN
 
 router = APIRouter(prefix="/api/v1/hermes", tags=["Hermes: DM Crisis Pipelines & Autonomous Tools"])
 settings = get_settings()
@@ -240,7 +241,7 @@ def get_collector_dm_queue(
                 select(FactCheckTicket)
                 .join(CanonicalEvent)
                 .where(FactCheckTicket.status.in_(_ACTIVE_TICKET_STATUSES))
-                .order_by(FactCheckTicket.event_timestamp.asc())
+                .order_by(FactCheckTicket.origin.is_not_distinct_from(DEMO_ORIGIN), FactCheckTicket.event_timestamp.asc())
                 .limit(20)
             )
             if not include_all:

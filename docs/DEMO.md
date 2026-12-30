@@ -18,6 +18,7 @@ A 10-minute tour of EUREKA for government officials. The website address and the
 | 3 to 4 | Press Releases | More than 30,000 official releases since 2019 can be searched |
 | 4 to 8 | Nirdeshak | Officers ask in their own words. Use the questions below |
 | 8 to 9 | Verification Desk | Named officers will confirm stories with proof. We need the list of officers |
+| 9 | Report a Rumour | An officer reports a claim and a 90-minute clock starts. Reports from this account are marked **Sample** |
 | 9 to 10 | A panel marked **Sample** | We label what is not real yet. This is the data we need next |
 
 ## Questions for Nirdeshak
