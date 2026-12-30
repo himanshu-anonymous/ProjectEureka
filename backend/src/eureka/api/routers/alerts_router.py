@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, Generator, List, Optional
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Dict, Generator, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from eureka.alerts.rules_engine import DEFAULT_ALERT_RULES, evaluate_alert_rules
@@ -19,6 +23,7 @@ from eureka.core.config import get_settings
 from eureka.core.database import sync_db_context
 from eureka.core.reference_data import DISTRICTS
 from eureka.models.enums import UserRole
+from eureka.models.orm import AlertRead, StoredAlert
 
 router = APIRouter(prefix="/api/v1/alerts", tags=["Governance Alerts"])
 
@@ -35,7 +40,7 @@ class AlertEvaluateRequest(BaseModel):
     district_code: Optional[str] = Field(default=None, max_length=16)
     lookback_hours: Optional[int] = Field(default=None, ge=1, le=168)
     negative_ratio_threshold: Optional[float] = Field(default=None, ge=0.1, le=1.0)
-    min_events: int = Field(default=2, ge=1, le=50)
+    min_events: Optional[int] = Field(default=None, ge=1, le=50)
     sla_warning_minutes: Optional[int] = Field(default=None, ge=10, le=90)
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=20, ge=1, le=100)
@@ -54,6 +59,13 @@ def _resolve_scoped_districts(user: TokenData, requested_district: Optional[str]
     if not codes:
         raise HTTPException(status_code=403, detail="Division-scoped role is missing a valid division claim.")
     return codes
+
+
+def _min_stories(user: TokenData, requested: Optional[int]) -> Optional[int]:
+    """Only the state administrator may ask for a share over fewer stories than the approved minimum."""
+    if requested is None or user.role == UserRole.DG_STATE_ADMIN:
+        return requested
+    return max(requested, get_settings().ALERT_MIN_STORIES)
 
 
 def _paginate_alerts(evaluation: Dict[str, Any], *, page: int, page_size: int) -> Dict[str, Any]:
@@ -106,7 +118,7 @@ def list_alert_rules(
 def get_active_alerts(
     district_code: Optional[str] = Query(default=None),
     lookback_hours: Optional[int] = Query(default=None, ge=1, le=168),
-    min_events: int = Query(default=2, ge=1, le=50),
+    min_events: Optional[int] = Query(default=None, ge=1, le=50),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     db: Session = Depends(get_db),
@@ -127,7 +139,7 @@ def get_active_alerts(
         db,
         district_codes=scoped_districts,
         lookback_hours=lookback_hours,
-        min_events=min_events,
+        min_events=_min_stories(user, min_events),
     )
     return _paginate_alerts(evaluation, page=page, page_size=page_size)
 
@@ -147,7 +159,98 @@ def trigger_alert_evaluation(
         district_codes=scoped_districts,
         lookback_hours=payload.lookback_hours,
         negative_ratio_threshold=payload.negative_ratio_threshold,
-        min_events=payload.min_events,
+        min_events=_min_stories(user, payload.min_events),
         sla_warning_minutes=payload.sla_warning_minutes,
     )
     return _paginate_alerts(evaluation, page=payload.page, page_size=payload.page_size)
+
+
+_officer = require_roles(
+    [UserRole.DG_STATE_ADMIN, UserRole.DIVISION_HEAD, UserRole.DISTRICT_COLLECTOR, UserRole.DIO_DESK]
+)
+
+
+def _in_area(user: TokenData) -> List[Any]:
+    """Conditions limiting stored alerts to the officer's area. Alerts without a district are for the state only."""
+    if user.role == UserRole.DG_STATE_ADMIN:
+        return []
+    return [StoredAlert.district_code.in_(_resolve_scoped_districts(user, None))]
+
+
+def _unread(user: TokenData) -> Any:
+    return ~select(AlertRead.alert_id).where(
+        AlertRead.alert_id == StoredAlert.id, AlertRead.username == user.username
+    ).exists()
+
+
+def _iso(value: Optional[datetime]) -> Optional[str]:
+    if value is None:
+        return None
+    return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).isoformat()
+
+
+def _mark_read(db: Session, alert_id: uuid.UUID, username: str) -> None:
+    if db.get(AlertRead, (alert_id, username)):
+        return
+    try:
+        with db.begin_nested():
+            db.add(AlertRead(alert_id=alert_id, username=username))
+    except IntegrityError:
+        pass  # A second click got there first.
+
+
+@router.get("/inbox")
+def get_alert_inbox(
+    status: Literal["open", "all"] = Query(default="open"),
+    limit: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    user: TokenData = Depends(_officer),
+) -> Dict[str, Any]:
+    """Stored alerts in the officer's area, unread first."""
+    if not get_settings().ALERT_STORE_ENABLED:
+        return {"enabled": False, "unread": 0, "alerts": []}
+    where = _in_area(user)
+    if status == "open":
+        where.append(StoredAlert.closed_at.is_(None))
+    unread = _unread(user)
+    rows = db.execute(
+        select(StoredAlert, unread.label("unread"))
+        .where(*where)
+        .order_by(unread.desc(), StoredAlert.first_seen_at.desc(), StoredAlert.id)
+        .limit(limit)
+    ).all()
+    return {
+        "enabled": True,
+        "unread": db.scalar(select(func.count(StoredAlert.id)).where(*where, unread)),
+        "alerts": [
+            {
+                "id": str(alert.id), "rule_id": alert.rule_id, "severity": alert.severity,
+                "district_code": alert.district_code, "department_code": alert.department_code, "details": alert.details,
+                "first_seen_at": _iso(alert.first_seen_at), "last_seen_at": _iso(alert.last_seen_at),
+                "closed_at": _iso(alert.closed_at), "read": not is_unread,
+            }
+            for alert, is_unread in rows
+        ],
+    }
+
+
+@router.post("/inbox/read-all")
+def mark_all_alerts_read(db: Session = Depends(get_db), user: TokenData = Depends(_officer)) -> Dict[str, Any]:
+    ids = db.scalars(select(StoredAlert.id).where(*_in_area(user), _unread(user))).all()
+    for alert_id in ids:
+        _mark_read(db, alert_id, user.username)
+    db.commit()
+    return {"marked": len(ids)}
+
+
+@router.post("/inbox/{alert_id}/read")
+def mark_alert_read(alert_id: str, db: Session = Depends(get_db), user: TokenData = Depends(_officer)) -> Dict[str, Any]:
+    try:
+        exact_id = uuid.UUID(alert_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Alert not found.") from None
+    if db.scalar(select(StoredAlert.id).where(StoredAlert.id == exact_id, *_in_area(user))) is None:
+        raise HTTPException(status_code=404, detail="Alert not found.")
+    _mark_read(db, exact_id, user.username)
+    db.commit()
+    return {"id": alert_id, "read": True}

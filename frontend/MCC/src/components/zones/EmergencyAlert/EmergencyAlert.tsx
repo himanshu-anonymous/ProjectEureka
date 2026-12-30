@@ -30,8 +30,12 @@ export interface EmergencyAlertProps {
 export const EmergencyAlert: React.FC<EmergencyAlertProps> = () => {
   const pathname = usePathname();
   const isCrisisRoute = pathname === '/crisis';
-  const { incidents, incidentsSource, authorizeRebuttalApi, userRole, language, isLoadingData, selectedDistrictId } =
+  const { incidents: allIncidents, incidentsSource, authorizeRebuttalApi, userRole, language, isLoadingData, selectedDistrictId } =
     useDashboardStore();
+  // Sample tickets are listed only when there is no real one, and are then labelled.
+  const realIncidents = useMemo(() => allIncidents.filter((i) => !(i as { sample?: boolean }).sample), [allIncidents]);
+  const incidents = realIncidents.length ? realIncidents : allIncidents;
+  const isSample = incidentsSource === 'demo' || (realIncidents.length === 0 && allIncidents.length > 0);
   const t = useTranslation(language);
 
   // State to support promoting any queued incident into the Primary Incident Card slot
@@ -115,7 +119,7 @@ export const EmergencyAlert: React.FC<EmergencyAlertProps> = () => {
           >
             {t.zone5.title}
           </h3>
-          {incidentsSource === 'demo' && <SampleDataBadge />}
+          {isSample && <SampleDataBadge />}
           {isCrisisRoute && (
             <span className="hidden 2xl:inline text-xs text-slate-400 whitespace-nowrap">
               {t.zone5.subtitle}
@@ -266,7 +270,7 @@ export const EmergencyAlert: React.FC<EmergencyAlertProps> = () => {
             <PrimaryIncidentCard
               incident={primaryIncident}
               canAuthorize={canAuthorize}
-              isSample={incidentsSource === 'demo'}
+              isSample={isSample}
               onAuthorize={(id) => authorizeRebuttalApi(id, 'authorize')}
             />
           )}

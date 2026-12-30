@@ -201,6 +201,19 @@ class Settings(BaseSettings):
         default=0.60,
         description="Rolling negative event ratio threshold for district sentiment spike alerts.",
     )
+    ALERT_MIN_STORIES: int = Field(default=5, ge=1, description="Fewest stories in the window before a negative share can raise an alert.")
+    ALERT_STORE_ENABLED: bool = Field(default=False, description="Keep alerts for the Notifications page.")
+    ALERT_EMAIL_ENABLED: bool = Field(default=False, description="Email new alerts. Needs the SMTP settings and an approved recipient list.")
+    ALERT_EMAIL_RECIPIENTS_JSON: str = Field(
+        default="[]", description='Approved recipients, e.g. [{"email": "a@example.com", "districts": ["MH-07"]}]. Leave districts out for the whole state.',
+    )
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = ""
+    DEPARTMENT_TAGS_ENABLED: bool = Field(default=False, description="Tag new stories with departments and schemes.")
+    DEPARTMENT_BRIEFS_ENABLED: bool = Field(default=False, description="Draft department briefs every morning.")
     ALERT_LOOKBACK_HOURS: int = Field(
         default=24,
         description="Rolling window in hours for custom governance alert evaluation.",

@@ -1,0 +1,55 @@
+"""Government schemes the tagger knows: (scheme_code, department_code, name_en, name_mr, terms).
+
+Terms use the notation of the tagger. A scheme is listed only when its department is certain. Left out on purpose:
+MGNREGA (Planning), Jal Jeevan (Water Supply and Sanitation), urban PM Awas (Housing), Jalyukt Shivar (Water Conservation) and Shiv Bhojan (Food),
+because those departments are not among the 21.
+"""
+
+SCHEMES = [
+    ("LADKI-BAHIN", "DEPT-WCD", "Mukhyamantri Majhi Ladki Bahin", "मुख्यमंत्री माझी लाडकी बहीण",
+     ["ladk[iy] ba?h[ie]+n", "लाडकी बह[िी]ण", "लाडक्या बह[िी]ण", "लाडकी बहिन", "लाड़की बहि[नण]"]),
+    ("LEK-LADKI", "DEPT-WCD", "Lek Ladki", "लेक लाडकी", ["lek ladki", "लेक लाडकी"]),
+    ("POSHAN", "DEPT-WCD", "Poshan Abhiyaan", "पोषण अभियान", ["poshan abhiya+n", "पोषण अभियान"]),
+    ("BBBP", "DEPT-WCD", "Beti Bachao Beti Padhao", "बेटी बचाओ बेटी पढाओ", ["beti bachao", "बेटी बचाओ"]),
+    ("MISSION-VATSALYA", "DEPT-WCD", "Mission Vatsalya", "मिशन वात्सल्य", ["mission vatsalya", "मिशन वात्सल्य"]),
+    ("MJPJAY", "DEPT-PH", "Mahatma Jyotirao Phule Jan Arogya", "महात्मा जोतिराव फुले जन आरोग्य",
+     ["mjpjay", "phule jan ar+ogya", "फुले जन ?आरोग्य"]),
+    ("PMJAY", "DEPT-PH", "Ayushman Bharat PM-JAY", "आयुष्मान भारत", ["ayushman (?:bharat|card|yojana|arogya|scheme|health|vay)*", "(?:ab )?pm ?jay", "आयुष्मान (?:भारत|कार्ड|योजन)"]),
+    ("AAPLA-DAWAKHANA", "DEPT-PH", "Aapla Dawakhana", "आपला दवाखाना", ["aa?pla da[vw]akhana", "आपला दवाखान"]),
+    ("PMAY-G", "DEPT-RDPR", "PM Awas (Gramin)", "प्रधानमंत्री आवास (ग्रामीण)",
+     ["pmay ?g", "awa+s yojana gramin", "आवास योजन[ेा] ?-? ?\\(?ग्रामीण"]),
+    ("PMGSY", "DEPT-RDPR", "PM Gram Sadak", "प्रधानमंत्री ग्राम सडक", ["pmgsy", "gram sadak", "ग्राम ?सडक"]),
+    ("UMED", "DEPT-RDPR", "UMED (State Rural Livelihoods Mission)", "उमेद (ग्रामीण जीवनोन्नती अभियान)",
+     ["msrlm", "lakhpati didi", "लखपती दीदी", "जीवनोन्नती अभियान", "उमेद अभियान"]),
+    ("SMART-CITY", "DEPT-UD", "Smart Cities Mission", "स्मार्ट सिटी", ["smart cit(?:y|ies)", "स्मार्ट सिटी"]),
+    ("AMRUT", "DEPT-UD", "AMRUT", "अमृत अभियान", ["amrut (?:scheme|mission|yojana|2)", "अमृत (?:योजन|अभियान|2|२)"]),
+    ("SVANIDHI", "DEPT-UD", "PM SVANidhi", "पीएम स्वनिधी", ["svanidhi", "स्वनिधी"]),
+    ("PM-KISAN", "DEPT-AGRI", "PM-KISAN", "पीएम किसान सन्मान निधी",
+     ["pm ?kisan", "kisan samm?an", "(?:पीएम|प्रधानमंत्री) किसान", "किसान स(?:न्|म्)मान"]),
+    ("NAMO-SHETKARI", "DEPT-AGRI", "Namo Shetkari Mahasanman", "नमो शेतकरी महासन्मान", ["namo shetkari", "नमो शेतकरी"]),
+    ("PMFBY", "DEPT-AGRI", "PM Fasal Bima (crop insurance)", "प्रधानमंत्री पीक विमा",
+     ["pmfby", "fasal bima", "crop insurance", "प[िी]क ?विम", "फसल बीमा"]),
+    ("FARM-POND", "DEPT-AGRI", "Magel Tyala Shettale (farm ponds)", "मागेल त्याला शेततळे", ["magel tyala shettale", "मागेल त्याला शेततळ"]),
+    ("POCRA", "DEPT-AGRI", "Nanaji Deshmukh Krishi Sanjivani (PoCRA)", "नानाजी देशमुख कृषी संजीवनी", ["pocra", "कृषी संजीवनी", "पोकरा$"]),
+    ("SOLAR-PUMP", "DEPT-ENERGY", "Magel Tyala Saur Krushi Pump", "मागेल त्याला सौर कृषी पंप",
+     ["saur kr[iu]shi pump", "pm ?kusum", "सौर कृषी ?पंप", "सौर ?पंप", "कुसुम योजन"]),
+    ("SOLAR-FEEDER", "DEPT-ENERGY", "Mukhyamantri Saur Krushi Vahini", "मुख्यमंत्री सौर कृषी वाहिनी", ["saur kr[iu]shi vahini", "सौर कृषी वाहिनी"]),
+    ("SURYA-GHAR", "DEPT-ENERGY", "PM Surya Ghar", "पीएम सूर्यघर", ["surya ?ghar", "सूर्य ?घर"]),
+    ("SAMAGRA-SHIKSHA", "DEPT-SES", "Samagra Shiksha", "समग्र शिक्षा", ["samagra shiksha", "समग्र शिक्षा"]),
+    ("PM-SHRI", "DEPT-SES", "PM SHRI Schools", "पीएम श्री शाळा", ["pm shri", "पीएम ?श्री"]),
+    ("MIDDAY-MEAL", "DEPT-SES", "School meals (PM POSHAN)", "शालेय पोषण आहार",
+     ["mid-? ?day meal", "pm poshan", "शालेय पोषण", "मध्यान्ह भोजन", "मध्याह्न भोजन"]),
+    ("NIPUN", "DEPT-SES", "NIPUN", "निपुण भारत", ["nipun (?:bharat|maharashtra|test)", "निपुण (?:भारत|महाराष्ट्र|चाचणी|अभियान)"]),
+    ("KHELO-INDIA", "DEPT-SES", "Khelo India", "खेलो इंडिया", ["khelo india", "खेलो इंडिया"]),
+    ("SWADHAR", "DEPT-SJSA", "Dr Babasaheb Ambedkar Swadhar", "डॉ. बाबासाहेब आंबेडकर स्वाधार", ["swadhar", "स्वाधार योजन"]),
+    ("RAMAI-AWAS", "DEPT-SJSA", "Ramai Awas (Gharkul)", "रमाई आवास (घरकुल)", ["ramai (?:awa+s|gharkul)", "रमाई (?:आवास|घरकुल)"]),
+    ("NIRADHAR", "DEPT-SJSA", "Sanjay Gandhi Niradhar", "संजय गांधी निराधार", ["gandhi niradhar", "गांधी निराधार", "निराधार (?:योजन|अनुदान)"]),
+    ("SHRAVAN-BAL", "DEPT-SJSA", "Shravan Bal pension", "श्रावण बाळ निवृत्तीवेतन", ["shravan ?bal", "श्रावण ?बाळ"]),
+    ("VAYOSHRI", "DEPT-SJSA", "Mukhyamantri Vayoshri", "मुख्यमंत्री वयोश्री", ["vayoshri", "वयोश्री"]),
+    ("TIRTH-DARSHAN", "DEPT-SJSA", "Mukhyamantri Tirth Darshan", "मुख्यमंत्री तीर्थ दर्शन", ["tirtha? darshan (?:yojana|scheme)", "तीर्थ ?दर्शन योजन"]),
+    ("CMEGP", "DEPT-IND", "Chief Minister's Employment Generation Programme", "मुख्यमंत्री रोजगार निर्मिती", ["cmegp", "रोजगार निर्मिती कार्यक्रम"]),
+    ("MATSYA-SAMPADA", "DEPT-AHDF", "PM Matsya Sampada", "प्रधानमंत्री मत्स्य संपदा", ["matsya sampada", "मत्स्य ?संपदा"]),
+    ("MAJHI-VASUNDHARA", "DEPT-ENV", "Majhi Vasundhara", "माझी वसुंधरा", ["ma[jz]hi vasundhara", "माझी वसुंधरा"]),
+]
+
+SCHEME_NAMES = {code: (name_en, name_mr) for code, _department, name_en, name_mr, _terms in SCHEMES}

@@ -103,9 +103,12 @@ from eureka.api.routers.alerts_router import router as alerts_router
 from eureka.api.routers.predictive_router import router as predictive_router
 from eureka.api.routers.pipeline_health import router as pipeline_health_router
 from eureka.api.routers.activity_router import router as activity_router
+from eureka.api.routers.briefs_router import router as briefs_router
+from eureka.api.routers.departments_router import router as departments_router
 from eureka.api.routers.headline_check_router import router as headline_check_router
 from eureka.api.routers.public_records_router import router as public_records_router
 from eureka.api.routers.rumour_router import router as rumour_router
+from eureka.api.routers.tracking_router import router as tracking_router
 from eureka.api.routers.verification_router import router as verification_router
 
 app.include_router(health.router)
@@ -129,4 +132,7 @@ app.include_router(rumour_router)
 app.include_router(activity_router)
 app.include_router(public_records_router)
 app.include_router(headline_check_router)
+app.include_router(departments_router)
+app.include_router(briefs_router)
+app.include_router(tracking_router)
 

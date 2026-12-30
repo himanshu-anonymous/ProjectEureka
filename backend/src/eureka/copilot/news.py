@@ -86,6 +86,7 @@ def _collected() -> Any:
 
 def _read_news(
     session: Any, principal: CopilotPrincipal, codes: Optional[Sequence[str]], topics: str, start: date, end: date,
+    repeats: bool = False,
 ) -> List[Dict[str, Any]]:
     verified = (
         (CanonicalEvent.verification_status == VerificationStatus.VERIFIED.value)
@@ -121,6 +122,8 @@ def _read_news(
             "source_url": metadata.get("url"), "outlet": metadata.get("outlet"), "tone": "neutral" if tone and strength < MIN_TONE_STRENGTH else tone, "strength": strength,
             "verified": event.verification_status == VerificationStatus.VERIFIED.value,
         })
+    if repeats:
+        return list(found.values())
     # Outlets repeat a headline under several addresses.
     return list({item["title"].strip(): item for item in reversed(found.values())}.values())[::-1]
 
@@ -146,14 +149,17 @@ def latest_news(principal: CopilotPrincipal, codes: Sequence[str], topics: str, 
         return []
 
 
-def recent_news(principal: CopilotPrincipal, start: date, end: date) -> Optional[List[Dict[str, Any]]]:
-    """Every collected headline this officer may see in a period, newest first. None when they cannot be read."""
+def recent_news(principal: CopilotPrincipal, start: date, end: date, *, repeats: bool = False) -> Optional[List[Dict[str, Any]]]:
+    """Every collected headline this officer may see in a period, newest first. None when they cannot be read.
+
+    ``repeats`` keeps every copy of a headline, for callers that split the period and remove them themselves.
+    """
     scope, denied = _scope(principal, [])
     if denied:
         return []
     try:
         with sync_db_context() as session:
-            return _read_news(session, principal, scope, "", start, end)
+            return _read_news(session, principal, scope, "", start, end, repeats)
     except Exception as exc:
         logger.warning("Collected news could not be read: %s", type(exc).__name__)
         return None

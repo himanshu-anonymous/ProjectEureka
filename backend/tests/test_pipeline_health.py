@@ -18,7 +18,7 @@ from eureka.models.enums import AggregateType, OutboxEventStatus, UserRole
 from eureka.models.orm import Base, OutboxEvent, PillarScoreSnapshot
 
 PATH = "/api/v1/ops/pipelines"
-TABLES = ("raw_events", "canonical_events", "pillar_score_snapshots", "outbox_events", "extraction_checkpoints")
+TABLES = ("raw_events", "canonical_events", "pillar_score_snapshots", "outbox_events", "extraction_checkpoints", "source_registry", "ingestion_runs")
 
 
 def ask(role=UserRole.DG_STATE_ADMIN, **claims):

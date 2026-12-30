@@ -43,6 +43,8 @@ def get_pipeline_health(
     user: TokenData = Depends(require_roles([UserRole.DG_STATE_ADMIN])),
 ) -> Dict[str, Any]:
     """Report when each step last produced something. Counts stop at ``COUNT_CAP``."""
+    from eureka.ingestion.feed_health import feed_health
+
     settings = get_settings()
     now = datetime.now(timezone.utc)
     try:
@@ -59,6 +61,10 @@ def get_pipeline_health(
             failed = _capped_count(session, OutboxEventStatus.FAILED)
             checkpoint = session.get(ExtractionCheckpoint, COLLECTION_NAME)
             indexed = checkpoint.updated_at if checkpoint else None
+            try:
+                feeds = feed_health(session, now)
+            except ValueError:
+                feeds = None  # RSS_FEEDS_JSON cannot be read, so no feed is being polled either.
     except SQLAlchemyError as exc:
         raise HTTPException(status_code=503, detail="Pipeline status is currently unavailable.") from exc
 
@@ -76,4 +82,5 @@ def get_pipeline_health(
         "evidence_index": _step(indexed, now, timedelta(hours=24)),
     }
     healthy = all(step["status"] == "fresh" for step in steps.values())
-    return {"as_of": now.isoformat(), "status": "healthy" if healthy else "attention", "steps": steps}
+    healthy = healthy and feeds is not None and all(feed["status"] != "failing" for feed in feeds)
+    return {"as_of": now.isoformat(), "status": "healthy" if healthy else "attention", "steps": steps, "feeds": feeds}

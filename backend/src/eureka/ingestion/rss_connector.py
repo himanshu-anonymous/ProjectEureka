@@ -242,22 +242,22 @@ def resolve_configured_rss_feeds(
     return [dict(feed) for feed in DEFAULT_MAHARASHTRA_RSS_FEEDS]
 
 
-def _get_or_create_rss_source(session: Session, feed_config: Dict[str, Any]) -> SourceRegistry:
+def find_rss_source(session: Session, feed_config: Dict[str, Any]) -> Optional[SourceRegistry]:
     url = str(feed_config["url"]).strip()
     name = str(feed_config.get("name") or f"RSS: {url[:180]}")
+    return (
+        session.execute(select(SourceRegistry).where(SourceRegistry.base_url == url).limit(1)).scalar_one_or_none()
+        or session.execute(select(SourceRegistry).where(SourceRegistry.name == name)).scalar_one_or_none()
+    )
 
-    existing = session.execute(
-        select(SourceRegistry).where(SourceRegistry.base_url == url)
-    ).scalar_one_or_none()
+
+def _get_or_create_rss_source(session: Session, feed_config: Dict[str, Any]) -> SourceRegistry:
+    existing = find_rss_source(session, feed_config)
     if existing:
         return existing
 
-    existing_by_name = session.execute(
-        select(SourceRegistry).where(SourceRegistry.name == name)
-    ).scalar_one_or_none()
-    if existing_by_name:
-        return existing_by_name
-
+    url = str(feed_config["url"]).strip()
+    name = str(feed_config.get("name") or f"RSS: {url[:180]}")
     source = SourceRegistry(
         id=uuid.uuid4(),
         name=name,
@@ -297,6 +297,38 @@ def _load_existing_rss_dedup_keys(session: Session) -> tuple[set[str], set[str]]
     return seen_hashes, seen_urls
 
 
+def _new_run(source: SourceRegistry) -> IngestionRun:
+    return IngestionRun(
+        id=uuid.uuid4(),
+        source_id=source.id,
+        status=IngestionRunStatus.STARTED,
+        items_ingested=0,
+        errors_count=0,
+        started_at=datetime.now(timezone.utc),
+    )
+
+
+def _fail_run(session: Session, run: IngestionRun, url: str, exc: Exception) -> None:
+    """Record a failed poll, warning only when the feed was not already failing."""
+    from eureka.ingestion.feed_health import error_kind
+
+    previous = session.scalar(
+        select(IngestionRun.status)
+        .where(IngestionRun.source_id == run.source_id, IngestionRun.id != run.id)
+        .order_by(IngestionRun.started_at.desc())
+        .limit(1)
+    )
+    kind = error_kind(exc)
+    run.status = IngestionRunStatus.FAILED
+    run.errors_count = 1
+    run.error_log = {"error": str(exc), "kind": kind, "url": url}
+    run.completed_at = datetime.now(timezone.utc)
+    session.add(run)
+    session.commit()
+    level = logging.DEBUG if previous == IngestionRunStatus.FAILED else logging.WARNING
+    logger.log(level, "RSS feed started failing (%s): %s: %s", kind, url, exc)
+
+
 def ingest_rss_feed(
     session: Session,
     feed_config: Dict[str, Any],
@@ -306,14 +338,7 @@ def ingest_rss_feed(
     """Fetch, parse, deduplicate, district-tag, and persist one RSS/Atom feed."""
     feed_url = str(feed_config["url"]).strip()
     source = _get_or_create_rss_source(session, feed_config)
-    run = IngestionRun(
-        id=uuid.uuid4(),
-        source_id=source.id,
-        status=IngestionRunStatus.STARTED,
-        items_ingested=0,
-        errors_count=0,
-        started_at=datetime.now(timezone.utc),
-    )
+    run = _new_run(source)
     session.add(run)
     session.flush()
 
@@ -326,12 +351,7 @@ def ingest_rss_feed(
             feed_url=feed_url,
         )
     except Exception as exc:
-        run.status = IngestionRunStatus.FAILED
-        run.errors_count = 1
-        run.error_log = {"error": str(exc), "url": feed_url}
-        run.completed_at = datetime.now(timezone.utc)
-        session.commit()
-        logger.warning("RSS feed fetch/parse failed for %s: %s", feed_url, exc)
+        _fail_run(session, run, feed_url, exc)
         return {
             "feed": source.name,
             "url": feed_url,
@@ -413,6 +433,21 @@ def ingest_rss_feed(
     }
 
 
+def _ingest_or_record(session: Session, feed_config: Dict[str, Any]) -> Dict[str, Any]:
+    """One feed that breaks while being saved must not stop the others."""
+    try:
+        return ingest_rss_feed(session, feed_config)
+    except Exception as exc:
+        session.rollback()
+        url = str(feed_config["url"]).strip()
+        try:
+            _fail_run(session, _new_run(_get_or_create_rss_source(session, feed_config)), url, exc)
+        except Exception as record_exc:
+            session.rollback()
+            logger.warning("RSS feed failure could not be recorded for %s: %s; %s", url, exc, record_exc)
+        return {"url": url, "status": "failed", "error": str(exc), "ingested": 0, "duplicates_skipped": 0}
+
+
 @celery_app.task(
     bind=True,
     name="eureka.ingestion.rss_connector.poll_rss_feeds_task",
@@ -426,7 +461,7 @@ def poll_rss_feeds_task(
     """Scheduled Celery task polling configured Maharashtra RSS/Atom feeds."""
     with sync_db_context() as session:
         feed_list = resolve_configured_rss_feeds(session, explicit_feeds=feeds)
-        results = [ingest_rss_feed(session, feed_cfg) for feed_cfg in feed_list]
+        results = [_ingest_or_record(session, feed_cfg) for feed_cfg in feed_list]
 
     total_ingested = sum(item.get("ingested", 0) for item in results)
     total_skipped = sum(item.get("duplicates_skipped", 0) for item in results)

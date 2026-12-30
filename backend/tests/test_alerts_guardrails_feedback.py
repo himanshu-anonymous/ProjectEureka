@@ -32,13 +32,14 @@ from eureka.models.enums import (
     UserRole,
     VerificationStatus,
 )
-from eureka.models.orm import CanonicalEvent, FactCheckTicket, HumanReviewAction
+from eureka.models.orm import CanonicalEvent, EventSourceLink, FactCheckTicket, HumanReviewAction
 from eureka.processor.guardrails import (
     POLICY_VERSION,
     MlPolicyGuardrail,
     record_label_override,
     scrub_pii,
 )
+from pipeline_db import normalized_record, raw_event
 
 
 def _make_sqlite_session():
@@ -106,8 +107,8 @@ def test_guardrails_pii_scrubbing_confidence_gating_and_feedback_hook():
 
 
 def _seed_alert_and_feedback_fixture(session, now: datetime):
-    # MH-03 Palghar: 3 recent negative events + 1 SLA-breached open ticket
-    for idx in range(3):
+    # MH-03 Palghar: 5 recent collected negative stories + 1 SLA-breached open ticket
+    for idx in range(5):
         ev = CanonicalEvent(
             id=uuid.uuid4(),
             title=f"Palghar water disruption {idx}",
@@ -122,7 +123,11 @@ def _seed_alert_and_feedback_fixture(session, now: datetime):
             first_detected_at=now - timedelta(hours=2 + idx),
             last_updated_at=now - timedelta(hours=2 + idx),
         )
-        session.add(ev)
+        raw = raw_event(ev.title, ingested_via="rss")
+        record = normalized_record(raw)
+        session.add_all([ev, raw, record, EventSourceLink(
+            id=uuid.uuid4(), canonical_event_id=ev.id, normalized_record_id=record.id, similarity_score=1.0,
+        )])
 
     palghar_rumor_ev = CanonicalEvent(
         id=uuid.uuid4(),

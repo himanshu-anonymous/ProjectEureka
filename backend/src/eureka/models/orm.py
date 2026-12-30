@@ -163,6 +163,7 @@ FACT_CHECK_BINDING = "fact-check-feed"
 OFFICER_REPORT_BINDING = "officer-report"
 NOT_NEWS = (MAHASAMVAD_BINDING, FACT_CHECK_BINDING, OFFICER_REPORT_BINDING)
 DEMO_ORIGIN = "demo"
+UNKNOWN_DEPARTMENT = "UNKNOWN"
 
 
 class EventSourceLink(Base, UUIDPrimaryKeyMixin):
@@ -273,6 +274,118 @@ class HumanReviewAction(Base, UUIDPrimaryKeyMixin):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False, index=True
     )
+
+
+class StoryDepartment(Base, UUIDPrimaryKeyMixin):
+    """Departments and schemes a story is about. A story that names none has one row with UNKNOWN_DEPARTMENT."""
+
+    __tablename__ = "story_departments"
+
+    canonical_event_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("canonical_events.id", ondelete="CASCADE"), nullable=False
+    )
+    department_code: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    scheme_code: Mapped[str] = mapped_column(String(50), default="", server_default="", nullable=False)
+    matched_text: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    tagger_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    tagged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    __table_args__ = (
+        Index("uq_story_departments", "canonical_event_id", "department_code", "scheme_code", unique=True),
+    )
+
+
+class StoredAlert(Base, UUIDPrimaryKeyMixin):
+    """One continuing problem. It is updated while it lasts and closed when it ends, so it is never repeated."""
+
+    __tablename__ = "stored_alerts"
+
+    alert_key: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    rule_id: Mapped[str] = mapped_column(String(50), nullable=False)
+    severity: Mapped[str] = mapped_column(String(20), nullable=False)
+    district_code: Mapped[Optional[str]] = mapped_column(String(50), nullable=True, index=True)
+    department_code: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    details: Mapped[Dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    closed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index(
+            "uq_stored_alerts_open", "alert_key", unique=True,
+            postgresql_where=text("closed_at IS NULL"), sqlite_where=text("closed_at IS NULL"),
+        ),
+    )
+
+
+class AlertRead(Base):
+    """Which officer has read which alert."""
+
+    __tablename__ = "alert_reads"
+
+    alert_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("stored_alerts.id", ondelete="CASCADE"), primary_key=True
+    )
+    username: Mapped[str] = mapped_column(String(100), primary_key=True)
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
+class AlertDelivery(Base, UUIDPrimaryKeyMixin):
+    """One message about one alert to one recipient."""
+
+    __tablename__ = "alert_deliveries"
+
+    alert_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("stored_alerts.id", ondelete="CASCADE"), nullable=False
+    )
+    channel: Mapped[str] = mapped_column(String(20), nullable=False)
+    recipient: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False, index=True)  # pending, sent or failed
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("uq_alert_deliveries", "alert_id", "channel", "recipient", unique=True),
+    )
+
+
+class DepartmentBrief(Base, UUIDPrimaryKeyMixin):
+    """A daily or weekly press brief for one department. Only an approved brief may be shared."""
+
+    __tablename__ = "department_briefs"
+
+    department_code: Mapped[str] = mapped_column(String(50), nullable=False)
+    period: Mapped[str] = mapped_column(String(10), nullable=False)  # daily or weekly
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    end_date: Mapped[date] = mapped_column(Date, nullable=False)
+    content: Mapped[Dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="draft", nullable=False, index=True)  # draft, approved or rejected
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    reviewed_by: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        Index("uq_department_briefs", "department_code", "period", "start_date", unique=True),
+    )
+
+
+class TrackedAnnouncement(Base, UUIDPrimaryKeyMixin):
+    """An announcement whose press tone is compared before and after."""
+
+    __tablename__ = "tracked_announcements"
+
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    announced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    window_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    department_code: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    district_code: Mapped[Optional[str]] = mapped_column(String(50), nullable=True, index=True)
+    source_url: Mapped[Optional[str]] = mapped_column(String(2048), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(100), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    removed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class VerificationOfficer(Base):

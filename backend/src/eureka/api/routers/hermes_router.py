@@ -129,6 +129,7 @@ def _pipeline_response(
             "created_at": latest_review.created_at.isoformat() if latest_review.created_at else None,
         } if latest_review else None),
         "source": "FactCheckTicket",
+        "sample": ticket.origin == DEMO_ORIGIN,
         "url": f"/tickets/{ticket.id}",
         "verificationStatus": "Verified & Published" if resolved else "Collector Review Required",
         "slaRemaining": sla["sla_remaining_formatted"],

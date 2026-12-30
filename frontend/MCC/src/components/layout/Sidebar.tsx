@@ -13,6 +13,7 @@ import {
   NewspaperIcon,
   TvIcon,
   CalendarDaysIcon,
+  BuildingLibraryIcon,
   ChartBarIcon,
   ServerStackIcon,
   BookOpenIcon,
@@ -354,6 +355,81 @@ export const Sidebar: React.FC = () => {
                 {(!sidebarCollapsed || mobileMenuOpen) && (
                   <div className="flex items-center justify-between flex-1 truncate">
                     <span className="truncate">{language === 'mr' ? 'अफवा कळवा' : 'Report a Rumour'}</span>
+                  </div>
+                )}
+              </Link>
+
+              {/* TAB: Departments */}
+              <Link
+                href="/departments"
+                onClick={() => setMobileMenuOpen(false)}
+                title={sidebarCollapsed && !mobileMenuOpen ? (language === 'mr' ? 'विभागनिहाय बातम्या' : 'Departments') : undefined}
+                className={`w-full flex items-center overflow-hidden ${
+                  sidebarCollapsed && !mobileMenuOpen ? 'justify-center p-2' : 'gap-2.5 px-3 py-2'
+                } text-xs transition-all ${
+                  pathname === '/departments'
+                    ? 'bg-amber-500/10 text-amber-400 border-l-2 border-amber-500 font-semibold rounded-r-lg shadow-xs'
+                    : 'text-slate-300 hover:bg-slate-800/60 hover:text-white rounded-lg'
+                }`}
+              >
+                <div className="w-5 h-5 flex items-center justify-center shrink-0">
+                  <BuildingLibraryIcon
+                    className={`w-5 h-5 ${pathname === '/departments' ? 'text-emerald-400' : 'text-slate-400'}`}
+                  />
+                </div>
+                {(!sidebarCollapsed || mobileMenuOpen) && (
+                  <div className="flex items-center justify-between flex-1 truncate">
+                    <span className="truncate">{language === 'mr' ? 'विभागनिहाय बातम्या' : 'Departments'}</span>
+                  </div>
+                )}
+              </Link>
+
+              {/* TAB: Department Briefs */}
+              <Link
+                href="/briefs"
+                onClick={() => setMobileMenuOpen(false)}
+                title={sidebarCollapsed && !mobileMenuOpen ? (language === 'mr' ? 'विभागीय माध्यम सारांश' : 'Department Briefs') : undefined}
+                className={`w-full flex items-center overflow-hidden ${
+                  sidebarCollapsed && !mobileMenuOpen ? 'justify-center p-2' : 'gap-2.5 px-3 py-2'
+                } text-xs transition-all ${
+                  pathname === '/briefs'
+                    ? 'bg-amber-500/10 text-amber-400 border-l-2 border-amber-500 font-semibold rounded-r-lg shadow-xs'
+                    : 'text-slate-300 hover:bg-slate-800/60 hover:text-white rounded-lg'
+                }`}
+              >
+                <div className="w-5 h-5 flex items-center justify-center shrink-0">
+                  <DocumentTextIcon
+                    className={`w-5 h-5 ${pathname === '/briefs' ? 'text-emerald-400' : 'text-slate-400'}`}
+                  />
+                </div>
+                {(!sidebarCollapsed || mobileMenuOpen) && (
+                  <div className="flex items-center justify-between flex-1 truncate">
+                    <span className="truncate">{language === 'mr' ? 'विभागीय माध्यम सारांश' : 'Department Briefs'}</span>
+                  </div>
+                )}
+              </Link>
+
+              {/* TAB: Before and After */}
+              <Link
+                href="/tracking"
+                onClick={() => setMobileMenuOpen(false)}
+                title={sidebarCollapsed && !mobileMenuOpen ? (language === 'mr' ? 'घोषणेपूर्वी आणि नंतर' : 'Before and After') : undefined}
+                className={`w-full flex items-center overflow-hidden ${
+                  sidebarCollapsed && !mobileMenuOpen ? 'justify-center p-2' : 'gap-2.5 px-3 py-2'
+                } text-xs transition-all ${
+                  pathname === '/tracking'
+                    ? 'bg-amber-500/10 text-amber-400 border-l-2 border-amber-500 font-semibold rounded-r-lg shadow-xs'
+                    : 'text-slate-300 hover:bg-slate-800/60 hover:text-white rounded-lg'
+                }`}
+              >
+                <div className="w-5 h-5 flex items-center justify-center shrink-0">
+                  <ChartBarIcon
+                    className={`w-5 h-5 ${pathname === '/tracking' ? 'text-emerald-400' : 'text-slate-400'}`}
+                  />
+                </div>
+                {(!sidebarCollapsed || mobileMenuOpen) && (
+                  <div className="flex items-center justify-between flex-1 truncate">
+                    <span className="truncate">{language === 'mr' ? 'घोषणेपूर्वी आणि नंतर' : 'Before and After'}</span>
                   </div>
                 )}
               </Link>

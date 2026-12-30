@@ -1,343 +1,155 @@
 'use client';
 
-import React, { useState } from 'react';
-import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { NotConnectedButton } from '@/components/shared/NotConnectedButton';
+import { getAlertInbox, markAlertRead, markAllAlertsRead, type AlertInbox, type StoredAlert } from '@/api/alerts';
+import { MaterialIcon } from '@/components/shared/MaterialIcon';
+import { MAHARASHTRA_36_DISTRICTS } from '@/lib/liveEndpoints';
 import { useDashboardStore } from '@/stores/dashboardStore';
 
-interface NotificationItem {
-  id: string;
-  type: 'SLA Warning' | 'DIO Dispatch' | 'Live Briefing' | 'Leadership Directive';
-  typeMr: string;
-  titleEn: string;
-  titleMr: string;
-  descEn: string;
-  descMr: string;
-  timeEn: string;
-  timeMr: string;
-  urgent: boolean;
-  read: boolean;
-  sourceEn: string;
-  sourceMr: string;
-}
+const CARD = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm';
+const BUTTON = 'rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50';
+const TAG = 'rounded-full px-2 py-0.5 text-[11px] font-semibold';
+const REFRESH_MS = 60_000;
 
-const INITIAL_NOTIFICATIONS: NotificationItem[] = [
-  {
-    id: 'NOTIF-1',
-    type: 'SLA Warning',
-    typeMr: 'एसएलए इशारा',
-    titleEn: 'Pune District SLA Notice: 38 Minutes Remaining',
-    titleMr: 'पुणे जिल्हा एसएलए सूचना: ३८ मिनिटे शिल्लक',
-    descEn: 'Unverified social media post regarding drinking water requires immediate fact check confirmation from Collectorate.',
-    descMr: 'पिण्याच्या पाण्याबाबत सोशल मीडियावरील अपडताळलेल्या पोस्टची जिल्हाधिकारी कार्यालयाकडून तातडीने तथ्य तपासणी आवश्यक आहे.',
-    timeEn: '12 min ago',
-    timeMr: '१२ मिनिटांपूर्वी',
-    urgent: true,
-    read: false,
-    sourceEn: 'Rapid Response Triage Desk',
-    sourceMr: 'त्वरित प्रतिसाद छाननी कक्ष',
+const TEXT = {
+  en: {
+    title: 'Notifications', intro: 'Alerts for your area. Each stays here until the problem ends.', loading: 'Loading…',
+    off: 'Alerts are switched off.', none: 'Nothing to report.', unavailable: 'Alerts are unavailable right now.',
+    unread: 'Unread', markRead: 'Mark as read', markAll: 'Mark all as read', ended: 'Ended', showEnded: 'Show ended alerts',
+    critical: 'Critical', high: 'High', state: 'Maharashtra', since: 'Since {time}', rumours: 'Open rumour desk', news: 'Open live news',
+    spikeTitle: 'Negative news share', spikeBody: '{negative} of {total} recent news stories with a tone are negative ({percent}%). The count includes unverified news.',
+    rumourTitle: 'Rumour waiting for an answer', lateTitle: 'Rumour past the 90-minute limit', rumourBody: 'Open for {minutes} minutes without an answer.',
+    other: 'Alert',
   },
-  {
-    id: 'NOTIF-2',
-    type: 'DIO Dispatch',
-    typeMr: 'डीआयओ प्रेषण',
-    titleEn: 'Nashik DIO Desk Submitted Event Coverage Report',
-    titleMr: 'नाशिक जिल्हा माहिती अधिकारी कक्षाने कार्यक्रम कव्हरेज अहवाल सादर केला',
-    descEn: 'Official press note and 6 high-resolution photographs submitted for Directorate review and publication.',
-    descMr: 'संचालनालय पुनरावलोकन आणि प्रकाशनासाठी अधिकृत प्रसिद्धीपत्रक आणि ६ छायाचित्रे सादर केली.',
-    timeEn: '45 min ago',
-    timeMr: '४५ मिनिटांपूर्वी',
-    urgent: false,
-    read: false,
-    sourceEn: 'Nashik DIO Desk',
-    sourceMr: 'नाशिक जिल्हा माहिती कक्ष',
+  mr: {
+    title: 'सूचना', intro: 'तुमच्या क्षेत्रातील इशारे. समस्या संपेपर्यंत प्रत्येक इशारा येथे राहतो.', loading: 'लोड होत आहे…',
+    off: 'इशारे बंद आहेत.', none: 'कळवण्यासारखे काही नाही.', unavailable: 'इशारे सध्या उपलब्ध नाहीत.',
+    unread: 'न वाचलेले', markRead: 'वाचले म्हणून खूण करा', markAll: 'सर्व वाचले म्हणून खूण करा', ended: 'संपले', showEnded: 'संपलेले इशारे दाखवा',
+    critical: 'अतिगंभीर', high: 'उच्च', state: 'महाराष्ट्र', since: '{time} पासून', rumours: 'अफवा कक्ष उघडा', news: 'थेट बातम्या उघडा',
+    spikeTitle: 'नकारात्मक बातम्यांचे प्रमाण', spikeBody: 'भावनानिश्चिती झालेल्या अलीकडील {total} पैकी {negative} बातम्या नकारात्मक आहेत ({percent}%). या संख्येत पडताळणी न झालेल्या बातम्यांचाही समावेश आहे.',
+    rumourTitle: 'अफवेला उत्तर बाकी', lateTitle: 'अफवेची 90 मिनिटांची मुदत संपली', rumourBody: '{minutes} मिनिटांपासून उत्तर दिलेले नाही.',
+    other: 'इशारा',
   },
-  {
-    id: 'NOTIF-3',
-    type: 'Live Briefing',
-    typeMr: 'थेट वार्तालाप',
-    titleEn: 'Live Clean Feed Test Successful: Sahyadri Guest House',
-    titleMr: 'थेट प्रक्षेपण चाचणी यशस्वी: सह्याद्री अतिथीगृह',
-    descEn: 'CMO Press Briefing broadcast channel scheduled for 4:00 PM is verified and operational.',
-    descMr: 'दुपारी ४:०० वाजता नियोजित मुख्यमंत्री वार्ताहर परिषद प्रसारण वाहिनी प्रमाणित व कार्यान्वित आहे.',
-    timeEn: '1 hour ago',
-    timeMr: '१ तासापूर्वी',
-    urgent: false,
-    read: true,
-    sourceEn: 'State Telecast Operations',
-    sourceMr: 'राज्य दूरचित्रवाणी कामकाज',
-  },
-  {
-    id: 'NOTIF-4',
-    type: 'Leadership Directive',
-    typeMr: 'नेतृत्व निर्देश',
-    titleEn: 'DG Directive Acknowledged Across All 6 Administrative Divisions',
-    titleMr: 'सर्व ६ प्रशासकीय विभागांमध्ये महासंचालकांच्या निर्देशांची दखल',
-    descEn: 'Mandatory 90-minute SLA protocol briefing confirmed by 36 District Information Officers.',
-    descMr: 'अनिवार्य ९०-मिनिट एसएलए नियमावलीची ३६ जिल्हा माहिती अधिकाऱ्यांकडून पुष्टी.',
-    timeEn: '2 hours ago',
-    timeMr: '२ तासांपूर्वी',
-    urgent: false,
-    read: true,
-    sourceEn: 'Director General Secretariat',
-    sourceMr: 'महासंचालक सचिवालय',
-  },
-];
+};
+type Labels = (typeof TEXT)['en'];
+
+const timeOf = (value: string) =>
+  new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+function describe(alert: StoredAlert, text: Labels) {
+  const { negative = 0, total = 0, share = 0, minutes_open: minutes = 0 } = alert.details;
+  if (alert.rule_id === 'negative_sentiment_spike') {
+    const body = text.spikeBody.replace('{negative}', String(negative)).replace('{total}', String(total))
+      .replace('{percent}', String(Math.round(share * 100)));
+    return { title: text.spikeTitle, body, href: '/live-news', link: text.news };
+  }
+  if (alert.rule_id === 'rumor_sla_breach_risk') {
+    return { title: minutes >= 90 ? text.lateTitle : text.rumourTitle, body: text.rumourBody.replace('{minutes}', String(minutes)), href: '/rumours', link: text.rumours };
+  }
+  return { title: text.other, body: '', href: '/live-news', link: text.news };
+}
 
 export const NotificationsScreen: React.FC = () => {
   const { language } = useDashboardStore();
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
-  const [filter, setFilter] = useState<string>('All');
-  const [selectedNotif, setSelectedNotif] = useState<NotificationItem | null>(null);
+  const text = TEXT[language === 'mr' ? 'mr' : 'en'];
+  const [inbox, setInbox] = useState<AlertInbox | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [showEnded, setShowEnded] = useState(false);
 
-  const filterTabs = [
-    { key: 'All', labelEn: 'All', labelMr: 'सर्व' },
-    { key: 'SLA Warnings', labelEn: 'SLA Warnings', labelMr: 'एसएलए इशारे' },
-    { key: 'DIO Dispatches', labelEn: 'DIO Dispatches', labelMr: 'डीआयओ प्रेषणे' },
-    { key: 'Directives', labelEn: 'Directives', labelMr: 'निर्देश' },
-  ];
+  const tab = useRef(showEnded);
 
-  const filtered = notifications.filter((n) => {
-    if (filter === 'SLA Warnings') return n.type === 'SLA Warning';
-    if (filter === 'DIO Dispatches') return n.type === 'DIO Dispatch';
-    if (filter === 'Directives') return n.type === 'Leadership Directive';
-    return true;
-  });
+  const load = useCallback(async () => {
+    try {
+      const next = await getAlertInbox(showEnded ? 'all' : 'open');
+      if (tab.current !== showEnded) return; // The tab changed while this was on its way.
+      setInbox(next);
+      setFailed(false);
+    } catch {
+      if (tab.current === showEnded) setFailed(true);
+    }
+  }, [showEnded]);
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  useEffect(() => {
+    const first = setTimeout(load, 0);
+    const timer = setInterval(load, REFRESH_MS);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [load]);
 
-  const markAsRead = (id: string) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-    );
+  const mark = async (request: Promise<unknown>) => {
+    try {
+      await request;
+      await load();
+    } catch {
+      setFailed(true);
+    }
   };
 
-  const markAllAsRead = () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  const districtName = (code: string | null) => {
+    const district = MAHARASHTRA_36_DISTRICTS.find((item) => item.code === code);
+    if (!district) return code ?? text.state;
+    return language === 'mr' ? district.nameMr : district.name;
   };
 
   return (
-    <div className="p-4 sm:p-5 max-w-[1720px] w-full mx-auto space-y-4">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
+    <div className="mx-auto w-full max-w-4xl space-y-4 p-4 sm:p-5">
+      <div className={`${CARD} flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between`}>
         <div>
-          <h1 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+          <h1 className="flex items-center gap-2 text-lg font-bold text-slate-900">
             <MaterialIcon name="notifications" size="sm" className="text-gov-primary" />
-            <span>
-              {language === 'mr' ? 'कामकाज सूचना व अलर्ट केंद्र' : 'Notifications & Alerts Desk'}
-            </span>
+            {text.title}
+            {inbox?.enabled && inbox.unread > 0 && <span className={`${TAG} bg-amber-100 text-amber-900`}>{text.unread}: {inbox.unread}</span>}
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            {language === 'mr'
-              ? 'कार्यकारी बुलेटिन, एसएलए अलर्ट आणि विभागीय संदेश'
-              : 'Operational bulletins, urgent SLA alerts, and divisional communications'}
-          </p>
+          <p className="mt-0.5 text-xs text-slate-500">{text.intro}</p>
         </div>
-
-        {unreadCount > 0 && (
-          <button
-            type="button"
-            onClick={markAllAsRead}
-            className="flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors self-start sm:self-auto cursor-pointer"
-          >
-            <MaterialIcon name="check_circle" size="xs" className="text-emerald-600" />
-            <span>
-              {language === 'mr'
-                ? `सर्व वाचले म्हणून चिन्हांकित करा (${unreadCount})`
-                : `Mark All Read (${unreadCount})`}
-            </span>
-          </button>
+        {inbox?.enabled && inbox.unread > 0 && (
+          <button type="button" className={`${BUTTON} self-start`} onClick={() => mark(markAllAlertsRead())}>{text.markAll}</button>
         )}
       </div>
 
-      {/* Filter Tabs */}
-      <div className="bg-surface border border-slate-200 rounded-lg p-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar shadow-2xs">
-        {filterTabs.map((tab) => (
-          <button
-            type="button"
-            key={tab.key}
-            onClick={() => setFilter(tab.key)}
-            className={`px-3 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-              filter === tab.key
-                ? 'bg-gov-primary text-white font-bold shadow-2xs'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            {language === 'mr' ? tab.labelMr : tab.labelEn}
-          </button>
-        ))}
-      </div>
+      {failed && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{text.unavailable}</p>}
+      {!inbox && !failed && <p role="status" className={`${CARD} text-xs text-slate-500`}>{text.loading}</p>}
+      {inbox && !inbox.enabled && <p className={`${CARD} text-xs text-slate-700`}>{text.off}</p>}
 
-      {/* Notifications List */}
-      <div className="bg-surface border border-slate-200 rounded-lg divide-y divide-slate-100 shadow-2xs overflow-hidden">
-        {filtered.map((n) => (
-          <div
-            key={n.id}
-            role="button"
-            tabIndex={0}
-            onClick={() => markAsRead(n.id)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                markAsRead(n.id);
-              }
-            }}
-            className={`p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3 text-xs transition-colors cursor-pointer ${
-              !n.read ? 'bg-amber-500/5' : 'hover:bg-slate-50/80'
-            }`}
-          >
-            <div className="flex items-start gap-3">
-              <div
-                className={`p-2 rounded shrink-0 border ${
-                  n.urgent
-                    ? 'bg-red-50 text-red-700 border-red-200'
-                    : n.type === 'DIO Dispatch'
-                    ? 'bg-blue-50 text-gov-blue border-blue-200'
-                    : 'bg-slate-50 text-slate-600 border-slate-200'
-                }`}
-              >
-                {n.urgent ? (
-                  <MaterialIcon name="gpp_bad" size="sm" className="text-red-700" />
-                ) : n.type === 'DIO Dispatch' ? (
-                  <MaterialIcon name="how_to_reg" size="sm" className="text-gov-blue" />
-                ) : n.type === 'Live Briefing' ? (
-                  <MaterialIcon name="podcasts" size="sm" className="text-emerald-700" />
-                ) : (
-                  <MaterialIcon name="notifications" size="sm" className="text-slate-600" />
-                )}
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-bold text-slate-900 text-xs">
-                    {language === 'mr' ? n.titleMr : n.titleEn}
-                  </span>
-                  {n.urgent && (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-rose-700 whitespace-nowrap">
-                      <span className="w-1.5 h-1.5 rounded-full bg-rose-600 animate-pulse shrink-0" />
-                      <span>{language === 'mr' ? 'तातडीचे एसएलए' : 'URGENT SLA'}</span>
+      {inbox?.enabled && (
+        <>
+          <label className="flex items-center gap-2 text-xs text-slate-600">
+            <input type="checkbox" checked={showEnded} onChange={(event) => { tab.current = event.target.checked; setShowEnded(tab.current); }} />
+            {text.showEnded}
+          </label>
+          {inbox.alerts.length === 0 && !failed && <p className={`${CARD} text-xs text-slate-700`}>{text.none}</p>}
+          <ul className="space-y-2">
+            {inbox.alerts.map((alert) => {
+              const { title, body, href, link } = describe(alert, text);
+              const critical = alert.severity === 'critical';
+              return (
+                <li key={alert.id} className={`${CARD} space-y-2 text-xs ${alert.read ? '' : 'border-l-4 border-l-amber-500'}`}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`${TAG} ${critical ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-900'}`}>
+                      {critical ? text.critical : text.high}
                     </span>
-                  )}
-                  {!n.read && (
-                    <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" title="Unread notification"></span>
-                  )}
-                </div>
-                <p className="text-slate-600 text-xs leading-relaxed">
-                  {language === 'mr' ? n.descMr : n.descEn}
-                </p>
-                <div className="flex items-center gap-2 text-[10px] text-slate-400 font-mono pt-0.5">
-                  <span>{language === 'mr' ? n.timeMr : n.timeEn}</span>
-                  <span>•</span>
-                  <span>{language === 'mr' ? 'स्रोत:' : 'Source:'} {language === 'mr' ? n.sourceMr : n.sourceEn}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setSelectedNotif(n);
-                  markAsRead(n.id);
-                }}
-                className="px-3 py-1 text-xs border border-slate-300 rounded hover:bg-slate-100 text-slate-700 font-medium whitespace-nowrap shadow-2xs cursor-pointer"
-              >
-                {language === 'mr' ? 'कृती तपासा' : 'Review Action'}
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Review Action Drawer / Modal */}
-      {selectedNotif && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="notif-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
-        >
-          <div className="bg-white rounded-lg border border-slate-300 max-w-md w-full p-5 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-              <div className="flex items-center gap-2">
-                <MaterialIcon name="error" size="sm" className="text-gov-primary" />
-                <h3 id="notif-modal-title" className="text-sm font-bold text-gov-primary">
-                  {language === 'mr' ? 'सूचना डॉसियर' : 'Notification Dossier'} • {selectedNotif.id}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedNotif(null)}
-                className="p-1 rounded text-slate-400 hover:text-slate-600 cursor-pointer"
-                aria-label="Close dialog"
-              >
-                <MaterialIcon name="close" size="sm" />
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <span className="text-[10px] uppercase font-mono text-slate-400 block font-semibold">
-                  {language === 'mr' ? 'वर्गीकरण' : 'Classification'}
-                </span>
-                <span className="font-bold text-slate-900 text-xs">
-                  {language === 'mr' ? selectedNotif.typeMr : selectedNotif.type}
-                </span>
-              </div>
-
-              <div>
-                <span className="text-[10px] uppercase font-mono text-slate-400 block font-semibold">
-                  {language === 'mr' ? 'घटना / माहिती शीर्षक' : 'Incident / Briefing Title'}
-                </span>
-                <p className="font-semibold text-slate-900 mt-0.5">
-                  {language === 'mr' ? selectedNotif.titleMr : selectedNotif.titleEn}
-                </p>
-              </div>
-
-              <div>
-                <span className="text-[10px] uppercase font-mono text-slate-400 block font-semibold">
-                  {language === 'mr' ? 'सारांश व सूचना' : 'Summary & Instructions'}
-                </span>
-                <p className="text-slate-600 leading-relaxed mt-0.5">
-                  {language === 'mr' ? selectedNotif.descMr : selectedNotif.descEn}
-                </p>
-              </div>
-
-              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded text-[11px] text-slate-500 font-mono flex justify-between">
-                <span>{language === 'mr' ? 'वेळ:' : 'Timestamp:'} {language === 'mr' ? selectedNotif.timeMr : selectedNotif.timeEn}</span>
-                <span>{language === 'mr' ? 'उगम:' : 'Origin:'} {language === 'mr' ? selectedNotif.sourceMr : selectedNotif.sourceEn}</span>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
-              {selectedNotif.type === 'SLA Warning' ? (
-                <Link
-                  href="/crisis"
-                  onClick={() => setSelectedNotif(null)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-red-700 hover:bg-red-800 text-white rounded text-xs font-bold transition-colors shadow-2xs cursor-pointer"
-                >
-                  <span>{language === 'mr' ? 'आपत्कालीन कक्षाकडे जा' : 'Go to Crisis Desk'}</span>
-                  <MaterialIcon name="arrow_forward" size="xs" />
-                </Link>
-              ) : (
-                <NotConnectedButton className="flex items-center gap-1.5 px-3 py-1.5 bg-gov-primary hover:bg-gov-primary-dark text-white rounded text-xs font-bold transition-colors shadow-2xs">
-                  <MaterialIcon name="check" size="xs" />
-                  <span>{language === 'mr' ? 'सूचना मान्य करा' : 'Acknowledge Notice'}</span>
-                </NotConnectedButton>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setSelectedNotif(null)}
-                className="px-3 py-1.5 border border-slate-300 rounded text-slate-700 hover:bg-slate-100 text-xs font-medium cursor-pointer"
-              >
-                {language === 'mr' ? 'बंद करा' : 'Close'}
-              </button>
-            </div>
-          </div>
-        </div>
+                    {!alert.read && <span className={`${TAG} bg-slate-900 text-white`}>{text.unread}</span>}
+                    {alert.closed_at && <span className={`${TAG} bg-slate-200 text-slate-700`}>{text.ended}</span>}
+                    <span className="font-semibold text-slate-700">{districtName(alert.district_code)}</span>
+                  </div>
+                  <p className="text-sm font-semibold text-slate-900">{title}</p>
+                  <p className="text-slate-700">{body}</p>
+                  <p className="text-slate-500">
+                    {text.since.replace('{time}', timeOf(alert.first_seen_at))}
+                    {alert.closed_at && <> · {text.ended} {timeOf(alert.closed_at)}</>}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Link href={href} className={BUTTON} onClick={() => { if (!alert.read) void mark(markAlertRead(alert.id)); }}>{link}</Link>
+                    {!alert.read && <button type="button" className={BUTTON} onClick={() => mark(markAlertRead(alert.id))}>{text.markRead}</button>}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
     </div>
   );

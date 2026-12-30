@@ -12,13 +12,15 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from eureka.alerts.inbox import store_alerts
 from eureka.core.celery_app import celery_app
 from eureka.core.config import get_settings
 from eureka.core.database import sync_db_context
-from eureka.core.reference_data import DISTRICTS, validate_district_code
+from eureka.core.reference_data import CODE_OF_PLACE, DISTRICTS, validate_district_code
+from eureka.models.enums import CanonicalEventStatus, VerificationStatus
 from eureka.models.orm import DEMO_ORIGIN, CanonicalEvent, FactCheckTicket
 
 logger = logging.getLogger(__name__)
@@ -65,33 +67,44 @@ def _evaluate_sentiment_spikes(
     negative_ratio_threshold: float,
     min_events: int,
 ) -> List[Dict[str, Any]]:
-    rows = session.execute(
-        select(CanonicalEvent).where(CanonicalEvent.first_detected_at >= cutoff)
-    ).scalars().all()
+    # The copilot tools import this module, so theirs is imported on use.
+    from eureka.copilot.news import MIN_TONE_STRENGTH, MUMBAI_DATELINE, _NAMES_MUMBAI, _collected
 
-    grouped: Dict[str, List[CanonicalEvent]] = defaultdict(list)
-    for event in rows:
-        raw_code = event.district_code
-        if not raw_code:
+    # The same stories the screens count: collected news, verified or still waiting for review.
+    rows = session.execute(
+        _collected()
+        .where(
+            CanonicalEvent.first_detected_at >= cutoff,
+            or_(
+                (CanonicalEvent.verification_status == VerificationStatus.VERIFIED.value)
+                & (CanonicalEvent.status == CanonicalEventStatus.APPROVED.value),
+                (CanonicalEvent.verification_status == VerificationStatus.UNVERIFIED.value)
+                & (CanonicalEvent.status == CanonicalEventStatus.PENDING_REVIEW.value),
+            ),
+        )
+        .order_by(CanonicalEvent.first_detected_at.desc(), CanonicalEvent.id)
+    ).all()
+
+    grouped: Dict[str, Dict[str, CanonicalEvent]] = defaultdict(dict)
+    for event, metadata in rows:
+        code = CODE_OF_PLACE.get(event.district_code)
+        if not code or not event.sentiment_label or (allowed_set is not None and code not in allowed_set):
             continue
-        try:
-            code = validate_district_code(raw_code)
-        except Exception:
+        if code == "MH-01" and metadata.get("outlet") == MUMBAI_DATELINE and not _NAMES_MUMBAI.search(event.title):
             continue
-        if allowed_set is not None and code not in allowed_set:
-            continue
-        grouped[code].append(event)
+        # Outlets repeat a headline under several addresses.
+        grouped[code].setdefault(event.title.strip(), event)
 
     alerts: List[Dict[str, Any]] = []
-    for code, events in sorted(grouped.items()):
+    for code, by_title in sorted(grouped.items()):
+        events = list(by_title.values())
         total = len(events)
         if total < max(1, min_events):
             continue
         neg_events = [
             ev
             for ev in events
-            if str(ev.sentiment_label or "").strip().lower() == "negative"
-            or (ev.sentiment_score is not None and float(ev.sentiment_score) <= -0.35)
+            if ev.sentiment_label.lower() == "negative" and abs(ev.sentiment_score or 0.0) >= MIN_TONE_STRENGTH
         ]
         neg_ratio = len(neg_events) / total
         scored = [float(ev.sentiment_score) for ev in events if ev.sentiment_score is not None]
@@ -114,7 +127,10 @@ def _evaluate_sentiment_spikes(
                     "event_count": total,
                     "negative_count": len(neg_events),
                     "triggered_at": now.isoformat(),
-                    "related_ids": [str(ev.id) for ev in neg_events[:10]],
+                    # Unverified stories are named only to the state administrator, so no reader gets their ids here.
+                    "related_ids": [
+                        str(ev.id) for ev in neg_events if ev.verification_status == VerificationStatus.VERIFIED.value
+                    ][:10],
                 }
             )
     return alerts
@@ -186,7 +202,7 @@ def evaluate_alert_rules(
     district_codes: Optional[Sequence[str]] = None,
     lookback_hours: Optional[int] = None,
     negative_ratio_threshold: Optional[float] = None,
-    min_events: int = 2,
+    min_events: Optional[int] = None,
     sla_warning_minutes: Optional[int] = None,
     now: Optional[datetime] = None,
 ) -> Dict[str, Any]:
@@ -201,6 +217,7 @@ def evaluate_alert_rules(
     )
     sla_warn = int(sla_warning_minutes if sla_warning_minutes is not None else settings.ALERT_SLA_WARNING_MINUTES)
     cutoff = eval_now - timedelta(hours=max(1, hours))
+    min_events = settings.ALERT_MIN_STORIES if min_events is None else min_events
 
     allowed_set = (
         {validate_district_code(c) for c in district_codes}
@@ -257,7 +274,7 @@ def evaluate_alert_rules_task(
     negative_ratio_threshold: Optional[float] = None,
     sla_warning_minutes: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Scheduled read-only alert evaluation across CanonicalEvent and FactCheckTicket."""
+    """Scheduled alert evaluation; keeps the results for the Notifications page when storing is on."""
     with sync_db_context() as session:
         summary = evaluate_alert_rules(
             session,
@@ -265,6 +282,9 @@ def evaluate_alert_rules_task(
             negative_ratio_threshold=negative_ratio_threshold,
             sla_warning_minutes=sla_warning_minutes,
         )
+        # Only reached when the evaluation succeeded, so a failure never closes an alert.
+        if get_settings().ALERT_STORE_ENABLED:
+            store_alerts(session, summary["alerts"], datetime.fromisoformat(summary["evaluated_at"]))
     if summary["total_alerts"] > 0:
         logger.warning(
             "Governance alert evaluation triggered %d alerts (%d critical)",

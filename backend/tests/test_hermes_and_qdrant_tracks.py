@@ -71,7 +71,7 @@ def test_dm_pipelines_reads_database_with_district_scoping(monkeypatch):
     event_time = datetime.now(timezone.utc)
     ticket = SimpleNamespace(
         id=ticket_id, event_timestamp=event_time, status="OPEN",
-        claim_text="Verified claim under review", resolution_notes=None,
+        claim_text="Verified claim under review", resolution_notes=None, origin="demo",
     )
     event = SimpleNamespace(district_code="MH-01", district_name="Mumbai City")
     session = _FakeSession([[(ticket, event)], []])
@@ -85,6 +85,7 @@ def test_dm_pipelines_reads_database_with_district_scoping(monkeypatch):
     assert len(result) == 1
     assert result[0]["id"] == str(ticket_id)
     assert result[0]["source_status"] == "live"
+    assert result[0]["sample"] is True
     assert "canonical_events.district_code" in str(session.statements[0])
     with pytest.raises(HTTPException) as error:
         asyncio.run(hermes_router.list_dm_pipelines(Response(), "MH-02", user))
