@@ -9,7 +9,7 @@ SHEETS = [
         "purpose": "From public sources to an officer's screen. Everything runs on one server, Mahaconnect.",
         "columns": [
             ("Sources", [
-                ("news", "News feeds", ["PIB Mumbai, Hindustan Times, ABP Majha, eSakal"], "live"),
+                ("news", "News feeds", ["One government feed and three news outlets"], "live"),
                 ("maha", "Mahasamvad", ["Official DGIPR releases"], "live"),
                 ("officer", "Officers", ["Questions, reviews, proofs, print clippings"], "live"),
                 ("pub", "Published records", ["Grievances, one hoarding list, offices, YouTube"], "live"),
@@ -125,8 +125,8 @@ SHEETS = [
         "file": "news-collection", "title": "News collection", "state": "live",
         "purpose": "Public news feeds are read every 10 minutes and stored once.",
         "columns": [
-            ("Source", [("pib", "PIB Mumbai", ["Government, Hindi and Marathi"], "live"), ("ht", "Hindustan Times", ["Mumbai, English"], "live"),
-                        ("abp", "ABP Majha", ["Marathi"], "live"), ("sak", "eSakal", ["Marathi"], "live")]),
+            ("Source", [("gov", "Government feed", ["Press releases"], "live"),
+                        ("news", "News outlets", ["Three feeds, Marathi and English"], "live")]),
             ("Processing", [("poll", "poll_rss_feeds_task", ["ingestion/rss_connector.py", "Queue quad_ingestion, every 600 s"], "live"),
                             ("safe", "Safety checks", ["Blocks private addresses. Drops repeats by link and content"], "live"),
                             ("bind", "Matching", ["irf_binding/engine.py", "Queue irf_binding"], "live")]),
@@ -139,7 +139,7 @@ SHEETS = [
             ("Screen", [("tick", "Breaking news ticker", ["BreakingNewsTicker.tsx"], "live"), ("queue", "Live news queue", ["Newspaper tab is real. Other tabs are samples"], "live"),
                         ("cop", "Copilot", ["Hot news questions"], "live")]),
         ],
-        "flow": [("pib", "poll"), ("ht", "poll"), ("abp", "poll"), ("sak", "poll"), ("poll", "safe"), ("safe", "bind"), ("poll", "src"), ("safe", "raw"),
+        "flow": [("gov", "poll"), ("news", "poll"), ("poll", "safe"), ("safe", "bind"), ("poll", "src"), ("safe", "raw"),
                  ("bind", "norm"), ("bind", "can"), ("bind", "link"), ("can", "act"), ("can", "con"), ("act", "tick"), ("act", "queue"), ("con", "cop")],
         "notes": [("Who can see it", ["Unverified news: DG State Admin only.", "Verified news: " + EVERYONE.lower() + ".", "Manual start: DG State Admin."]),
                   ("Limits", ["Four feeds only. No social media or television.", "Old sample events stay in the table, marked as samples, and are left out of these counts."])],

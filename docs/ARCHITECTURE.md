@@ -167,7 +167,7 @@ Public news feeds are read every 10 minutes and stored once.
 
 **Which feeds.** The job uses the first list it finds: feeds passed to the task, then the `RSS_FEEDS_JSON` setting, then rows in
 `source_registry` marked as RSS, then three defaults in code. The live site uses the setting, with four feeds:
-ABP Majha, eSakal, Hindustan Times (Mumbai) and PIB Maharashtra.
+one government feed and three news outlets, in Marathi, Hindi and English.
 Recent pace is 205 to 376 stories a day.
 
 **Steps** (`ingestion/rss_connector.py`)
