@@ -4,7 +4,8 @@ EUREKA is the DGIPR Maha-Command Center. It collects public news and official re
 tags and checks them, and shows them to officers on a dashboard and through the Nirdeshak copilot.
 
 This is the only architecture document. It was checked against the code and the running server on 27 December 2026.
-Row counts and memory figures are from that day and will change. Server addresses, account names and secrets are left out on purpose.
+Sheets 02, 07 and 08 were checked again on 30 December 2026.
+Row counts and memory figures are from 27 December and will change. Server addresses, account names and secrets are left out on purpose.
 
 The drawings come from `docs/architecture/sheets.py`. To change one, edit that file and run
 `python docs/architecture/draw_blueprints.py`.
@@ -100,7 +101,7 @@ on the processor. The disk is a slow spinning disk, so models stay loaded in mem
 **Network.**
 
 - No service port is open to the internet. Services listen on the server's own loopback address. The API also listens on the private Tailscale address.
-- Officers reach the site over HTTPS through Tailscale Serve, which works only for devices in the private network. Public access (Funnel) is off.
+- The website is open to the internet over HTTPS on port 8443, through Tailscale Funnel, since 27 December 2026. The API address on port 443 works only for devices in the private network.
 - Qdrant has no port on the server at all. Only the other containers can reach it.
 - The web app reaches the API inside the Docker network, so the browser never talks to the API directly.
 
@@ -266,15 +267,20 @@ Three parts, one number from 0 to 1 for each district. The formula is fixed in c
 | P3 | Public mood | (net tone + 1) ÷ 2, where net tone = (positive − negative) ÷ all toned stories |
 
 - The window is 24 hours. The job runs every 15 minutes.
-- If any part has no data, no score is saved. The program never fills in a default, because an invented 50% would look like a real result.
-- That is why nothing has been saved since 9 December 2026: there are too few real rumour tickets and verified events.
+- On a day without rumours P1 stays empty and the score is **partial**: `(0.35 × P2 + 0.30 × P3) ÷ 0.65`. It is stored with `score_status: partial`
+  and the name of the missing part. The program never fills in a default, because an invented 50% would look like a real result.
+- If P2 or P3 has no data, no score is saved. The job writes the reason in the log and waits for its next run.
+- A partial and a complete score must not be compared as equals. One unanswered rumour turns a partial score into a complete one with P1 = 0.
+- A ticket counts from the moment it opens, so P1 is low until an officer answers it.
+- Sample tickets (`origin = demo`), imported releases and fact-check articles never count.
+- The job saved nothing from 9 December 2026, because every rumour ticket was sample data from 8 December. Partial scores start when this version is released.
 - The copilot shows the parts as points out of 35, 35 and 30.
 
 **Careful with the column names.** `pillar_score_snapshots` kept old names that no longer match what they hold:
 
 | Column | What it really holds |
 |---|---|
-| `volume_score` | P1, rumour speed |
+| `volume_score` | P1, rumour speed. Empty in a partial score |
 | `sentiment_score` | P2, checked information. **Not** the tone |
 | `crisis_sla_score` | P3, public mood |
 | `tat_score` | always 0 |
@@ -297,9 +303,23 @@ Finds sudden bad news and rumours that are close to their 90-minute limit.
 - The rules run every 5 minutes and only read. They never touch the large `media_events` table.
 - Rumour tickets go from `OPEN` to `IN_PROGRESS`, then to `REFUTED` or `DISMISSED`. Each step is written to `human_review_actions`.
 - Hermes (`hermes/`) can draft a reply for a district collector. It may draft, translate and copy to the graph. It may not sign off: a person must do that.
-- The 327 tickets in the database are sample data, so today's alerts are examples.
+- The 327 tickets from 8 December are sample data: 14 claims, all created within 20 seconds by a seed script. They are marked `origin = demo`.
+  Scores and alerts leave them out. Copilot rumour answers and the crisis pages still show them.
 
-Code: `alerts/rules_engine.py`, `hermes/dm_pipeline_manager.py`.
+**Where real rumours come from** (`ingestion/fact_checks.py`). Eight public feeds of Fact Crescendo, Vishvas News, BOOM and Alt News, in Marathi, Hindi and English.
+The job is off until `FACT_CHECK_POLL_INTERVAL_SECONDS` is set.
+
+1. Keep articles up to 48 hours old that check a claim and name Maharashtra or one of its places in the headline.
+2. One district in the headline: open a ticket. The 90 minutes start when the program finds the claim, and only an officer stops them.
+3. No single district: store the claim as disputed for the verification desk, without a ticket.
+4. The same claim from a second site becomes another source, not another ticket.
+
+**This is a small stream.** Over the 60 days before 30 December 2026 the articles still in these feeds gave one ticket and three claims for review.
+The four news feeds held at most two rumour headlines among 2,523 in two weeks. A steady rumour score needs officers or citizens to report rumours directly.
+
+Factly refuses programs and PIB Fact Check has no feed, so neither is read. Newschecker turns away AI crawlers and is left out as well.
+
+Code: `alerts/rules_engine.py`, `ingestion/fact_checks.py`, `hermes/dm_pipeline_manager.py`.
 
 ### 09 Nirdeshak copilot
 
@@ -737,7 +757,7 @@ erDiagram
 | `canonical_events` | `title`, `summary`, `primary_language`, `district_code`, `district_name`, `department_code`, `department_name`, `status`, `verification_status`, `sentiment_label`, `sentiment_score`, `first_detected_at`, `last_updated_at` |
 | `event_source_links` | `canonical_event_id -> canonical_events.id`, `normalized_record_id -> normalized_records.id`, `similarity_score`, `bound_by`, `bound_at` |
 | `binding_decisions` | `normalized_record_id -> normalized_records.id`, `canonical_event_id -> canonical_events.id`, `similarity_score`, `decision_type`, `logic_primitive`, `reasoning`, `decided_at` |
-| `fact_check_tickets` | `canonical_event_id -> canonical_events.id`, `claim_text`, `is_rumor`, `event_timestamp`, `refuted_at`, `refuted_within_sla_90m`, `status`, `assigned_to`, `resolution_notes` |
+| `fact_check_tickets` | `canonical_event_id -> canonical_events.id`, `claim_text`, `is_rumor`, `event_timestamp`, `refuted_at`, `refuted_within_sla_90m`, `status`, `assigned_to`, `resolution_notes`, `origin` |
 | `pillar_score_snapshots` | `window_start`, `window_end`, `district_id`, `district_name`, `volume_score`, `tat_score`, `sentiment_score`, `crisis_sla_score`, `total_composite_score`, `calculation_metadata`, `created_at` |
 | `human_review_actions` | `entity_type`, `entity_id`, `reviewer_id`, `role`, `previous_state`, `new_state`, `action_taken`, `comments`, `created_at` |
 | `verification_officers` | `username*`, `granted_by`, `granted_at`, `revoked_by`, `revoked_at` |
@@ -819,6 +839,7 @@ two workers never take the same one. It then merges them into Neo4j, so sending 
 | Send outbox events to the graph | 5 seconds | `outbox` | `tasks/outbox_tasks.py` |
 | Check alert rules | 5 minutes | `processor` | `alerts/rules_engine.py` |
 | Read news feeds | 10 minutes | `quad_ingestion` | `ingestion/rss_connector.py` |
+| Read fact-check feeds, off by default | 15 minutes | `quad_ingestion` | `ingestion/fact_checks.py` |
 | Find stories that were missed | 10 minutes | `irf_binding` | `irf_binding/binding_tasks.py` |
 | Calculate scores | 15 minutes | `processor` | `scoring/scoring_tasks.py` |
 | Refresh the search index | 15 minutes | `ml_inference` | `copilot/evidence_index.py` |
@@ -958,6 +979,7 @@ Settings are read from the server's `.env` file, which is never in Git. Definiti
 | `ENVIRONMENT` | development | `production` turns on the strict checks |
 | `RSS_POLL_INTERVAL_SECONDS` | 600 | How often feeds are read |
 | `MAHASAMVAD_POLL_INTERVAL_SECONDS` | 0, and 86400 on the live site | How often releases are read. 0 turns it off |
+| `FACT_CHECK_POLL_INTERVAL_SECONDS` | 0, and 900 when switched on | How often fact-check feeds are read. 0 turns it off |
 | `OUTBOX_BATCH_SIZE`, `OUTBOX_MAX_RETRIES` | 100, 5 | Sending to the graph |
 | `EVIDENCE_INDEX_INTERVAL_SECONDS` | 900 | Refresh of the search index |
 | `ML_CONFIDENCE_THRESHOLD` | 0.55 | Below this, tone goes to human review |
@@ -1021,7 +1043,7 @@ uv run python backend/evals/run_live_questionnaire_eval.py --testclient --json-o
 | Access is checked in the API, in each search and again on the answer | A mistake in one layer does not show another district's data | Some repeated work |
 | Keyword rules run first, then the trained question sorter | Known wording stays predictable. New wording still finds the right tool | Rules need care in three languages |
 | The copilot answers from records or says it does not know | Officers can check every answer | Some questions get no answer |
-| A missing score part gives no score | An invented value would look real | Empty score panels until data exists |
+| Without rumours the score is partial and says so. Without evidence or tone there is no score | An invented value would look real | Partial and complete scores cannot be compared directly |
 | Everything runs on one server | Simple and cheap to run | If it fails, the site is down until it is restored |
 
 ### Where the code is
@@ -1048,7 +1070,10 @@ uv run python backend/evals/run_live_questionnaire_eval.py --testclient --json-o
 
 **Data**
 
-- District scores have not been updated since 9 December 2026, because there are too few real tickets and verified events.
+- Scores have not been updated since 9 December 2026. The version with partial scores is not released yet.
+- There are almost no real rumour tickets. Fact-check feeds give about one in two months (sheet 08). A reporting form or a WhatsApp line is needed.
+- The scheduled job scores the whole state only. No job saves a score for each district.
+- Copilot rumour answers and the crisis pages still show the 39 open sample tickets.
 - The forecast has no valid history to learn from, so it stays off.
 - Social media posts, other TV channels, officer names and hoardings outside Mira Bhayandar have no data source. They are labelled Sample.
 - District grievance figures are from June 2025. The state portal does not allow programs to read newer district figures.
@@ -1063,7 +1088,7 @@ uv run python backend/evals/run_live_questionnaire_eval.py --testclient --json-o
 
 **Technical**
 
-- The website is open through a temporary demonstration link. The API stays on the private Tailscale network. A permanent public address is not decided.
+- The website is open to the internet through Tailscale Funnel. The API stays on the private Tailscale network. A permanent public address is not decided.
 - There is one server and no standby.
 - The forecast route has the two faults described on sheet 12. It must be repaired before it is used.
 - Some score columns have misleading names (sheet 07).

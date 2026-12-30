@@ -158,7 +158,7 @@ def draw_sheet(index, sheet):
         f'<rect x="{x}" y="964" width="{len(label) * 12 + 30}" height="34" fill="none" stroke="{color}" stroke-width="2.4"/>',
         text(x + 15, 987, label, 18, color, "bold", spacing=1.5),
         text(x, 1034, "SHEET", 11, FAINT), text(x, 1068, f"{index:02d} / {len(SHEETS):02d}", 24, weight="bold"),
-        text(WIDTH - 206, 1034, "CHECKED", 11, FAINT), text(WIDTH - 206, 1064, AS_OF, 17, weight="bold"),
+        text(WIDTH - 206, 1034, "CHECKED", 11, FAINT), text(WIDTH - 206, 1064, sheet.get("as_of", AS_OF), 17, weight="bold"),
         "</svg>",
     ]
     return "\n".join(out) + "\n"

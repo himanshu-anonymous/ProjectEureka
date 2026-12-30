@@ -39,6 +39,8 @@ from eureka.core.reference_data import (
 )
 from eureka.models.enums import VerificationStatus
 from eureka.models.orm import (
+    DEMO_ORIGIN,
+    FACT_CHECK_BINDING,
     MAHASAMVAD_BINDING,
     CanonicalEvent,
     EventSourceLink,
@@ -575,8 +577,9 @@ class CompositeScoringEngine:
     ) -> PillarScoreSnapshot:
         """Query PostgreSQL window metrics and persist a validated three-pillar PillarScoreSnapshot.
 
+        Without rumour tickets the score is partial: P1 stays empty and P2 and P3 keep their own weights.
         Raises DataValidationError if session is invalid, dialect is unauthorized SQLite,
-        district_code violates the 36-district baseline, or any pillar has missing metrics.
+        district_code violates the 36-district baseline, or P2 or P3 has missing metrics.
         """
         if session is None:
             raise DataValidationError("Active database session is required for window scoring.")
@@ -598,10 +601,12 @@ class CompositeScoringEngine:
         rumor_tot_stmt = select(func.count(FactCheckTicket.id)).where(
             FactCheckTicket.event_timestamp >= window_start,
             FactCheckTicket.is_rumor.is_(True),
+            FactCheckTicket.origin.is_distinct_from(DEMO_ORIGIN),
         )
         rumor_ref_stmt = select(func.count(FactCheckTicket.id)).where(
             FactCheckTicket.event_timestamp >= window_start,
             FactCheckTicket.is_rumor.is_(True),
+            FactCheckTicket.origin.is_distinct_from(DEMO_ORIGIN),
             FactCheckTicket.refuted_within_sla_90m.is_(True),
         )
         if validated_code:
@@ -614,12 +619,12 @@ class CompositeScoringEngine:
 
         total_rumors = session.execute(rumor_tot_stmt).scalar()
         refuted_90m = session.execute(rumor_ref_stmt).scalar()
-        p1 = cls.calculate_response_velocity_sla(refuted_90m, total_rumors)
+        p1 = cls.calculate_response_velocity_sla(refuted_90m, total_rumors) if total_rumors else None
 
-        # Imported releases are search evidence, not observations of officer performance.
-        is_release = select(EventSourceLink.id).where(
+        # Imported releases and fact-check articles are not observations of officer performance.
+        is_imported = select(EventSourceLink.id).where(
             EventSourceLink.canonical_event_id == CanonicalEvent.id,
-            EventSourceLink.bound_by == MAHASAMVAD_BINDING,
+            EventSourceLink.bound_by.in_((MAHASAMVAD_BINDING, FACT_CHECK_BINDING)),
         ).exists()
         sentiment = func.lower(CanonicalEvent.sentiment_label)
         counts = select(
@@ -628,7 +633,7 @@ class CompositeScoringEngine:
             func.count().filter(sentiment == "positive"),
             func.count().filter(sentiment == "negative"),
             func.count(CanonicalEvent.sentiment_label),
-        ).where(CanonicalEvent.last_updated_at >= window_start, ~is_release)
+        ).where(CanonicalEvent.last_updated_at >= window_start, ~is_imported)
         if validated_code:
             counts = counts.where(CanonicalEvent.district_code == validated_code)
 
@@ -636,26 +641,35 @@ class CompositeScoringEngine:
         p2 = cls.calculate_evidence_grounding(verified_events, total_events)
         p3, nsi = cls.calculate_sentiment_risk(pos_count, neg_count, tot_classified)
 
-        composite = cls.compute_composite_score(
-            p1, p2, p3, district_code=validated_code
-        )
+        if p1 is None:
+            total = round(
+                (WEIGHT_P2_EVIDENCE_GROUNDING * p2 + WEIGHT_P3_PUBLIC_SENTIMENT_RISK * p3)
+                / (WEIGHT_P2_EVIDENCE_GROUNDING + WEIGHT_P3_PUBLIC_SENTIMENT_RISK),
+                6,
+            )
+            formula = "S = (0.35*P2 + 0.30*P3) / 0.65"
+        else:
+            total = cls.compute_composite_score(p1, p2, p3, district_code=validated_code).total_composite_score
+            formula = "S = 0.35*P1 + 0.35*P2 + 0.30*P3"
 
         # Persist into PillarScoreSnapshot schema (tat_score legacy column zeroed)
         snapshot = PillarScoreSnapshot(
             id=uuid.uuid4(),
             window_start=window_start,
             window_end=now,
-            volume_score=composite.p1_response_velocity_sla,
+            volume_score=p1,
             tat_score=0.0,
-            sentiment_score=composite.p2_evidence_grounding,
-            crisis_sla_score=composite.p3_sentiment_risk,
-            total_composite_score=composite.total_composite_score,
+            sentiment_score=p2,
+            crisis_sla_score=p3,
+            total_composite_score=total,
             calculation_metadata={
-                "formula": "S = 0.35*P1 + 0.35*P2 + 0.30*P3",
+                "formula": formula,
+                "score_status": "partial" if p1 is None else "complete",
+                "missing_pillars": ["p1_response_velocity_sla"] if p1 is None else [],
                 "district_code": validated_code,
-                "p1_response_velocity_sla": composite.p1_response_velocity_sla,
-                "p2_evidence_grounding_provenance": composite.p2_evidence_grounding,
-                "p3_public_sentiment_risk": composite.p3_sentiment_risk,
+                "p1_response_velocity_sla": p1,
+                "p2_evidence_grounding_provenance": p2,
+                "p3_public_sentiment_risk": p3,
                 "total_rumors": total_rumors,
                 "refuted_within_90m": refuted_90m,
                 "total_events": total_events,
@@ -670,11 +684,11 @@ class CompositeScoringEngine:
         session.commit()
 
         logger.info(
-            "Computed Three-Pillar Composite Snapshot %s: %.4f (P1: %.4f, P2: %.4f, P3: %.4f)",
+            "Computed Three-Pillar Composite Snapshot %s: %.4f (P1: %s, P2: %.4f, P3: %.4f)",
             snapshot.id,
-            composite.total_composite_score,
-            composite.p1_response_velocity_sla,
-            composite.p2_evidence_grounding,
-            composite.p3_sentiment_risk,
+            total,
+            "no data" if p1 is None else f"{p1:.4f}",
+            p2,
+            p3,
         )
         return snapshot

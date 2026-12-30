@@ -159,6 +159,8 @@ class CanonicalEvent(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
 
 MAHASAMVAD_BINDING = "source-approved:mahasamvad"
+FACT_CHECK_BINDING = "fact-check-feed"
+DEMO_ORIGIN = "demo"
 
 
 class EventSourceLink(Base, UUIDPrimaryKeyMixin):
@@ -227,6 +229,7 @@ class FactCheckTicket(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     )
     assigned_to: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     resolution_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    origin: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)  # "demo" rows never reach scores or alerts
 
     # Relationships
     canonical_event: Mapped["CanonicalEvent"] = relationship("CanonicalEvent", back_populates="fact_check_tickets")
@@ -241,7 +244,7 @@ class PillarScoreSnapshot(Base, UUIDPrimaryKeyMixin):
     window_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     district_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
     district_name: Mapped[Optional[str]] = mapped_column(String(100), nullable=True, index=True)
-    volume_score: Mapped[float] = mapped_column(Float, nullable=False)         # 0-25
+    volume_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)  # empty when no rumours were open to answer
     tat_score: Mapped[float] = mapped_column(Float, nullable=False)            # 0-25
     sentiment_score: Mapped[float] = mapped_column(Float, nullable=False)      # 0-25
     crisis_sla_score: Mapped[float] = mapped_column(Float, nullable=False)     # 0-25

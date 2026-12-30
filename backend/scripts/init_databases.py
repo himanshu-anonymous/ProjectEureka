@@ -333,6 +333,7 @@ def init_relational_database(engine):
                         event_timestamp=now - timedelta(minutes=40),
                         status=FactCheckTicketStatus.OPEN,
                         assigned_to=f"Collector Desk {item['district_name']}",
+                        origin="demo",
                         resolution_notes="Awaiting Collector authorization on staged rebuttal draft.",
                     )
                     session.add(ticket)
