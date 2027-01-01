@@ -170,6 +170,8 @@ Public news feeds are read every 10 minutes and stored once.
 one government feed and three news outlets, in Marathi, Hindi and English.
 Recent pace is 205 to 376 stories a day.
 
+**If a read fails.** A dropped connection, or a web page sent in place of the feed, is tried again after 2 and then 8 seconds.
+
 **Steps** (`ingestion/rss_connector.py`)
 
 1. Check that the address is a public one. The check is repeated on every redirect, so a feed cannot point the server at its own network.
@@ -1014,6 +1016,7 @@ Settings are read from the server's `.env` file, which is never in Git. Definiti
 | `ENVIRONMENT` | development | `production` turns on the strict checks |
 | `RSS_POLL_INTERVAL_SECONDS` | 600 | How often feeds are read |
 | `MAHASAMVAD_POLL_INTERVAL_SECONDS` | 0, and 86400 on the live site | How often releases are read. 0 turns it off |
+| `GOOGLE_STUDIO_API_KEY`, `GOOGLE_STUDIO_FALLBACK_API_KEYS` | none | Main translation key, and comma-separated keys tried when it is refused. Set only on `celery_worker`. Empty means stored stories are not translated |
 | `FACT_CHECK_POLL_INTERVAL_SECONDS` | 0, and 900 when switched on | How often fact-check feeds are read. 0 turns it off |
 | `DEMO_ACCOUNTS` | the demonstration account | Usernames whose rumour reports are samples |
 | `OUTBOX_BATCH_SIZE`, `OUTBOX_MAX_RETRIES` | 100, 5 | Sending to the graph |

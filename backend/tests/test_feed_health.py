@@ -127,3 +127,40 @@ def test_state_admins_see_the_feeds_without_addresses_or_error_text(db, monkeypa
 
     monkeypatch.setattr(get_settings(), "RSS_FEEDS_JSON", "[not json")
     assert ask(UserRole.DG_STATE_ADMIN).json()["feeds"] is None
+
+
+PAGE = "<!DOCTYPE html><html><body>Busy</body></html>"
+
+
+@pytest.mark.parametrize("replies, expected", [
+    ([PAGE, XML], XML),
+    ([httpx.ConnectError("tls"), PAGE, XML], XML),
+    ([PAGE, PAGE, PAGE], PAGE),
+])
+def test_a_brief_fault_is_tried_again(monkeypatch, replies, expected):
+    waits, left = [], list(replies)
+
+    def once(url, timeout):
+        reply = left.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(rss_connector, "_fetch_rss_once", once)
+    monkeypatch.setattr(rss_connector.time, "sleep", waits.append)
+    assert rss_connector.fetch_rss_xml("https://feeds.example/x") == expected
+    assert left == [] and waits == [2, 8][: len(replies) - 1]
+
+
+@pytest.mark.parametrize("fault", [httpx.ReadTimeout("slow"), ValueError("private address")])
+def test_a_timeout_or_a_blocked_address_is_not_tried_again(monkeypatch, fault):
+    calls = []
+
+    def once(url, timeout):
+        calls.append(url)
+        raise fault
+
+    monkeypatch.setattr(rss_connector, "_fetch_rss_once", once)
+    with pytest.raises(type(fault)):
+        rss_connector.fetch_rss_xml("https://feeds.example/x")
+    assert len(calls) == 1

@@ -2,6 +2,8 @@
 
 import json
 from unittest.mock import MagicMock, patch
+
+import httpx
 import pytest
 
 from eureka.llm.multilingual_translator import (
@@ -81,3 +83,62 @@ def test_translate_mocked_gemini_error_resilient_fallback():
             assert res["detected_language"] == "en"
             assert res["extracted_district_code"] == "MH-04"
             assert "Thane" in res["english_translation"]
+
+
+PUNE = "पुणे जिल्ह्यात मुसळधार पाऊस"
+
+
+@pytest.fixture
+def ask(monkeypatch):
+    """Translate PUNE against scripted replies and return the result with the keys that were used."""
+    monkeypatch.setenv("GOOGLE_STUDIO_API_KEY", "main")
+    monkeypatch.setenv("GOOGLE_STUDIO_FALLBACK_API_KEYS", "second, third")
+
+    def run(*replies):
+        used, left = [], list(replies)
+
+        def handler(request):
+            used.append(request.headers["X-goog-api-key"])
+            reply = left.pop(0)
+            if isinstance(reply, Exception):
+                raise reply
+            answer = json.dumps({"english_text": "Heavy rain in Pune", "extracted_district_code": "MH-14"})
+            return httpx.Response(reply, json={"candidates": [{"content": {"parts": [{"text": answer}]}}]})
+
+        client = httpx.Client(transport=httpx.MockTransport(handler))
+        monkeypatch.setattr("eureka.llm.multilingual_translator.httpx.Client", lambda **kwargs: client)
+        return translate_and_normalize_indic(PUNE), used
+
+    return run
+
+
+def test_a_refused_key_hands_over_to_the_next_one(ask):
+    result, used = ask(429, 403, 200)
+    assert used == ["main", "second", "third"]
+    assert result["english_translation"] == "Heavy rain in Pune"
+
+
+def test_a_working_main_key_leaves_the_others_unused(ask):
+    assert ask(200)[1] == ["main"]
+
+
+def test_a_timeout_is_not_repeated_for_every_key(ask):
+    result, used = ask(httpx.ReadTimeout("slow"))
+    assert used == ["main"]
+    assert result == _fallback_translation(PUNE)
+
+
+def test_all_keys_refused_uses_the_fallback(ask):
+    result, used = ask(429, 429, 429)
+    assert len(used) == 3 and result == _fallback_translation(PUNE)
+
+
+def test_the_district_comes_from_the_text_and_not_from_the_model(ask):
+    assert ask(200)[0]["extracted_district_code"] == "MH-07"
+
+
+@pytest.mark.asyncio
+async def test_the_async_version_gives_the_same_answer(monkeypatch):
+    monkeypatch.delenv("GOOGLE_STUDIO_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_STUDIO_FALLBACK_API_KEYS", raising=False)
+    assert await translate_and_normalize_indic_async(PUNE) == _fallback_translation(PUNE)
