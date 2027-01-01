@@ -1,0 +1,250 @@
+# Production overlay for backend/docker-compose.yml (EUREKA).
+# Use the core, app, worker and newspaper-gpu profiles.
+x-newspaper-db: &newspaper-db
+  ENVIRONMENT: production
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set the production API signing secret}
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: ${POSTGRES_DB:-eureka_master}
+  POSTGRES_USER: ${POSTGRES_USER:-eureka_user}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set the project PostgreSQL password}
+  REDIS_URL: redis://:${REDIS_PASSWORD:?Set the project Redis password}@redis:6379/0
+  CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:?Set the project Redis password}@redis:6379/0
+  CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:?Set the project Redis password}@redis:6379/1
+
+x-newspaper-flags: &newspaper-flags
+  NEWSPAPER_PIPELINE_ENABLED: "true"
+  NEWSPAPER_STORAGE_ROOT: /var/eureka/newspaper_assets
+  NEWSPAPER_CONTROL_QUEUE_ENABLED: "true"
+  NEWSPAPER_PDF_RENDER_ENABLED: "true"
+  NEWSPAPER_ADAPTIVE_RESOURCES_ENABLED: ${NEWSPAPER_ADAPTIVE_RESOURCES_ENABLED:-true}
+  NEWSPAPER_ADAPTIVE_MAX_TILE_BATCH: ${NEWSPAPER_ADAPTIVE_MAX_TILE_BATCH:-2}
+  NEWSPAPER_ADAPTIVE_MAX_RECOGNITION_BATCH: ${NEWSPAPER_ADAPTIVE_MAX_RECOGNITION_BATCH:-4}
+  NEWSPAPER_ADAPTIVE_GPU_MAX_TEMP_C: ${NEWSPAPER_ADAPTIVE_GPU_MAX_TEMP_C:-82}
+  NEWSPAPER_ADAPTIVE_RECHECK_SECONDS: ${NEWSPAPER_ADAPTIVE_RECHECK_SECONDS:-30}
+  NEWSPAPER_RENDER_PREFETCH_PAGES: ${NEWSPAPER_RENDER_PREFETCH_PAGES:-0}
+  NEWSPAPER_RENDER_CONCURRENCY: ${NEWSPAPER_RENDER_CONCURRENCY:-1}
+  NEWSPAPER_RECONSTRUCTION_BACKLOG: ${NEWSPAPER_RECONSTRUCTION_BACKLOG:-0}
+  NEWSPAPER_RECONSTRUCTION_CONCURRENCY: ${NEWSPAPER_RECONSTRUCTION_CONCURRENCY:-1}
+  NEWSPAPER_REQUIRE_RENDERED_IMAGE: "true"
+  NEWSPAPER_PDF_TEXT_EXTRACTION_ENABLED: "true"
+  NEWSPAPER_OCR_EXTERNAL_ENABLED: "false"
+  NEWSPAPER_SFTP_ENABLED: ${NEWSPAPER_SFTP_ENABLED:-false}
+  NEWSPAPER_SFTP_POLL_INTERVAL_SECONDS: ${NEWSPAPER_SFTP_POLL_INTERVAL_SECONDS:-60}
+
+services:
+  # Internal services remain reachable on the Compose network. Host access is
+  # confined to local administration and the HTTPS ingress on the GPU server.
+  postgres:
+    ports: !override
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+
+  redis:
+    ports: !override
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+
+  neo4j:
+    ports: !override
+      - "127.0.0.1:${NEO4J_HTTP_PORT:-7474}:7474"
+      - "127.0.0.1:${NEO4J_BOLT_PORT:-7687}:7687"
+
+  newspaper_migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      <<: *newspaper-db
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [eureka_net]
+    profiles: [newspaper-gpu]
+    restart: "no"
+    healthcheck:
+      disable: true
+
+  newspaper_resource_probe:
+    build:
+      context: .
+      dockerfile: Dockerfile.newspaper-worker
+    entrypoint: ["python", "-m", "eureka.newspaper.hardware_resources"]
+    command: ["--write"]
+    network_mode: none
+    restart: "no"
+    environment:
+      <<: *newspaper-flags
+      NVIDIA_DRIVER_CAPABILITIES: utility,compute
+    volumes:
+      - eureka_newspaper_assets:/var/eureka/newspaper_assets
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    profiles: [newspaper-gpu]
+    healthcheck:
+      disable: true
+
+  api:
+    ports: !override
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    command: ["uvicorn", "eureka.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: [*newspaper-db, *newspaper-flags]
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:?Set the project Neo4j password}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+    volumes:
+      - eureka_newspaper_assets:/var/eureka/newspaper_assets
+    depends_on:
+      newspaper_migrate:
+        condition: service_completed_successfully
+
+  celery_beat:
+    environment:
+      <<: [*newspaper-db, *newspaper-flags]
+      NEWSPAPER_WORKER_ROLE: beat
+    depends_on:
+      newspaper_migrate:
+        condition: service_completed_successfully
+      newspaper_resource_probe:
+        condition: service_completed_successfully
+    volumes:
+      - newspaper_beat_state:/var/lib/eureka-beat
+      - eureka_newspaper_assets:/var/eureka/newspaper_assets
+    entrypoint: ["python", "-m", "eureka.newspaper.production_worker"]
+    command: ["beat"]
+    healthcheck:
+      disable: true
+
+  newspaper_control:
+    build:
+      context: .
+      dockerfile: Dockerfile.newspaper-worker
+    restart: unless-stopped
+    entrypoint: ["python", "-m", "eureka.newspaper.production_worker"]
+    command: ["control"]
+    environment:
+      <<: [*newspaper-db, *newspaper-flags]
+      NEWSPAPER_WORKER_ROLE: control
+      NEWSPAPER_OUTBOX_MAX_IN_FLIGHT: "1"
+      NEWSPAPER_SFTP_HOST: ${NEWSPAPER_SFTP_HOST:-}
+      NEWSPAPER_SFTP_PORT: ${NEWSPAPER_SFTP_PORT:-22}
+      NEWSPAPER_SFTP_USERNAME: ${NEWSPAPER_SFTP_USERNAME:-}
+      NEWSPAPER_SFTP_REMOTE_DIR: ${NEWSPAPER_SFTP_REMOTE_DIR:-/outbound}
+      NEWSPAPER_SFTP_KNOWN_HOSTS_PATH: /run/newspaper-sftp/known_hosts
+      NEWSPAPER_SFTP_PRIVATE_KEY_PATH: /run/newspaper-sftp/id_ed25519
+      NEWSPAPER_SFTP_HOST_KEY_FINGERPRINT: ${NEWSPAPER_SFTP_HOST_KEY_FINGERPRINT:-}
+      NEWSPAPER_SFTP_MAX_FILES_PER_POLL: ${NEWSPAPER_SFTP_MAX_FILES_PER_POLL:-10}
+    volumes:
+      - eureka_newspaper_assets:/var/eureka/newspaper_assets
+      - type: bind
+        source: ${NEWSPAPER_SFTP_SECRET_DIR:?Set an existing private SFTP credentials directory}
+        target: /run/newspaper-sftp
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      newspaper_migrate:
+        condition: service_completed_successfully
+      newspaper_resource_probe:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    networks: [eureka_net]
+    profiles: [newspaper-gpu]
+
+  newspaper_render:
+    build:
+      context: .
+      dockerfile: Dockerfile.newspaper-worker
+    restart: unless-stopped
+    entrypoint: ["python", "-m", "eureka.newspaper.production_worker"]
+    command: ["render"]
+    environment:
+      <<: [*newspaper-db, *newspaper-flags]
+      NEWSPAPER_WORKER_ROLE: render
+      NEWSPAPER_SFTP_ENABLED: "false"
+    volumes:
+      - eureka_newspaper_assets:/var/eureka/newspaper_assets
+    depends_on:
+      newspaper_migrate:
+        condition: service_completed_successfully
+      newspaper_resource_probe:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    networks: [eureka_net]
+    profiles: [newspaper-gpu, newspaper-optimized]
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/eureka-newspaper-stage-idle || celery -A eureka.core.celery_app.celery_app inspect ping -d celery@$(hostname) --timeout=5 | grep -q pong"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  newspaper_reconstruct:
+    build:
+      context: .
+      dockerfile: Dockerfile.newspaper-worker
+    restart: unless-stopped
+    entrypoint: ["python", "-m", "eureka.newspaper.production_worker"]
+    command: ["reconstruct"]
+    environment:
+      <<: [*newspaper-db, *newspaper-flags]
+      NEWSPAPER_WORKER_ROLE: reconstruct
+      NEWSPAPER_SFTP_ENABLED: "false"
+    volumes:
+      - eureka_newspaper_assets:/var/eureka/newspaper_assets
+    depends_on:
+      newspaper_migrate:
+        condition: service_completed_successfully
+      newspaper_resource_probe:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    networks: [eureka_net]
+    profiles: [newspaper-gpu, newspaper-optimized]
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/eureka-newspaper-stage-idle || celery -A eureka.core.celery_app.celery_app inspect ping -d celery@$(hostname) --timeout=5 | grep -q pong"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  newspaper_gpu_worker:
+    entrypoint: ["python", "-m", "eureka.newspaper.production_worker"]
+    command: ["gpu"]
+    environment:
+      <<: [*newspaper-db, *newspaper-flags]
+      NEWSPAPER_WORKER_ROLE: gpu
+      NEWSPAPER_OCR_ENGINE: paddleocr_gpu
+      NEWSPAPER_PADDLE_DEVICE: gpu:0
+      NEWSPAPER_PADDLE_LANG: mr
+      NEWSPAPER_PADDLE_TILE_BATCH_SIZE: ${NEWSPAPER_PADDLE_TILE_BATCH_SIZE:-1}
+      NEWSPAPER_PADDLE_RECOGNITION_BATCH_SIZE: ${NEWSPAPER_PADDLE_RECOGNITION_BATCH_SIZE:-0}
+      NEWSPAPER_PADDLE_MAX_CANDIDATES: "10000"
+      NEWSPAPER_PADDLE_TILING_ENABLED: "true"
+      NEWSPAPER_RENDER_DPI: "300"
+      NEWSPAPER_SFTP_ENABLED: "false"
+    volumes:
+      - eureka_newspaper_assets:/var/eureka/newspaper_assets
+      - newspaper_model_cache:/home/appuser/.paddlex
+      - newspaper_download_cache:/home/appuser/.cache
+    depends_on:
+      newspaper_migrate:
+        condition: service_completed_successfully
+      newspaper_resource_probe:
+        condition: service_completed_successfully
+
+  # This overlay reserves the OCR queue for the GPU service, even if a
+  # developer accidentally includes the base CPU worker's profile.
+  newspaper_worker:
+    scale: 0
+
+volumes:
+  newspaper_model_cache:
+  newspaper_download_cache:
+  newspaper_beat_state:

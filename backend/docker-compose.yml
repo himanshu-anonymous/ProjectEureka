@@ -106,6 +106,7 @@ services:
       - "${API_PORT:-8000}:8000"
     environment:
       - ENVIRONMENT=production
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-}
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
       - POSTGRES_DB=${POSTGRES_DB:-eureka_master}
@@ -117,7 +118,6 @@ services:
       - REDIS_URL=redis://:${REDIS_PASSWORD:-eureka_redis_secret}@redis:6379/0
       - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD:-eureka_redis_secret}@redis:6379/0
       - CELERY_RESULT_BACKEND=redis://:${REDIS_PASSWORD:-eureka_redis_secret}@redis:6379/1
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-dgipr_maha_command_center_secret_2026_key}
       - TRITON_SERVER_URL=tritonserver:8001
     depends_on:
       postgres:
@@ -140,10 +140,17 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: eureka_celery_worker
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A eureka.core.celery_app.celery_app inspect ping -d celery@$(hostname) --timeout=5 | grep -q pong"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
     restart: unless-stopped
     command: celery -A eureka.core.celery_app.celery_app worker --loglevel=info -c 4 -Q default,quad_ingestion,irf_binding,processor,outbox
     environment:
       - ENVIRONMENT=production
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-}
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
       - POSTGRES_DB=${POSTGRES_DB:-eureka_master}
@@ -155,7 +162,6 @@ services:
       - REDIS_URL=redis://:${REDIS_PASSWORD:-eureka_redis_secret}@redis:6379/0
       - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD:-eureka_redis_secret}@redis:6379/0
       - CELERY_RESULT_BACKEND=redis://:${REDIS_PASSWORD:-eureka_redis_secret}@redis:6379/1
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-dgipr_maha_command_center_secret_2026_key}
       - TRITON_SERVER_URL=tritonserver:8001
     depends_on:
       postgres:
@@ -183,6 +189,7 @@ services:
     command: celery -A eureka.core.celery_app.celery_app beat --loglevel=info
     environment:
       - ENVIRONMENT=production
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-}
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
       - POSTGRES_DB=${POSTGRES_DB:-eureka_master}
@@ -214,6 +221,7 @@ services:
     command: celery -A eureka.core.celery_app.celery_app worker --loglevel=info -c 2 -Q processor,ml_inference
     environment:
       - ENVIRONMENT=${ENVIRONMENT:-production}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-}
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
       - POSTGRES_DB=${POSTGRES_DB:-eureka_master}
@@ -255,6 +263,104 @@ services:
       - ml
       - ml_worker
 
+  # Newspaper OCR worker profiles (`--profile newspaper` vs `--profile newspaper-gpu`) are
+  # mutually exclusive consumers of `-Q newspaper_ocr`. NOTE: Compose profiles alone CANNOT
+  # prevent an operator from launching both profiles simultaneously; production orchestration
+  # must run only ONE active worker mode per queue. `NEWSPAPER_WORKER_ROLE` enforces fail-closed
+  # role/engine isolation at container startup, and `ENVIRONMENT=production` rejects `mock` OCR
+  # whenever `NEWSPAPER_PIPELINE_ENABLED=true`.
+  newspaper_worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.newspaper-worker
+    container_name: eureka_newspaper_worker
+    restart: unless-stopped
+    command: celery -A eureka.core.celery_app.celery_app worker --loglevel=info -c 2 --prefetch-multiplier=1 -Q newspaper_ocr
+    environment:
+      - ENVIRONMENT=production
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-}
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=${POSTGRES_DB:-eureka_master}
+      - POSTGRES_USER=${POSTGRES_USER:-eureka_user}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-eureka_secure_2026}
+      - REDIS_URL=redis://:${REDIS_PASSWORD:-eureka_redis_secret}@redis:6379/0
+      - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD:-eureka_redis_secret}@redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://:${REDIS_PASSWORD:-eureka_redis_secret}@redis:6379/1
+      - NEWSPAPER_WORKER_ROLE=non_gpu
+      - NEWSPAPER_PIPELINE_ENABLED=${NEWSPAPER_PIPELINE_ENABLED:-false}
+      - NEWSPAPER_STORAGE_ROOT=/var/eureka/newspaper_assets
+      - NEWSPAPER_OCR_ENGINE=${NEWSPAPER_OCR_ENGINE:-mock}
+      - NEWSPAPER_PDF_RENDER_ENABLED=${NEWSPAPER_PDF_RENDER_ENABLED:-true}
+      - NEWSPAPER_OCR_EXTERNAL_ENABLED=${NEWSPAPER_OCR_EXTERNAL_ENABLED:-false}
+      - NEWSPAPER_SFTP_ENABLED=${NEWSPAPER_SFTP_ENABLED:-false}
+      - NEWSPAPER_PADDLE_MAX_CANDIDATES=${NEWSPAPER_PADDLE_MAX_CANDIDATES:-10000}
+    volumes:
+      - eureka_newspaper_assets:/var/eureka/newspaper_assets
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - eureka_net
+    profiles:
+      - newspaper
+      - full
+
+  # Opt-in Linux CUDA GPU worker (`--profile newspaper-gpu`). Do NOT combine with `--profile full`
+  # or `--profile newspaper` when `NEWSPAPER_PIPELINE_ENABLED=true`; defaults to dormant `mock`
+  # only while `NEWSPAPER_PIPELINE_ENABLED=false` and requires `NEWSPAPER_OCR_ENGINE=paddleocr_gpu`
+  # once enabled.
+  newspaper_gpu_worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.newspaper-gpu-worker
+      args:
+        CUDA_INDEX: ${NEWSPAPER_PADDLE_CUDA_INDEX:-cu126}
+    container_name: eureka_newspaper_gpu_worker
+    restart: unless-stopped
+    command: celery -A eureka.core.celery_app.celery_app worker --loglevel=info -c 1 --prefetch-multiplier=1 -Q newspaper_ocr
+    environment:
+      - ENVIRONMENT=production
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-}
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=${POSTGRES_DB:-eureka_master}
+      - POSTGRES_USER=${POSTGRES_USER:-eureka_user}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-eureka_secure_2026}
+      - REDIS_URL=redis://:${REDIS_PASSWORD:-eureka_redis_secret}@redis:6379/0
+      - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD:-eureka_redis_secret}@redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://:${REDIS_PASSWORD:-eureka_redis_secret}@redis:6379/1
+      - NEWSPAPER_WORKER_ROLE=gpu
+      - NEWSPAPER_PIPELINE_ENABLED=${NEWSPAPER_PIPELINE_ENABLED:-false}
+      - NEWSPAPER_STORAGE_ROOT=/var/eureka/newspaper_assets
+      - NEWSPAPER_OCR_ENGINE=${NEWSPAPER_OCR_ENGINE:-mock}
+      - NEWSPAPER_PDF_RENDER_ENABLED=${NEWSPAPER_PDF_RENDER_ENABLED:-true}
+      - NEWSPAPER_OCR_EXTERNAL_ENABLED=${NEWSPAPER_OCR_EXTERNAL_ENABLED:-false}
+      - NEWSPAPER_SFTP_ENABLED=${NEWSPAPER_SFTP_ENABLED:-false}
+      - NEWSPAPER_PADDLE_DEVICE=${NEWSPAPER_PADDLE_DEVICE:-gpu:0}
+      - NEWSPAPER_PADDLE_LANG=${NEWSPAPER_PADDLE_LANG:-mr}
+      - NEWSPAPER_PADDLE_MAX_CANDIDATES=${NEWSPAPER_PADDLE_MAX_CANDIDATES:-10000}
+    volumes:
+      - eureka_newspaper_assets:/var/eureka/newspaper_assets
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - eureka_net
+    profiles:
+      - newspaper-gpu
+
   qdrant:
     image: qdrant/qdrant:v1.13.2
     container_name: eureka_qdrant
@@ -281,6 +387,7 @@ volumes:
   eureka_neo4j_logs:
   eureka_redis_data:
   eureka_qdrant_data:
+  eureka_newspaper_assets:
 
 networks:
   eureka_net:

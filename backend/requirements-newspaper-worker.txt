@@ -1,0 +1,14 @@
+# Isolated optional dependencies for the dedicated Newspaper Worker (`-Q newspaper_ocr`).
+# Deliberately excluded from `backend/requirements.txt` and the main FastAPI API container.
+#
+# Licensing audit (`decision.md` D10 / D11 / Phase 4D):
+# - pypdfium2: BSD-3-Clause / Apache-2.0 (+ permissive bundled PDFium/FreeType/HarfBuzz/ICU notices; zero GPL/AGPL)
+# - pillow: MIT-CMU
+# - google-cloud-documentai: Apache-2.0
+# - paramiko: LGPL-2.1 (lazy-imported only when pull-only SFTP polling is enabled)
+# - PyMuPDF (`pymupdf` / AGPL-3.0) is intentionally excluded.
+
+pypdfium2>=4.30.0,<6.0
+pillow>=10.0.0,<14.0
+google-cloud-documentai>=2.29.0,<4.0
+paramiko>=3.4.0,<5.0

@@ -39,6 +39,12 @@ from eureka.models.orm import (
     SourceRegistry,
     User,
 )
+from eureka.newspaper.models import (
+    NewspaperEdition,
+    NewspaperJobOutbox,
+    NewspaperPage,
+    NewspaperPublication,
+)
 from eureka.models.schemas import (
     CSVImportRequest,
     CanonicalEventRead,
@@ -88,6 +94,10 @@ __all__ = [
     "ReportEntry",
     "EntrySocialMetric",
     "ScoringConfigVersion",
+    "NewspaperPublication",
+    "NewspaperEdition",
+    "NewspaperPage",
+    "NewspaperJobOutbox",
     "TokenData",
     "DevTokenRequest",
     "SourceRegistryCreate",

@@ -4,6 +4,8 @@ import React, { useState, useMemo } from 'react';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { MaterialIcon } from '@/components/shared/MaterialIcon';
 import { PrintClippingIntakeModal } from '@/components/ingestion/PrintClippingIntakeModal';
+import { isNewspaperClientEnabled } from '@/lib/newspaper/config';
+import { NewspaperLiveBrowser } from './newspaper/NewspaperLiveBrowser';
 
 export interface NewspaperArticle {
   id: string;
@@ -582,7 +584,7 @@ const NEWSPAPER_PUBLICATIONS: NewspaperPublication[] = [
   },
 ];
 
-export const NewspaperScreen: React.FC = () => {
+const LegacyNewspaperScreen: React.FC = () => {
   const { language, setToast } = useDashboardStore();
   const [selectedPubId, setSelectedPubId] = useState<string>('loksatta');
   const [currentPageNum, setCurrentPageNum] = useState<number>(1);
@@ -1753,4 +1755,11 @@ export const NewspaperScreen: React.FC = () => {
       />
     </div>
   );
+};
+
+export const NewspaperScreen: React.FC = () => {
+  if (isNewspaperClientEnabled()) {
+    return <NewspaperLiveBrowser />;
+  }
+  return <LegacyNewspaperScreen />;
 };

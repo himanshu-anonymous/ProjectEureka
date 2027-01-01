@@ -17,6 +17,15 @@ from eureka.models.enums import UserRole
 
 settings = get_settings()
 
+production_newspaper = settings.NEWSPAPER_PIPELINE_ENABLED and settings.ENVIRONMENT.strip().lower() in {
+    "production", "prod", "staging",
+}
+if production_newspaper:
+    signing_key = settings.JWT_SECRET_KEY.strip()
+    default_key = type(settings).model_fields["JWT_SECRET_KEY"].default
+    if len(signing_key) < 32 or signing_key == default_key:
+        raise RuntimeError("Newspaper deployment requires a private JWT signing secret of at least 32 characters.")
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -38,10 +47,14 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS middleware for secure command center dashboard access
+# Production Newspaper browser traffic uses the same-origin MCC proxy. Other
+# direct browser clients can be explicitly authorized with configured origins.
+allowed_origins = [origin.strip() for origin in settings.CORS_ALLOWED_ORIGINS.split(",") if origin.strip()]
+if production_newspaper and "*" in allowed_origins:
+    raise RuntimeError("Production Newspaper deployments cannot allow wildcard CORS origins.")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allowed_origins if production_newspaper or allowed_origins else ["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -135,4 +148,9 @@ app.include_router(headline_check_router)
 app.include_router(departments_router)
 app.include_router(briefs_router)
 app.include_router(tracking_router)
+
+if settings.NEWSPAPER_PIPELINE_ENABLED:
+    from eureka.newspaper.api_router import router as newspaper_router
+
+    app.include_router(newspaper_router)
 

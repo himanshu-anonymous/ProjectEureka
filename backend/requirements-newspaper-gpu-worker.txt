@@ -1,0 +1,25 @@
+# Isolated opt-in GPU worker dependencies for the dedicated Newspaper GPU Worker (`-Q newspaper_ocr`).
+# NEVER install into the main FastAPI API image (`backend/Dockerfile`), `backend/requirements.txt`,
+# or the local Windows development environment without a verified CUDA GPU runtime.
+#
+# Install on Linux CUDA GPU worker containers alongside `backend/requirements.txt` and
+# `backend/requirements-newspaper-worker.txt`, pulling `paddlepaddle-gpu==3.3.1` from the official
+# Paddle CUDA index matching the container CUDA toolkit (e.g., `cu126` or `cu130`):
+#   pip install --no-cache-dir paddlepaddle-gpu==3.3.1 -i https://www.paddlepaddle.org.cn/packages/stable/cu126/
+#   pip install --no-cache-dir -r requirements-newspaper-gpu-worker.txt
+#
+# Licensing (`decision.md` D10):
+# - paddlepaddle-gpu / paddleocr / paddlex / opencv-contrib-python: Apache-2.0
+# - numpy: BSD-3-Clause
+# - pydantic: MIT
+# - Single-OpenCV note: `paddlex==3.4.3[ocr-core]` hard-requires `opencv-contrib-python==4.10.0.84`.
+#   Pinning `opencv-contrib-python==4.10.0.84` directly avoids installing `opencv-contrib-python-headless`
+#   side-by-side into `cv2/`.
+# - Model note: `devanagari_PP-OCRv5_mobile_rec` is shared across Devanagari scripts ('mr', 'hi', etc.),
+#   and `PP-OCRv5_mobile_det` + `DBPostProcess.max_candidates=10000` remain provisional pending verified GT.
+
+paddleocr==3.4.1
+paddlex==3.4.3
+numpy>=1.26.4,<3.0
+pydantic>=2.6.4,<3.0
+opencv-contrib-python==4.10.0.84

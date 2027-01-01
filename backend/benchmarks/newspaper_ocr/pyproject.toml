@@ -1,0 +1,19 @@
+[project]
+name = "eureka-newspaper-ocr-benchmark"
+version = "0.1.0"
+description = "Isolated Phase 1 OCR Feasibility Benchmark Harness for Project EUREKA"
+requires-python = ">=3.11"
+dependencies = [
+    "pymupdf>=1.24.0",
+    "pillow>=10.0.0",
+    "numpy>=1.26.0",
+    "pytesseract>=0.3.10",
+    "psutil>=5.9.0",
+    "pytest>=8.1.0",
+]
+
+[project.optional-dependencies]
+paddle = [
+    "paddlepaddle>=3.0.0",
+    "paddleocr>=3.0.0",
+]

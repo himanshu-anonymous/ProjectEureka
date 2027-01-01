@@ -139,6 +139,7 @@ def get_current_user(
             token,
             settings.JWT_SECRET_KEY,
             algorithms=[settings.JWT_ALGORITHM],
+            options={"require_exp": True},
         )
         username: str = payload.get("sub")
         role_str: str = payload.get("role")

@@ -42,7 +42,7 @@ PERMITTED_TEST_DB_SUFFIXES = (
     "_tmp",
 )
 
-# Intentional raw SQL full-text search and trigram GIN indexes created in revision 004
+# Intentional raw SQL full-text search and trigram GIN indexes created in revisions 004 and 007
 INTENTIONAL_RAW_GIN_INDEXES = {
     "ix_media_events_fts",
     "ix_media_events_trgm",
@@ -56,6 +56,7 @@ INTENTIONAL_RAW_GIN_INDEXES = {
     "ix_transcript_segments_trgm",
     "ix_tv_clips_fts",
     "ix_tv_clips_trgm",
+    "ix_newspaper_pages_ocr_text_trgm",
 }
 
 # Internal migration ownership ledger tables and indexes

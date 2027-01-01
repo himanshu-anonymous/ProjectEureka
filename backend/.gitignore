@@ -6,6 +6,10 @@ __pycache__/
 .pytest_cache/
 .coverage
 htmlcov/
+*.egg-info/
+.ipynb_checkpoints/
+.mypy_cache/
+.ruff_cache/
 
 # Environments and dependencies
 .venv/
@@ -19,9 +23,10 @@ env/
 !.env.example
 !.env.vps.example
 
-# Logs and databases
+# Logs, local runtime storage, and databases
 *.log
 logs/
+/var/
 *.db
 *.sqlite
 *.sqlite3
@@ -56,3 +61,12 @@ sym_shape_infer_temp.onnx
 Thumbs.db
 .vscode/
 .idea/
+
+# Whitelist isolated newspaper worker dependency manifests (root .gitignore excludes *.txt)
+!requirements-newspaper-worker.txt
+!requirements-newspaper-gpu-worker.txt
+
+# Narrow guard: keep local Kaggle upload/result staging directories outside Git
+/benchmarks/newspaper_ocr/kaggle_upload/
+/benchmarks/newspaper_ocr/eureka_results/
+/benchmarks/newspaper_ocr/stage1_review/

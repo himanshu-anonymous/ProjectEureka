@@ -26,7 +26,9 @@ ENV PYTHONPATH=/app/src \
     PORT=8000
 
 # Create non-root user and assign permissions
-RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
+RUN useradd -m -u 1000 appuser \
+    && mkdir -p /var/eureka/newspaper_assets /var/lib/eureka-beat \
+    && chown -R appuser:appuser /app /var/eureka/newspaper_assets /var/lib/eureka-beat
 USER appuser
 
 # Expose default port

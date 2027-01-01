@@ -1,0 +1,49 @@
+{
+  "dataset_name": "dgipr-marathi-broadsheet-bench-v1",
+  "authorization_owner": "DGIPR / Authorized Publisher Feed",
+  "license_or_permission_ref": "DGIPR-AUTH-REF-PLACEHOLDER",
+  "samples": [
+    {
+      "sample_id": "page_a_dense_marathi",
+      "profile": "Page A - Dense Marathi multi-column layout",
+      "publication": "Loksatta",
+      "edition_date": "2026-10-24",
+      "page_number": 1,
+      "authorization_ref": "DGIPR-AUTH-SAMPLE-A",
+      "pdf_path": "sources/page_a.pdf",
+      "sha256": "<64-char-lowercase-sha256-hex>",
+      "pdf_type": "scanned",
+      "reference_text_path": "references/page_a.txt",
+      "render_dpi": 300,
+      "notes": "Dense Devanagari broadsheet columns and small print"
+    },
+    {
+      "sample_id": "page_b_mixed_language",
+      "profile": "Page B - Mixed Marathi and English content",
+      "publication": "Maharashtra Times",
+      "edition_date": "2026-10-24",
+      "page_number": 2,
+      "authorization_ref": "DGIPR-AUTH-SAMPLE-B",
+      "pdf_path": "sources/page_b.pdf",
+      "sha256": "<64-char-lowercase-sha256-hex>",
+      "pdf_type": "hybrid",
+      "reference_text_path": "references/page_b.txt",
+      "render_dpi": 300,
+      "notes": "Mixed Devanagari/Latin text, dates, numbers, abbreviations"
+    },
+    {
+      "sample_id": "page_c_complex_visual",
+      "profile": "Page C - Photos, ads, captions, layout variations",
+      "publication": "Sakal",
+      "edition_date": "2026-10-24",
+      "page_number": 3,
+      "authorization_ref": "DGIPR-AUTH-SAMPLE-C",
+      "pdf_path": "sources/page_c.pdf",
+      "sha256": "<64-char-lowercase-sha256-hex>",
+      "pdf_type": "scanned",
+      "reference_text_path": "references/page_c.txt",
+      "render_dpi": 300,
+      "notes": "Photographs, advertisements, captions, and inset boxes"
+    }
+  ]
+}

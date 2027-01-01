@@ -1,0 +1,4 @@
+# Historical migration file checksum abbreviation in the Phase 4D decision record.
+a18d90cd5e31d9329a31c7f14e0f3fb9892ed82c:docs/features/newspaper/decision.md:generic-api-key:415
+# Historical synthetic signing fixture for the disposable PostgreSQL downgrade test.
+35a1217ee870e31f206dd35726a1783036777fda:backend/tests/test_newspaper_phase2.py:generic-api-key:73
