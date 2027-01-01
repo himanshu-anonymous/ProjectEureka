@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import re
+import time
 import uuid
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -36,6 +37,7 @@ logger = logging.getLogger(__name__)
 _TAG_STRIP_RE = re.compile(r"<[^>]+>")
 _XML_DOCTYPE_RE = re.compile(r"<!\s*(DOCTYPE|ENTITY)\b", re.IGNORECASE)
 _MAX_RSS_BYTES = 5 * 1024 * 1024  # 5 MiB bound per feed fetch
+_RETRY_DELAYS_SEC = (2, 8)
 
 DEFAULT_MAHARASHTRA_RSS_FEEDS: List[Dict[str, Any]] = [
     {
@@ -106,6 +108,19 @@ def _find_child_text(element: ET.Element, candidate_names: Sequence[str]) -> str
 
 
 def fetch_rss_xml(url: str, *, timeout_sec: float = 20.0) -> str:
+    """Fetch a feed, trying again when the site drops the connection or sends a web page instead."""
+    for delay in _RETRY_DELAYS_SEC:
+        try:
+            xml_text = _fetch_rss_once(url, timeout_sec)
+            if not _XML_DOCTYPE_RE.search(xml_text):
+                return xml_text
+        except httpx.NetworkError as exc:
+            logger.info("RSS fetch will be tried again for %s: %s", url, exc)
+        time.sleep(delay)
+    return _fetch_rss_once(url, timeout_sec)
+
+
+def _fetch_rss_once(url: str, timeout_sec: float) -> str:
     """Fetch RSS/Atom XML safely, validating the initial URL and all redirect hops."""
     headers = {
         "User-Agent": "Project-EUREKA-RSSConnector/1.0",

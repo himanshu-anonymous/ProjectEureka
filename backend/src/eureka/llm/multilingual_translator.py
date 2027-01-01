@@ -1,15 +1,16 @@
 """Multilingual Indic Translation & Normalization Engine for Project EUREKA.
 
-Calls Google AI Studio (gemini-flash-latest) via REST API to normalize regional Indic
+Calls Google AI Studio via REST API to normalize regional Indic
 dialects (Marathi, Varhadi, Ahirani, Konkani, Hindi) into official bilingual Devanagari
 Marathi and English for GIGW 3.0 government compliance.
 """
 
+import asyncio
 import json
 import logging
 import os
 import re
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List
 import httpx
 from dotenv import find_dotenv, load_dotenv
 
@@ -18,8 +19,7 @@ load_dotenv(find_dotenv(usecwd=True))
 
 logger = logging.getLogger(__name__)
 
-GOOGLE_STUDIO_API_KEY = os.environ.get("GOOGLE_STUDIO_API_KEY")
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-lite-latest")
 GEMINI_ENDPOINT = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
 
 from eureka.core.reference_data import DISTRICTS, DISTRICT_ALIASES
@@ -54,7 +54,7 @@ SYS_PROMPT = (
     "Marathwada, Malvani/Konkani, Dangi, colloquial Hindi, or administrative English).\n"
     "3. Translate and normalize into official Devanagari Marathi and concise bureaucratic English, "
     "adhering strictly to Guidelines for Indian Government Websites (GIGW 3.0) and UX4G accessibility.\n"
-    "4. Extract authoritative district codes (MH-01 to MH-36) and map to relevant government departments "
+    "4. Map to relevant government departments "
     "(Revenue, Public Health, Agriculture, Home/Police, Disaster Management, Urban Development, Water Resources, Food & Civil Supplies).\n\n"
     "OUTPUT FORMAT RULES:\n"
     "- Return strictly a raw, valid JSON object with zero conversational commentary or markdown fencing.\n"
@@ -63,7 +63,6 @@ SYS_PROMPT = (
     '  "marathi_text": "Official, error-free Devanagari Marathi text for government publication",\n'
     '  "english_text": "Crisp, precise, authoritative English translation without conversational filler",\n'
     '  "detected_dialect": "Standard Marathi | Varhadi | Ahirani | Marathwada | Malvani | Konkani | Hindi | English",\n'
-    '  "extracted_district_code": "MH-XX or null",\n'
     '  "detected_language": "mr | hi | en",\n'
     '  "extracted_department": "Official Department Name or General Administration"\n'
     "}"
@@ -93,15 +92,14 @@ def _standardize_payload(data: Dict[str, Any], raw_fallback: str) -> Dict[str, A
     marathi = data.get("marathi_text") or data.get("marathi_translation") or raw_fallback
     english = data.get("english_text") or data.get("english_translation") or raw_fallback
     dialect = data.get("detected_dialect") or data.get("dialect_region") or "Standard Marathi"
-    district = data.get("extracted_district_code")
 
-    # If district code not detected, perform fallback extraction
-    if not district and raw_fallback:
-        lower_text = raw_fallback.lower()
-        for name, code in DISTRICT_CODE_MAP.items():
-            if name in lower_text:
-                district = code
-                break
+    # The model answers with vehicle registration codes, which are other districts here.
+    district = None
+    lower_text = raw_fallback.lower()
+    for name, code in DISTRICT_CODE_MAP.items():
+        if name in lower_text:
+            district = code
+            break
 
     dept = data.get("extracted_department") or "General Administration Department"
     lang = data.get("detected_language") or ("mr" if any("\u0900" <= ch <= "\u097f" for ch in marathi) else "en")
@@ -152,9 +150,18 @@ def _fallback_translation(text: str) -> Dict[str, Any]:
     }
 
 
+def _api_keys() -> List[str]:
+    """The main key, then the comma-separated fallback keys."""
+    names = (os.environ.get("GOOGLE_STUDIO_API_KEY"), os.environ.get("GOOGLE_STUDIO_FALLBACK_API_KEYS"))
+    return [key.strip() for key in ",".join(filter(None, names)).split(",") if key.strip()]
+
+
 def translate_and_normalize_indic(text: str, source_hint: str = "auto") -> Dict[str, Any]:
-    """Synchronous translation and Indic normalization via gemini-flash-latest.
-    
+    """Synchronous translation and Indic normalization via Google AI Studio.
+
+    Each key is tried in turn until one is accepted. A timeout ends the attempt, so a slow model
+    cannot hold a worker once per key.
+
     Returns strict JSON:
     {"marathi_text": "...", "english_text": "...", "detected_dialect": "...", "extracted_district_code": "MH-XX"}
     """
@@ -162,19 +169,13 @@ def translate_and_normalize_indic(text: str, source_hint: str = "auto") -> Dict[
     if not clean_text:
         return _fallback_translation("")
 
-    api_key = os.environ.get("GOOGLE_STUDIO_API_KEY") or GOOGLE_STUDIO_API_KEY
-    if not api_key:
+    keys = _api_keys()
+    if not keys:
         logger.warning("GOOGLE_STUDIO_API_KEY not configured, using deterministic fallback.")
         return _fallback_translation(clean_text)
 
-    headers = {
-        "Content-Type": "application/json",
-        "X-goog-api-key": api_key,
-    }
-
-    user_query = f"{SYS_PROMPT}\n\nText to analyze:\n{clean_text[:4000]}"
     payload = {
-        "contents": [{"parts": [{"text": user_query}]}],
+        "contents": [{"parts": [{"text": f"{SYS_PROMPT}\n\nText to analyze:\n{clean_text[:4000]}"}]}],
         "generationConfig": {
             "temperature": 0.0,
             "responseMimeType": "application/json",
@@ -183,61 +184,23 @@ def translate_and_normalize_indic(text: str, source_hint: str = "auto") -> Dict[
 
     try:
         with httpx.Client(timeout=15.0) as client:
-            resp = client.post(GEMINI_ENDPOINT, headers=headers, json=payload)
-            if resp.status_code == 200:
-                data = resp.json()
-                candidates = data.get("candidates", [])
-                if candidates:
-                    parts = candidates[0].get("content", {}).get("parts", [])
-                    if parts:
-                        parsed = _clean_json_response(parts[0].get("text", ""))
-                        if parsed:
-                            return _standardize_payload(parsed, clean_text)
-            else:
-                logger.warning("Gemini API error %s: %s", resp.status_code, resp.text[:200])
+            for number, key in enumerate(keys, 1):
+                resp = client.post(GEMINI_ENDPOINT, headers={"X-goog-api-key": key}, json=payload)
+                if resp.status_code != 200:
+                    logger.warning("Gemini API error %s with key %d of %d", resp.status_code, number, len(keys))
+                    continue
+                candidates = resp.json().get("candidates") or [{}]
+                parts = candidates[0].get("content", {}).get("parts") or [{}]
+                parsed = _clean_json_response(parts[0].get("text", ""))
+                if parsed:
+                    return _standardize_payload(parsed, clean_text)
+                break
     except Exception as exc:
-        logger.warning("Failed to invoke gemini-flash-latest: %s", exc)
+        logger.warning("Failed to invoke %s: %s", GEMINI_MODEL, type(exc).__name__)
 
     return _fallback_translation(clean_text)
 
 
 async def translate_and_normalize_indic_async(text: str, source_hint: str = "auto") -> Dict[str, Any]:
-    """Asynchronous translation and Indic normalization via gemini-flash-latest."""
-    clean_text = (text or "").strip()
-    if not clean_text:
-        return _fallback_translation("")
-
-    api_key = os.environ.get("GOOGLE_STUDIO_API_KEY") or GOOGLE_STUDIO_API_KEY
-    if not api_key:
-        return _fallback_translation(clean_text)
-
-    headers = {
-        "Content-Type": "application/json",
-        "X-goog-api-key": api_key,
-    }
-
-    user_query = f"{SYS_PROMPT}\n\nText to analyze:\n{clean_text[:4000]}"
-    payload = {
-        "contents": [{"parts": [{"text": user_query}]}],
-        "generationConfig": {
-            "temperature": 0.0,
-            "responseMimeType": "application/json",
-        },
-    }
-
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(GEMINI_ENDPOINT, headers=headers, json=payload)
-            if resp.status_code == 200:
-                data = resp.json()
-                candidates = data.get("candidates", [])
-                if candidates:
-                    parts = candidates[0].get("content", {}).get("parts", [])
-                    if parts:
-                        parsed = _clean_json_response(parts[0].get("text", ""))
-                        if parsed:
-                            return _standardize_payload(parsed, clean_text)
-    except Exception as exc:
-        logger.warning("Async Gemini translation exception: %s", exc)
-
-    return _fallback_translation(clean_text)
+    """Asynchronous translation and Indic normalization via Google AI Studio."""
+    return await asyncio.to_thread(translate_and_normalize_indic, text, source_hint)
